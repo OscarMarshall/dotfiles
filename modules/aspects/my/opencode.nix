@@ -5,7 +5,7 @@
       my.proton-pass
     ];
 
-    homeManager = { config, pkgs, ... }: {
+    homeManager = { pkgs, ... }: {
       programs.opencode = {
         enable = true;
         # Picks up `my.mcp-servers`' shared servers (context7) from `programs.mcp`.
@@ -16,13 +16,13 @@
           autoupdate = false;
 
           mcp = {
-            # Wrapped for the same reason as my.claude's github MCP server: a `proton-pass.secrets`
-            # path is an unexpanded `${XDG_RUNTIME_DIR}/...`, which OpenCode's `{file:...}`
-            # env interpolation would take literally.
+            # Wrapped for the same reason as my.claude's github MCP server: OpenCode's env
+            # interpolation (`{env:...}`/`{file:...}`) can't run a command, so the token is looked up
+            # in Proton Pass by a wrapper script instead.
             github = {
               command = [
                 "${pkgs.writeShellScript "opencode-github-mcp-server-wrapper" ''
-                  export GITHUB_PERSONAL_ACCESS_TOKEN="$(cat ${config.proton-pass.secrets.github-mcp-server-github-access-token.path})"
+                  export GITHUB_PERSONAL_ACCESS_TOKEN="$(pass-cli item view 'pass://Personal/GitHub MCP Server/API Key')"
                   exec ${pkgs.github-mcp-server}/bin/github-mcp-server stdio
                 ''}"
               ];
@@ -39,11 +39,6 @@
           plugin = [ inputs.ponytail ];
         };
       };
-
-      # Same Proton Pass item my.claude reads for its GitHub MCP server - declared again here so
-      # OpenCode doesn't silently depend on my.claude also being included. Identical `uri`
-      # definitions merge cleanly.
-      proton-pass.secrets.github-mcp-server-github-access-token.uri = "pass://Personal/GitHub MCP Server/API Key";
     };
 
     # `preserve` (modules/aspects/my/preserve.nix) is inert without my.preservation.
