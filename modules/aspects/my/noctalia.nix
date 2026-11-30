@@ -21,7 +21,9 @@ let
   # says "Fingerprint disabled (too many attempts)". The patch gives device errors their own
   # 3-error cap that resets on every wake, so the 3-try no-match cap holds for the whole lock (no
   # fresh tries from cycling the lid) and a persistently failing sensor still stops re-arming
-  # (upstream 2df0dd64b9 capped error retries on purpose). Drop it once upstream handles this.
+  # (upstream 2df0dd64b9 capped error retries on purpose). Each wake also gets a fresh one-shot
+  # reclaim of the reader: a single failed claim otherwise disabled fingerprint until a new lock or
+  # a wrong password (upstream #5277). Drop it once upstream handles this.
   noctaliaPackage =
     pkgs:
     inputs.noctalia.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
