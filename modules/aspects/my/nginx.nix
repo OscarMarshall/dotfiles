@@ -262,7 +262,10 @@
             # only redirects to it, path and query intact. 308 rather than 301 so non-GET requests
             # (OIDC callbacks, *arr API clients, Tailscale's control protocol) keep their method and
             # body. Each twin is named exactly what the vhost was called before the move, so it
-            # reuses the ACME cert already in /var/lib/acme rather than requesting a new one.
+            # reuses its ACME cert directory in /var/lib/acme. A twin whose old cert also covered a
+            # `global` alias as a SAN is reissued (it no longer carries that alias), and each alias
+            # gets a twin - and cert - of its own: 2 new certs per service with a separate global
+            # alias, none for the rest.
             // lib.optionalAttrs (host ? legacy-domain) (
               lib.listToAttrs (
                 lib.concatMap (

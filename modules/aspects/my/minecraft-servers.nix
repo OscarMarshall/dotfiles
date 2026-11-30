@@ -207,7 +207,8 @@
             zone = host.legacy-domain.cloudflare-zone-id;
           });
           # Same records once per domain/zone pair - see dns.nix's `recordsFor`, which this mirrors
-          # (prefix "legacy-" for `host.legacy-domain`, so old world addresses keep resolving too).
+          # ("current-" for `host.domain`, "legacy-" for `host.legacy-domain`, so old world
+          # addresses keep resolving too).
           recordsFor =
             {
               domain,
@@ -242,7 +243,8 @@
             }) worlds;
         in
         lib.optionalAttrs (host ? dns-record) {
-          # See dns.nix's own `moved` - keeps the old records in place instead of recreating them.
+          # See dns.nix's own `moved` - keeps the old records in place instead of recreating them,
+          # and is why `host.domain`'s records are prefixed "current-" here too.
           moved = map (key: {
             from = "cloudflare_dns_record.${lib.removePrefix "legacy-" key}";
             to = "cloudflare_dns_record.${key}";
@@ -251,7 +253,7 @@
           resource.cloudflare_dns_record =
             recordsFor {
               inherit domain;
-              prefix = "";
+              prefix = "current-";
               zone = host.cloudflare-zone-id;
             }
             // legacyRecords;

@@ -72,10 +72,12 @@
       warnings = lib.optional (host ? legacy-domain && self.lastModified >= host.legacy-domain.warn-from) ''
         ${host.legacy-domain.name} is not set to auto-renew and is due to lapse soon. Retire it first:
           1. Delete `legacy-domain` from ${host.name} in modules/den.nix.
-          2. `nixos-rebuild switch` ${host.name}, and check that harmony-tf-apply.service succeeded
-             (it destroys the old domain's DNS records; nginx drops its redirect vhosts).
-          3. Remove ${host.name}'s old certs: `sudo rm -r /var/lib/acme/*.${host.legacy-domain.name}`.
-          4. Delete the ${host.legacy-domain.name} site in the Cloudflare dashboard.
+          2. `nixos-rebuild switch` ${host.name} (nginx drops its redirect vhosts).
+          3. On ${host.name}, `sudo nix run .#${host.name}-tf` and approve the destroys - the old domain's
+             DNS records. ${host.name}-tf-apply.service won't do this itself: it refuses any plan that
+             deletes something. Do it while the old zone still exists.
+          4. Remove ${host.name}'s old certs: `sudo rm -r /var/lib/acme/*.${host.legacy-domain.name}`.
+          5. Delete the ${host.legacy-domain.name} site in the Cloudflare dashboard.
       '';
     };
 
@@ -95,9 +97,10 @@
           zone = host.legacy-domain.cloudflare-zone-id;
         });
         # Every record below, for one domain in one Cloudflare zone, with each resource key
-        # prefixed by `prefix`. Called once for `host.domain`, and once more (prefix "legacy-") for
-        # `host.legacy-domain` if the host has one - a domain the host used to live at, still
-        # resolved (into its old zone) so nginx.nix's redirect vhosts for it stay reachable.
+        # prefixed by `prefix`. Called once for `host.domain` (prefix "current-"), and once more
+        # (prefix "legacy-") for `host.legacy-domain` if the host has one - a domain the host used
+        # to live at, still resolved (into its old zone) so nginx.nix's redirect vhosts for it stay
+        # reachable.
         recordsFor =
           {
             domain,
@@ -151,8 +154,10 @@
       lib.optionalAttrs (host ? dns-record) {
         # The legacy records already exist in state under their un-prefixed keys (from when the
         # legacy domain was still `host.domain`). Renaming them in state, instead of letting
-        # Terraform destroy and recreate them, means the old domain never stops resolving. Safe to
-        # delete once applied.
+        # Terraform destroy and recreate them, means the old domain never stops resolving. This is
+        # also why `host.domain`'s own records are prefixed "current-" rather than left
+        # un-prefixed: OpenTofu rejects a `moved` whose `from` is still declared ("Moved object
+        # still exists") - confirmed with `tofu plan` against this config.
         moved = map (key: {
           from = "cloudflare_dns_record.${lib.removePrefix "legacy-" key}";
           to = "cloudflare_dns_record.${key}";
@@ -168,7 +173,7 @@
         resource.cloudflare_dns_record =
           recordsFor {
             inherit (host) domain;
-            prefix = "";
+            prefix = "current-";
             zone = host.cloudflare-zone-id;
           }
           // legacyRecords;

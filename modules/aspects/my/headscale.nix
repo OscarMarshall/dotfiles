@@ -145,7 +145,8 @@
             # long-lived is left behind. A no-op on every boot after the first - /var/lib/tailscale is
             # persistent, so tailscaled comes back up already logged in - and also whenever tailscaled is
             # in any state other than NeedsLogin (e.g. a deliberate `tailscale down`), so it never fights
-            # a manual change. Goes through nginx at the public URL (looped back by extraHosts above) so
+            # a manual change. The one exception is a Running node whose control URL no longer matches
+            # server_url (see the script). Goes through nginx at the public URL (looped back by extraHosts above) so
             # harmony's control URL matches server_url like every other node's.
             headscale-self-join = {
               wantedBy = [ "multi-user.target" ];
@@ -173,7 +174,19 @@
                   if [ -n "$state" ] && [ "$state" != NoState ]; then break; fi
                   sleep 1
                 done
-                if [ "$state" != NeedsLogin ]; then exit 0; fi
+                # Also re-join a running node still pointed at a different control URL - i.e. after
+                # `host.domain` changes, which moves `server_url`. tailscaled keeps its old URL in
+                # its prefs otherwise, and only this new one is looped back by extraHosts above.
+                # `--force-reauth` because tailscale refuses to change --login-server without it;
+                # headscale matches the node by its machine key, so it's re-registered in place.
+                reauth=()
+                if [ "$state" = Running ]; then
+                  control=$(tailscale debug prefs | jq -r '.ControlURL // empty') || control=
+                  if [ -z "$control" ] || [ "$control" = "https://${url}" ]; then exit 0; fi
+                  reauth=(--force-reauth)
+                elif [ "$state" != NeedsLogin ]; then
+                  exit 0
+                fi
 
                 # headscale's CLI socket appears a moment after the unit is marked started.
                 for _ in $(seq 30); do
@@ -192,10 +205,15 @@
                 # `tailscale up` otherwise retries a failing registration forever, which would leave this
                 # oneshot "activating" and a `nixos-rebuild switch` waiting on it. The key outlives this,
                 # so a timed-out attempt fails visibly and the next boot (or a restart) mints a new one.
-                tailscale up --accept-dns --auth-key="file:$key" --login-server=https://${url} --timeout=2m
+                tailscale up "''${reauth[@]}" --accept-dns --auth-key="file:$key" --login-server=https://${url} --timeout=2m
               '';
 
-              serviceConfig.Type = "oneshot";
+              serviceConfig = {
+                # Stays "active" after it exits, so a later switch that changes this script (e.g.
+                # a new `server_url`) restarts it - an inactive oneshot would just be skipped.
+                RemainAfterExit = true;
+                Type = "oneshot";
+              };
 
               wants = [
                 "network-online.target"
