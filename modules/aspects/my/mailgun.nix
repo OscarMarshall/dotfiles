@@ -37,29 +37,44 @@
       provider.mailgun = { };
 
       resource = {
-        # Mirrors the Cloudflare provider's own example for this resource: `sending_records_set`
-        # is a Terraform-computed SET OF OBJECTS (Mailgun only returns the actual DKIM/SPF values
-        # once the domain exists) - unlike every static `cloudflare_dns_record` in dns.nix, Nix
-        # can't enumerate these at eval time, only at apply time, so this has to be a REAL
-        # Terraform `for_each`. That can't be the raw set itself, though - `for_each` only accepts
-        # a map or a set of STRINGS, never a set of objects, so the `for` expression below converts
-        # it into a map keyed by each record's own `id` (confirmed via `tofu providers schema
-        # -json` that `id` exists on these objects, alongside `name`/`record_type`/`value`).
-        #
-        # Still requires a TWO-STEP apply the first time, and there's no config-side fix for that:
-        # `for_each`'s keys have to be known at plan time, and here they're literally the `id`s
-        # Mailgun assigns when it creates the domain, which doesn't exist yet on a from-scratch
-        # apply. First apply will error on just this resource (`-exclude
-        # cloudflare_dns_record.mailgun-sending`, or let it fail alongside everything else
-        # succeeding); once `mailgun_domain.default` is in state, a second apply converges.
-        cloudflare_dns_record.mailgun-sending = {
-          content = "\${each.value.value}";
-          for_each = "\${ { for record in mailgun_domain.default.sending_records_set : record.id => record } }";
-          name = "\${each.value.name}";
-          proxied = false;
-          ttl = 300;
-          type = "\${each.value.record_type}";
-          zone_id = host.cloudflare-zone-id;
+        cloudflare_dns_record = {
+          # Mailgun's SPF/DKIM records alone don't tell receivers what to do with mail that fails
+          # them; DMARC does, and Gmail/Yahoo expect one. Mailgun is the only sender, and both its
+          # DKIM (d=domain) and its Return-Path (bounce domain = domain, so SPF) align, so
+          # `quarantine` is safe. No `rua`: this domain doesn't receive mail.
+          mailgun-dmarc = {
+            content = "v=DMARC1; p=quarantine";
+            name = "_dmarc.${host.domain}";
+            proxied = false;
+            ttl = 1800;
+            type = "TXT";
+            zone_id = host.cloudflare-zone-id;
+          };
+
+          # Mirrors the Cloudflare provider's own example for this resource: `sending_records_set`
+          # is a Terraform-computed SET OF OBJECTS (Mailgun only returns the actual DKIM/SPF values
+          # once the domain exists) - unlike every static `cloudflare_dns_record` in dns.nix, Nix
+          # can't enumerate these at eval time, only at apply time, so this has to be a REAL
+          # Terraform `for_each`. That can't be the raw set itself, though - `for_each` only accepts
+          # a map or a set of STRINGS, never a set of objects, so the `for` expression below converts
+          # it into a map keyed by each record's own `id` (confirmed via `tofu providers schema
+          # -json` that `id` exists on these objects, alongside `name`/`record_type`/`value`).
+          #
+          # Still requires a TWO-STEP apply the first time, and there's no config-side fix for that:
+          # `for_each`'s keys have to be known at plan time, and here they're literally the `id`s
+          # Mailgun assigns when it creates the domain, which doesn't exist yet on a from-scratch
+          # apply. First apply will error on just this resource (`-exclude
+          # cloudflare_dns_record.mailgun-sending`, or let it fail alongside everything else
+          # succeeding); once `mailgun_domain.default` is in state, a second apply converges.
+          mailgun-sending = {
+            content = "\${each.value.value}";
+            for_each = "\${ { for record in mailgun_domain.default.sending_records_set : record.id => record } }";
+            name = "\${each.value.name}";
+            proxied = false;
+            ttl = 300;
+            type = "\${each.value.record_type}";
+            zone_id = host.cloudflare-zone-id;
+          };
         };
 
         mailgun_domain.default = {
