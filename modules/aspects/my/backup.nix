@@ -205,13 +205,6 @@ in
                 Persistent = true;
               };
 
-              # For the `Persistent = true` above: if switch-to-configuration-ng restarted this
-              # timer (`.timer` units restart when their content changed), `Persistent` would fire
-              # an immediate catch-up run right then if today's `OnCalendar` point already elapsed
-              # since the last recorded trigger - true for most of every day, since these are
-              # once-a-day jobs. Matches the same `X-OnlyManualStart` restic's own per-job timers
-              # already carry (see restic.nix upstream).
-              unitConfig.X-OnlyManualStart = true;
               wantedBy = [ "timers.target" ];
             };
           };
