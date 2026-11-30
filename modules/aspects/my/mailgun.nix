@@ -41,9 +41,17 @@
           # Mailgun's SPF/DKIM records alone don't tell receivers what to do with mail that fails
           # them; DMARC does, and Gmail/Yahoo expect one. Mailgun is the only sender, and both its
           # DKIM (d=domain) and its Return-Path (bounce domain = domain, so SPF) align, so
-          # `quarantine` is safe. No `rua`: this domain doesn't receive mail.
+          # `quarantine` is safe - stricter than the `p=none` Mailgun suggests, which is for domains
+          # that might have other senders. Reports go to Mailgun's DMARC dashboard (and Red Sift
+          # OnDMARC behind it), since this domain doesn't receive mail. The addresses are this
+          # Mailgun account's, from the domain's DNS records page.
           mailgun-dmarc = {
-            content = "v=DMARC1; p=quarantine";
+            content =
+              let
+                reports = "mailto:f0650ff9@dmarc.mailgun.org,mailto:xuvlhxsliqk@inbox.ondmarc.com";
+              in
+              "v=DMARC1; p=quarantine; fo=1; rua=${reports}; ruf=${reports}";
+
             name = "_dmarc.${host.domain}";
             proxied = false;
             ttl = 1800;
