@@ -243,13 +243,6 @@
             }) worlds;
         in
         lib.optionalAttrs (host ? dns-record) {
-          # See dns.nix's own `moved` - keeps the old records in place instead of recreating them,
-          # and is why `host.domain`'s records are prefixed "current-" here too.
-          moved = map (key: {
-            from = "cloudflare_dns_record.${lib.removePrefix "legacy-" key}";
-            to = "cloudflare_dns_record.${key}";
-          }) (lib.attrNames legacyRecords);
-
           resource.cloudflare_dns_record =
             recordsFor {
               inherit domain;

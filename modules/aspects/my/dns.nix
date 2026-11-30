@@ -152,17 +152,11 @@
           };
       in
       lib.optionalAttrs (host ? dns-record) {
-        # The legacy records already exist in state under their un-prefixed keys (from when the
-        # legacy domain was still `host.domain`). Renaming them in state, instead of letting
-        # Terraform destroy and recreate them, means the old domain never stops resolving. This is
-        # also why `host.domain`'s own records are prefixed "current-" rather than left
-        # un-prefixed: OpenTofu rejects a `moved` whose `from` is still declared ("Moved object
-        # still exists") - confirmed with `tofu plan` against this config.
-        moved = map (key: {
-          from = "cloudflare_dns_record.${lib.removePrefix "legacy-" key}";
-          to = "cloudflare_dns_record.${key}";
-        }) (lib.attrNames legacyRecords);
-
+        # `host.domain`'s records are prefixed "current-" (here and in minecraft-servers.nix)
+        # because the old domain's records were renamed in state from the un-prefixed keys to
+        # "legacy-" by one-off `moved` blocks during the move to silverlight.nexus, and OpenTofu
+        # rejects a `moved` whose `from` is still declared. Dropping the prefix now would take
+        # another round of `moved` blocks.
         # Credentials aren't set here - the provider reads api_token from CLOUDFLARE_API_TOKEN, so
         # nothing sensitive lands in this config or in Terraform state.
         provider.cloudflare = { };

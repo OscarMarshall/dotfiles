@@ -260,8 +260,10 @@
             # A domain this host used to live at (`host.legacy-domain`, see modules/den.nix): every
             # hostname above (primary and global alias alike) gets a twin under the old domain that
             # only redirects to it, path and query intact. 308 rather than 301 so non-GET requests
-            # (OIDC callbacks, *arr API clients, Tailscale's control protocol) keep their method and
-            # body. Each twin is named exactly what the vhost was called before the move, so it
+            # (OIDC callbacks, *arr API clients) keep their method and body. Tailscale clients are
+            # the exception: their control connection is an HTTP upgrade that never follows
+            # redirects, so a node on the old Headscale URL stays offline until it re-logs in with
+            # `tailscale up --login-server=<new URL> --force-reauth`. Each twin is named exactly what the vhost was called before the move, so it
             # reuses its ACME cert directory in /var/lib/acme. A twin whose old cert also covered a
             # `global` alias as a SAN is reissued (it no longer carries that alias), and each alias
             # gets a twin - and cert - of its own: 2 new certs per service with a separate global
