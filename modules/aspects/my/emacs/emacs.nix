@@ -54,6 +54,10 @@ in
       programs.doom-emacs = {
         enable = true;
         doomDir = ./doom;
+        # Native Wayland build. The default pkgs.emacs is Lucid/X11, so on Wayland it runs through
+        # XWayland at 1x and the compositor upscales it to the fractional output scale (1.5x on
+        # tensoon), which makes text noticeably soft next to native clients like Ghostty.
+        emacs = pkgs.emacs-pgtk;
         experimentalFetchTree = true;
 
         extraBinPackages = with pkgs; [
