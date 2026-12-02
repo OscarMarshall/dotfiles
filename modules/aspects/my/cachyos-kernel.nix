@@ -11,7 +11,7 @@
 # Usage:
 #   Add to your host's includes:
 #     (cachyos-kernel { }) # Uses "latest-lto" variant by default
-#     (cachyos-kernel { variant = "latest-lto-x86_64-v3"; }) # Same kernel built for x86-64-v3 CPUs (laptops)
+#     (cachyos-kernel { variant = "bore-lto-x86_64-v3"; }) # BORE scheduler, built for x86-64-v3 CPUs (laptops)
 #     (cachyos-kernel { variant = "server"; }) # Throughput-tuned server kernel (harmony)
 #
 # A variant is the suffix of a `linuxPackages-cachyos-<variant>` attribute in the pinned overlay: latest, lts, server,
