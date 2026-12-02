@@ -107,12 +107,18 @@ in
       services.emacs.enable = true;
     };
 
-    # nix-doom-emacs-unstraightened keeps DOOMDIR / the Emacs profile in the store; the only
-    # writable state is DOOMLOCALDIR, which the home-manager module defaults to
-    # ~/.local/share/nix-doom. It holds recentf / savehist / bookmarks / projectile / persp
-    # sessions and the native-comp eln-cache (minutes to rebuild). `preserve`
+    # nix-doom-emacs-unstraightened keeps DOOMDIR / the Emacs profile in the store. The wrapper
+    # still sets DOOMLOCALDIR (~/.local/share/nix-doom), but current Doom ignores it for state and
+    # writes per-profile (DOOMPROFILE=nix) under the XDG dirs instead: bookmarks and persp
+    # workspaces in doom-data-dir, recentf / savehist / projectile's known projects and the
+    # native-comp eln-cache (minutes to rebuild) in doom-cache-dir, plus doom-state-dir. Check with
+    # `emacsclient -e '(list doom-data-dir doom-cache-dir doom-state-dir)'`. `preserve`
     # (modules/aspects/my/preserve.nix) is inert without my.preservation.
-    preserve.users.${user.userName}.directories = [ ".local/share/nix-doom" ];
+    preserve.users.${user.userName}.directories = [
+      ".cache/doom"
+      ".local/share/doom"
+      ".local/state/doom"
+    ];
   };
 
   perSystem =
