@@ -7,7 +7,8 @@
   den.aspects.melaan = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
-      (cachyos-kernel { })
+      # latest-lto built for x86-64-v3 (AVX2/FMA/BMI2); covered by the binary cache.
+      (cachyos-kernel { variant = "latest-lto-x86_64-v3"; })
       # 24/32 of harmony's threads - leaves headroom for its own services (Jellyfin/Plex/Immich/
       # etc.) while still giving builds real throughput for source-heavy rebuilds.
       (remote-builder {
