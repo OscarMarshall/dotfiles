@@ -17,7 +17,6 @@
       (beszel { administrators = [ "oscar" ]; })
       (bookshelf-audiobooks { })
       (bookshelf-ebooks { })
-      # Not server-lto: it isn't in the binary cache. There is no x86-64-v3 build of the server variant.
       (cachyos-kernel { variant = "server"; })
       (collabora-online { })
       (docs { global = true; })
