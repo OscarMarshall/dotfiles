@@ -188,9 +188,9 @@ in
 
             probe ${grammarsWith (pinClojureGrammar doom.pkgs stockGrammar)}/lib
             if [ "$status" -ne 0 ]; then
-              echo "clojure-ts-mode's font-lock rules don't compile against the PINNED tree-sitter-clojure" >&2
-              echo "(exit $status). Move the pin in modules/aspects/my/emacs/emacs.nix to the revision" >&2
-              echo "clojure-ts-mode now lists in clojure-ts-grammar-recipes." >&2
+              echo "clojure-ts-mode's font-lock rules don't compile against the pinned grammar set (exit $status);" >&2
+              echo "see the warning above for which grammar. If it's tree-sitter-clojure, move the pin in" >&2
+              echo "modules/aspects/my/emacs/emacs.nix to the revision clojure-ts-mode lists in clojure-ts-grammar-recipes." >&2
               exit 1
             fi
 
