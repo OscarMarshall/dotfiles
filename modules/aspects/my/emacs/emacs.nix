@@ -66,7 +66,29 @@
           yaml-language-server
         ];
 
-        extraPackages = epkgs: [ epkgs.treesit-grammars.with-all-grammars ];
+        extraPackages = epkgs: [
+          (epkgs.treesit-grammars.with-grammars (
+            grammars:
+            builtins.attrValues (
+              grammars
+              // {
+                # clojure-ts-mode's font-lock queries use node types (e.g. `str_content`) that only exist on the
+                # grammar revision it pins in `clojure-ts-grammar-recipes`, not on the master branch nixpkgs
+                # packages. Without this, opening a Clojure file warns `treesit-font-lock-rules-mismatch`.
+                tree-sitter-clojure = grammars.tree-sitter-clojure.overrideAttrs {
+                  src = pkgs.fetchFromGitHub {
+                    hash = "sha256-+Miraf8kI8rZg7SYdfNM+mb78k9xNDUKYg3VTFzUHMo=";
+                    owner = "sogaiu";
+                    repo = "tree-sitter-clojure";
+                    rev = "69070d2e4563f8f58c7f57b0c8e093a08d7a5814"; # branch unstable-20250526
+                  };
+
+                  version = "0-unstable-2025-05-26";
+                };
+              }
+            )
+          ))
+        ];
       };
 
       services.emacs.enable = true;
