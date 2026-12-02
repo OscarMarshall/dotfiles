@@ -192,8 +192,10 @@
         # owns the persistent side (/persist/home/<user>); the volatile home ends up root:root when
         # systemd-tmpfiles auto-creates it as the parent of a persisted subdir, so home-manager
         # (running as the user) can't write to it. Create every normal user's home - and its
-        # ~/.cache, which isn't a parent of anything persisted - explicitly, owned by that user.
-        # Shorter paths are processed first, so the home gets the right owner before its children.
+        # ~/.cache - explicitly, owned by that user. Shorter paths are processed first, so the home
+        # gets the right owner before its children. When something under ~/.cache is persisted
+        # (e.g. my.emacs's .cache/doom), preservation also emits its own "intermediate" rule for
+        # ~/.cache with a hard-coded 0755; mkForce keeps it private.
         tmpfiles.settings.preservation = lib.concatMapAttrs (
           _: u:
           let
@@ -205,7 +207,7 @@
           in
           {
             ${u.home} = userDir;
-            "${u.home}/.cache" = userDir;
+            "${u.home}/.cache" = lib.mkForce userDir;
           }
         ) (lib.filterAttrs (_: u: u.isNormalUser) config.users.users);
       };
