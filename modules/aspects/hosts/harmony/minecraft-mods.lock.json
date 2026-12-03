@@ -28,9 +28,9 @@
       },
       "fabric-language-kotlin": {
         "channel": "release",
-        "sha512": "7fb475c4a7e7bdf8d0aca4b5798a58a354c51443d5b1fbde3e8cf34dfbf7191ef4238b5f07d08ec9490ec180b371624523326c3ad45d4ed2b2be541de9407e5d",
-        "url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/SKW1BTL3/fabric-language-kotlin-1.14.2%2Bkotlin.2.4.21.jar",
-        "version": "1.14.2+kotlin.2.4.21"
+        "sha512": "abba59557a24f1a8d01d5d34106bea4ab3af5e20a3329ca09ec838247105eacdcadf8c6bbf8c94a7849623df6b28efab17dd6fbe3729a57c83af982db6e9aac7",
+        "url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/5gm6MHc3/fabric-language-kotlin-1.14.4%2Bkotlin.2.5.0.jar",
+        "version": "1.14.4+kotlin.2.5.0"
       },
       "ferrite-core": {
         "channel": "release",
@@ -69,9 +69,9 @@
       },
       "fabric-api": {
         "channel": "release",
-        "sha512": "fb686a9fa923248328107a12498229d6951e316257f18b7d0e4cbd6885ba447ed50a44076a8a5ba47cfe2043b329db3587ab000aeab1face26b2587a5d4ba6b5",
-        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/Zns5SSRA/fabric-api-0.166.2%2B26.3.jar",
-        "version": "0.166.2+26.3"
+        "sha512": "5637dc2caeb6b1c397340f8066b4ec3db442ba1b1a4801a10a8f76e9466b2fd7bae0da856fd7cc38d1f32d0b40d530e3e5b18395e4eb26f9f54c86089e771e21",
+        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/MkVuWdxf/fabric-api-0.168.0%2B26.3.jar",
+        "version": "0.168.0+26.3"
       },
       "ferrite-core": {
         "channel": "release",
@@ -87,9 +87,9 @@
       },
       "jei": {
         "channel": "beta",
-        "sha512": "b8be2ea3667f7e321643ab4606fac13ee6e1bfcd25df44e2e65c54670c53d8ee48871774ce1a17a083c8681030ff291564976a13efd9b70195522735d0c70ad5",
-        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/W90vrxwW/jei-26.3-fabric-31.23.0.129.jar",
-        "version": "31.23.0.129"
+        "sha512": "5b23d4d79c29dff1f70bde3d3c71f1adcd9899c7cc5403446ad4af727f17372f3522eb4ee24c475d988a620bd393b8daba32a4d744bcc5522b13be705207f856",
+        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/s5IfQyC6/jei-26.3-fabric-31.24.0.132.jar",
+        "version": "31.24.0.132"
       },
       "lithium": {
         "channel": "release",
