@@ -157,11 +157,11 @@ in
             };
 
             # Reconciled against the actual live values (`tofu plan` after importing), then aligned
-            # with sonarr.nix's/bookshelf.nix's own identical resources on `delete_empty_folders` - the
-            # three apps had drifted (each configured by hand at a different time) and there was no
-            # reason for Radarr specifically to differ, so this picks the majority (2-of-3) value
-            # (`download_propers_and_repacks` is Profilarr's call instead - see below); everything
-            # else (including `copy_using_hardlinks`, left at Radarr's own default -
+            # with sonarr.nix's/bookshelf.nix's own identical resources on `delete_empty_folders`
+            # and `download_propers_and_repacks` - the three apps had drifted (each configured by
+            # hand at a different time) and there was no reason for Radarr specifically to differ
+            # from the other two on either setting, so this picks the majority (2-of-3) value for
+            # both; everything else (including `copy_using_hardlinks`, left at Radarr's own default -
             # see this resource's own header comment for why that's fine here) already matched
             # Radarr's real settings.
             radarr_media_management.default = {
@@ -172,9 +172,9 @@ in
               copy_using_hardlinks = true;
               create_empty_movie_folders = true;
               delete_empty_folders = true;
-              # Profilarr owns this one: it syncs `doNotPrefer` from the Dictionarry database (its custom
-              # formats score propers/repacks instead), and reverts anything else on its next sync.
-              download_propers_and_repacks = "doNotPrefer";
+              # Must match Profilarr's Radarr media settings (a user override there of the Dictionarry
+              # database's `doNotPrefer`): Profilarr syncs this field too, so the two would revert each other.
+              download_propers_and_repacks = "preferAndUpgrade";
               enable_media_info = true;
               extra_file_extensions = "srt,ass";
               file_date = "none";

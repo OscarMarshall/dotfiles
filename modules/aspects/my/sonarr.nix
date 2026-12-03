@@ -156,8 +156,8 @@
               chown_group = "";
               create_empty_folders = true;
               delete_empty_folders = true;
-              # Profilarr owns this one - see radarr.nix's `download_propers_and_repacks`.
-              download_propers_repacks = "doNotPrefer";
+              # Must match Profilarr's Sonarr media settings - see radarr.nix's `download_propers_and_repacks`.
+              download_propers_repacks = "preferAndUpgrade";
               enable_media_info = true;
               episode_title_required = "always";
               extra_file_extensions = "srt,ass";
