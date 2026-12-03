@@ -25,7 +25,7 @@
 ;;
 ;; They all accept either a font-spec, font string ("Input Mono-12"), or xlfd
 ;; font string. You generally only need these two:
-(setq doom-font "Maple Mono NF-12" ;(font-spec :family "Maple Mono NF" :size 12)
+(setq doom-font (font-spec :family "Maple Mono NF" :size 12)
       doom-variable-pitch-font (font-spec :family "Inter" :size 13))
 
 ;; There are two ways to load a theme. Both assume the theme is installed and
