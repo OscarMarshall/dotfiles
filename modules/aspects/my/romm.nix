@@ -27,13 +27,13 @@
         # and `cache/` are excluded: ROMs are bulky and re-obtainable, and `cache/` is just
         # regenerated download archives - everything irreplaceable (saves, states, the DB) still
         # goes offsite.
-        backup = pkgs: {
+        backup = { config, pkgs, ... }: {
           backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
 
           backupPrepareCommand = ''
             umask 077
             mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${pkgs.postgresql}/bin/pg_dump romm > ${dataDir}/.backup/db.sql
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump romm > ${dataDir}/.backup/db.sql
           '';
 
           exclude = [
