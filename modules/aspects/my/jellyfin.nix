@@ -24,21 +24,15 @@
       introSkipperManifestUrl = "https://intro-skipper.org/manifest.json";
       moonfinManifestUrl = "https://raw.githubusercontent.com/Moonfin-Client/Plugin/refs/heads/master/manifest.json";
       officialManifestUrl = "https://repo.jellyfin.org/files/plugin/manifest.json";
-      # aussierk/jellyfin-plugin-oidc ("SSO-OIDC-Authentication"): the replacement for the SSO plugin
-      # above, whose Flowfin source vanished in 2026-12 (its manifest 404s). A separate plugin, not a
-      # fork - own GUID (e1c020c5-...), own config, own `/sso/OIDC/...` routes - so it runs ALONGSIDE
-      # the old one until that's retired. What it does differently, from its source (v2.1.0.1):
-      #   - Account links live in their own file (plugins/configurations/
-      #     Jellyfin.Plugin.OIDC.UserProviderMap.json), NOT in the plugin config, so a config push
-      #     from here can't wipe them the way it did the old plugin's `CanonicalLinks`.
-      #   - An ADMIN account only ever binds by a stored OIDC subject, never by username or email.
-      #     A fresh install has no stored subjects, so an existing admin must be seeded into that
-      #     file by hand before their first login (aussierk/jellyfin-plugin-oidc#31).
-      #   - It's a real Jellyfin authentication provider, and pins Authentik's endpoints at the first
-      #     login (trust on first use): after a domain change, clear the provider's `Pinned*` fields
-      #     (or re-run Test Connection on its config page) or logins stay blocked.
-      oidcManifestUrl = "https://raw.githubusercontent.com/aussierk/jellyfin-plugin-oidc/main/manifest.json";
       port = 8096;
+      # ZL154/JellyfinSecurity ("Jellyfin Security"): the replacement for the SSO plugin above,
+      # whose Flowfin source vanished in 2026-12 (its manifest 404s). A separate plugin - own GUID
+      # (94879a0c-...), own config, own `/TwoFactorAuth/Oidc/...` routes - so it runs ALONGSIDE the
+      # old one until that's retired. Chosen over aussierk/jellyfin-plugin-oidc and K0lin's fork of
+      # the old plugin because the jellyfin provider has a typed, CI-tested resource for its config
+      # (`jellyfin_security_plugin_configuration` below), so Terraform can own it outright: no
+      # `configuration_json`, no `ignore_changes`, and the client secret goes in write-only.
+      securityManifestUrl = "https://raw.githubusercontent.com/ZL154/JellyfinSecurity/main/manifest.json";
       # 9p4/jellyfin-plugin-sso (the original) was archived 2026-05-12 and never shipped a
       # Jellyfin 12-compatible build (its manifest tops out at targetAbi 10.11.0.0) - confirmed via
       # github.com/9p4/jellyfin-plugin-sso/issues/315 and /307, which is exactly the symptom here:
@@ -115,17 +109,14 @@
         };
 
         # Shared between authentik.nix's own `authentik_provider_oauth2` (fed via the `oidc` field
-        # below) and the `jellyfin_plugin_configuration` resource's `OidSecret` - both sides of the
+        # below) and the SSO plugins' configs (the old one's `OidSecret`, Jellyfin Security's
+        # `oidc_client_secrets_wo`) - both sides of the
         # same OIDC handshake need the identical value, which is exactly what referencing the same
         # `settings.terraform = "variable"` secret from two different `terranix` fields gets for
         # free (see seerr.nix's own `seerr-oidc-client-secret` for the same pattern).
-        #
-        # NOT `intermediary`: the OIDC plugin also reads it on the host (its provider's
-        # `ClientSecretFile` below), like headscale.nix's equivalent - which keeps it out of that
-        # plugin's config, and out of its Terraform `configuration_json`.
         jellyfin-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          owner = "jellyfin";
+          intermediary = true;
           settings.terraform = "variable";
         };
 
@@ -252,17 +243,20 @@
               repository_url = moonfinManifestUrl;
             };
 
-            # See `oidcManifestUrl`. Its loaded name matches its manifest's (`OidcPlugin.Name`), so
-            # unlike `moonbase`/`sso_authentication` it needs no `ignore_changes` on `name`.
-            oidc = {
-              depends_on = [ "jellyfin_plugin_repository.oidc" ];
-              name = "SSO-OIDC-Authentication";
-              repository_url = oidcManifestUrl;
-            };
-
             open_subtitles = {
               name = "Open Subtitles";
               repository_url = officialManifestUrl;
+            };
+
+            # See `securityManifestUrl`. `version = "latest"` only matters at install (the provider
+            # keeps the keyword in state and accepts whatever Jellyfin's own plugin updates install
+            # later); left out, it would install the older release the provider was tested against
+            # (2.6.5.1), missing 2.8.0's CVE dependency fix.
+            security = {
+              depends_on = [ "jellyfin_plugin_repository.security" ];
+              name = "Jellyfin Security";
+              repository_url = securityManifestUrl;
+              version = "latest";
             };
 
             # `lifecycle.ignore_changes = [ "name" ]`: same root cause as `moonbase`'s own comment
@@ -366,61 +360,6 @@
 
               lifecycle.ignore_changes = [ "configuration_json" ];
               plugin_id = "\${jellyfin_plugin.moonbase.id}";
-            };
-
-            # See `oidcManifestUrl`. Key names are `PluginConfiguration.cs` in aussierk's v2.1.0.1;
-            # anything left out takes the plugin's default. No secret in here - the provider reads
-            # it from `ClientSecretFile`. `ignore_changes` as a precaution, same as the two configs
-            # above (an "inconsistent result" on CREATE would leave this tainted, and the next
-            # plan's replace would be refused by harmony-tf-apply); account links and the provider's
-            # `Pinned*` endpoints live outside these keys, so nothing here needs re-pushing on its own.
-            oidc = {
-              configuration_json = builtins.toJSON {
-                # Defence in depth behind Authentik's own `admin`(/`user`) bindings on this app.
-                AllowedGroups = [
-                  "admin"
-                  "user"
-                ];
-
-                # Existing Jellyfin accounts (every SSO user linked by the old plugin, and local
-                # ones) aren't owned by this plugin's auth provider; without this their logins are
-                # refused instead of being moved over. Admins still only bind by subject.
-                MigrateLocalUsers = true;
-
-                Providers = [
-                  {
-                    Authority = "https://auth.${host.domain}/application/o/jellyfin/";
-                    ClientId = "jellyfin";
-                    ClientSecretFile = "/run/agenix/jellyfin-oidc-client-secret";
-                    DisplayName = "authentik";
-                    ProviderId = "authentik";
-                    RoleClaim = "groups";
-                  }
-                ];
-
-                # Fail-closed: a login matching no mapping (and no `DefaultRoleName`) is denied, so
-                # both groups that can reach this app get one. Permissions are a union across
-                # matched mappings. These are re-applied on every login (`ManageUserPolicy`).
-                RoleMappings = [
-                  {
-                    EnableAllLibraries = true;
-                    EnableCollectionManagement = true;
-                    EnableContentDeletion = true;
-                    EnableLiveTv = true;
-                    EnableLiveTvManagement = true;
-                    EnableSubtitleManagement = true;
-                    IsAdmin = true;
-                    RoleName = "admin";
-                  }
-                  {
-                    EnableAllLibraries = true;
-                    RoleName = "user";
-                  }
-                ];
-              };
-
-              lifecycle.ignore_changes = [ "configuration_json" ];
-              plugin_id = "\${jellyfin_plugin.oidc.id}";
             };
 
             sso_authentication = {
@@ -528,10 +467,10 @@
               url = moonfinManifestUrl;
             };
 
-            oidc = {
+            security = {
               enabled = true;
-              name = "SSO-OIDC";
-              url = oidcManifestUrl;
+              name = "JellyfinSecurity";
+              url = securityManifestUrl;
             };
 
             sso-auth = {
@@ -539,6 +478,73 @@
               name = "SSO-Auth";
               url = ssoAuthManifestUrl;
             };
+          };
+
+          # Loads the newly installed `jellyfin_plugin.security`: the provider refuses to write its
+          # config until Jellyfin has the plugin loaded. Fires on create ONLY - deliberately no
+          # `triggers` (e.g. its `installed_version`, as the provider's own example has): a trigger
+          # change REPLACES this resource, a replace is a destroy, and harmony-tf-apply refuses any
+          # plan with one (terranix.nix), so every automatic plugin update would wedge the apply.
+          jellyfin_restart.security.depends_on = [ "jellyfin_plugin.security" ];
+
+          # See `securityManifestUrl`. Every attribute here is Optional+Computed in the provider:
+          # anything left out keeps whatever the plugin has (its default, or a dashboard edit), so
+          # this only pins what harmony depends on. 2FA itself stays the plugin's default (optional,
+          # per user, `enforcement_scope = "Optional"`).
+          jellyfin_security_plugin_configuration.security = {
+            depends_on = [ "jellyfin_restart.security" ];
+            # Write-only: sent on create and whenever the version changes, never stored in state.
+            # Bump the version after rotating `jellyfin-oidc-client-secret`.
+            oidc_client_secrets_wo.authentik = "\${var.JELLYFIN_OIDC_CLIENT_SECRET}";
+            oidc_client_secrets_wo_version = 1;
+
+            oidc_providers = [
+              {
+                # harmony resolves auth.${host.domain} to its LAN address, which the plugin's
+                # outbound guard refuses without this (as the old plugin's
+                # `AllowPrivateNetworkAddresses` did).
+                allow_private_networks = true;
+
+                # Defence in depth behind Authentik's own `admin`/`user` bindings on this app.
+                allowed_groups = [
+                  "admin"
+                  "user"
+                ];
+
+                # New Authentik users get a Jellyfin account (with Jellyfin's default, non-admin
+                # policy) on first sign-in, as with the old plugin. An existing NON-admin account
+                # with the same username is linked instead of duplicated. Admin accounts are never
+                # linked implicitly: each admin links once from the plugin's Setup page.
+                auto_create_users = true;
+                client_id = "jellyfin";
+                discovery_url = "https://auth.${host.domain}/application/o/jellyfin/.well-known/openid-configuration";
+                display_name = "Authentik";
+                # The callback URL comes from the request host (either Jellyfin hostname, both
+                # registered with Authentik), and nginx terminates TLS; this keeps it `https://`.
+                force_https = true;
+                # The callback is `/TwoFactorAuth/Oidc/Callback/<id>` - see the `oidc` field below.
+                id = "authentik";
+                link_existing_users_by_username = true;
+                # The plugin's README lists Authentik as rejecting `prompt=login`. Omitting it also
+                # keeps sign-in seamless for anyone already signed in to Authentik, as it is with the
+                # old plugin, at the cost of forced re-authentication when linking an account.
+                omit_prompt_login = true;
+                preset = "authentik";
+              }
+            ];
+
+            plugin_id = "\${jellyfin_plugin.security.id}";
+            # Jellyfin only ever sees nginx (127.0.0.1), and the plugin always exempts loopback from
+            # its IP bans (on by default: 10 failures in 10 minutes -> 24h ban) - so without these,
+            # banning and its other per-IP checks would see one client and never fire. The plugin
+            # walks X-Forwarded-For from the right, past trusted proxies only, so a client can't
+            # spoof its own address in that header.
+            trust_forwarded_for = true;
+
+            trusted_proxy_cidrs = [
+              "127.0.0.1/32"
+              "::1/128"
+            ];
           };
         };
 
@@ -598,7 +604,7 @@
 
           redirect-paths = [
             "/sso/OID/redirect/authentik" # the old SSO plugin, until it's retired
-            "/sso/OIDC/Callback/authentik" # the OIDC plugin (`oidcManifestUrl`)
+            "/TwoFactorAuth/Oidc/Callback/authentik" # Jellyfin Security (`securityManifestUrl`)
           ];
         };
 
