@@ -17,7 +17,10 @@
       (beszel { administrators = [ "oscar" ]; })
       (bookshelf-audiobooks { })
       (bookshelf-ebooks { })
-      (cachyos-kernel { variant = "server"; })
+      # Default latest-lto: the most-used variant, with both kernel and ZFS module in the upstream binary cache. Not
+      # server: in practice it only differs by HZ=300 (its PREEMPT_NONE doesn't take effect), and its ZFS module isn't
+      # cached upstream. Not the -x86_64-v3 build: same uncached ZFS problem, for no measurable kernel gain.
+      (cachyos-kernel { })
       (collabora-online { })
       (docs { global = true; })
       (home-assistant { global = true; })
@@ -102,6 +105,16 @@
       # generations' kernels + initrds than the default 10.
       boot.loader.systemd-boot.configurationLimit = 5;
       networking.hostId = "7dab76c0";
+
+      # Builds (local, and remote ones for melaan/tensoon/CI) are background work: SCHED_BATCH still gives them all
+      # spare CPU but stops them preempting the services when the CPU is contended. The authorizedKeys `nice -n19`
+      # below doesn't cover this - `nix-daemon --stdio` as oscar relays to this daemon, which runs the builds. Lowest
+      # best-effort I/O priority rather than the idle class, which can starve builds outright on a busy disk.
+      nix = {
+        daemonCPUSchedPolicy = "batch";
+        daemonIOSchedClass = "best-effort";
+        daemonIOSchedPriority = 7;
+      };
 
       services = {
         apcupsd.enable = true;
