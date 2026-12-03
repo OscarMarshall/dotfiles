@@ -268,10 +268,16 @@
             # 2026-09) at its own stock default EXCEPT the `Seerr*`/`PublicServerUrl` block, which wires
             # up `seerr` (seerr.nix). Re-diff against that file whenever Moonfin materially changes.
             #
-            # No `ignore_changes` - see `sso_authentication`'s comment below. Terraform owns this whole
-            # config on every apply, so a setting changed via Dashboard -> Plugins -> Moonfin (a theme
-            # upload, a server message, an anime-markers toggle, ...) is reverted by the next apply
-            # unless it's also made here.
+            # `lifecycle.ignore_changes = [ "configuration_json" ]`: the SAME confirmed provider/
+            # Terraform-core bug `sso_authentication` below already hit ("Provider produced inconsistent
+            # result after apply ... .configuration_json: inconsistent values for sensitive attribute"),
+            # now also confirmed live here - same round-trip-through-Jellyfin's-own-store mechanism, just
+            # applied to a much larger payload. Without this, every apply after the first retries - and
+            # fails - identically, forever. This DOES mean the "own the entire plugin going forward"
+            # framing above only holds through the first successful apply: after that, Terraform never
+            # touches this field again, and any setting an admin later changes via Dashboard -> Plugins
+            # -> Moonfin (a custom theme upload, a server message, an anime-markers toggle, the Seerr
+            # fields themselves, ...) sticks - same tradeoff `sso_authentication` already lives with.
             moonbase = {
               configuration_json = builtins.toJSON {
                 AnimeAudioMarkersEnabled = false;
@@ -332,6 +338,7 @@
                 WebForcedServerUrl = null;
               };
 
+              lifecycle.ignore_changes = [ "configuration_json" ];
               plugin_id = "\${jellyfin_plugin.moonbase.id}";
             };
 
@@ -342,12 +349,30 @@
               # gets replaced with the real secret at apply time while the rest of the
               # `builtins.toJSON`-rendered document around it is passed through as literal text.
               #
-              # No `ignore_changes`: older provider releases reported back Jellyfin's whole
-              # re-serialized config ("Provider produced inconsistent result after apply"), so this
-              # used to be create-only - which is how the move to silverlight.nexus left a stale
-              # `OidEndpoint` behind. ThePhaseless/jellyfin 0.9.0 compares only the keys named here,
-              # as normalized JSON, so edits land on every apply again. Settings changed in Dashboard
-              # -> Plugins -> SSO-Auth get overwritten by the next apply.
+              # `lifecycle.ignore_changes = [ "configuration_json" ]`: yet another provider bug, this
+              # time Terraform's own core catching it rather than Jellyfin's API - confirmed live,
+              # every single apply attempt (3 retries, all identical): "Provider produced
+              # inconsistent result after apply ... .configuration_json: inconsistent values for
+              # sensitive attribute ... This is a bug in the provider" (Terraform's own error text).
+              # The update request itself does reach Jellyfin - `/sso/OID/{start,redirect}/authentik`
+              # both return 400 (a recognized provider slug rejecting a bare unauthenticated request),
+              # not 404 (an unrecognized one) - but the provider's `Update` then reports back a
+              # DIFFERENT `configuration_json` string than what was sent, most likely because Jellyfin
+              # round-trips this plugin's config through its own XML-backed store and re-serializes it
+              # differently on read-back. Since Terraform's consistency check fails the WHOLE
+              # operation (not just a warning) and never commits the update to state, every apply
+              # would retry - and fail - this identical step forever without this.
+              #
+              # Still true on ThePhaseless/jellyfin 0.9.0 (re-tested 2026-12-02, same error for this
+              # and `moonbase`), despite its normalized, managed-keys-only comparison.
+              #
+              # The catch: this config only lands on CREATE. Any later edit here - including a
+              # `host.domain` change moving `OidEndpoint` below - never reaches Jellyfin on its own.
+              # Missing that after the move to silverlight.nexus broke SSO login ("the authorization
+              # server's discovery document could not be read"). To push an edit: drop this
+              # `ignore_changes` and apply once - the provider writes the config BEFORE its check
+              # fails, so the error is expected and the edit still lands - then restore it. Or make
+              # the same edit by hand in Dashboard -> Plugins -> SSO-Auth.
               configuration_json = builtins.toJSON {
                 # Plugin-wide (NOT per-provider, unlike everything under `OidConfigs.authentik`
                 # below) - off by default, "fail safe": without it, an enabled/working provider
@@ -401,6 +426,7 @@
                 };
               };
 
+              lifecycle.ignore_changes = [ "configuration_json" ];
               plugin_id = "\${jellyfin_plugin.sso_authentication.id}";
             };
           };
