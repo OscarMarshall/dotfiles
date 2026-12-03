@@ -44,7 +44,7 @@ in
     };
   };
 
-  my.emacs = { user, ... }: {
+  my.emacs = { host, user, ... }: {
     includes = [ (den._.unfree [ "aspell-dict-en-science" ]) ];
 
     homeManager = { pkgs, ... }: {
@@ -54,6 +54,14 @@ in
       programs.doom-emacs = {
         enable = true;
         doomDir = ./doom;
+        # Graphical hosts get the native Wayland build. The default pkgs.emacs is Lucid/X11, so on
+        # Wayland it runs through XWayland at 1x and the compositor upscales it to the fractional
+        # output scale (1.5x on tensoon), which makes text noticeably soft next to native clients
+        # like Ghostty. Trade-off: like any GTK build, the daemon exits when its display goes away
+        # (logout, compositor crash) - systemd restarts it, but unsaved buffers are lost (Doom's
+        # auto-save files cover most of it). Headless hosts get the terminal-only build: pgtk
+        # would pull in GTK3 and WebKitGTK (xwidgets), ~0.7 GB nothing there uses.
+        emacs = if host.graphical or false then pkgs.emacs-pgtk else pkgs.emacs-nox;
         experimentalFetchTree = true;
 
         extraBinPackages = with pkgs; [
