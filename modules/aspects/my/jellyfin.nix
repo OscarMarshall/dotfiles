@@ -362,6 +362,20 @@
               # differently on read-back. Since Terraform's consistency check fails the WHOLE
               # operation (not just a warning) and never commits the update to state, every apply
               # would retry - and fail - this identical step forever without this.
+              #
+              # Still true on ThePhaseless/jellyfin 0.9.0 (re-tested 2026-12-02, same error for this
+              # and `moonbase`), despite its normalized, managed-keys-only comparison.
+              #
+              # The catch: this config only lands on CREATE. Any later edit here - including a
+              # `host.domain` change moving `OidEndpoint` below - never reaches Jellyfin on its own.
+              # Missing that after the move to silverlight.nexus broke SSO login ("the authorization
+              # server's discovery document could not be read"). Prefer making the same edit by hand
+              # in Dashboard -> Plugins -> SSO-Auth. Pushing it from here (drop this `ignore_changes`
+              # and apply once - the provider writes the config BEFORE its check fails, so the edit
+              # lands despite the error) REPLACES the whole config, and the plugin keeps each
+              # provider's SSO-to-Jellyfin account links (`CanonicalLinks`) in it: every SSO user is
+              # unlinked, and their next login is refused ("a pre-existing unlinked Jellyfin account
+              # exists") until they re-link. Confirmed 2026-12-03.
               configuration_json = builtins.toJSON {
                 # Plugin-wide (NOT per-provider, unlike everything under `OidConfigs.authentik`
                 # below) - off by default, "fail safe": without it, an enabled/working provider

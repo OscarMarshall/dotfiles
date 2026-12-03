@@ -157,11 +157,11 @@ in
             };
 
             # Reconciled against the actual live values (`tofu plan` after importing), then aligned
-            # with sonarr.nix's/bookshelf.nix's own identical resources on `delete_empty_folders`
-            # and `download_propers_and_repacks` - the three apps had drifted (each configured by
-            # hand at a different time) and there was no reason for Radarr specifically to differ
-            # from the other two on either setting, so this picks the majority (2-of-3) value for
-            # both; everything else (including `copy_using_hardlinks`, left at Radarr's own default -
+            # with sonarr.nix's/bookshelf.nix's own identical resources on `delete_empty_folders` - the
+            # three apps had drifted (each configured by hand at a different time) and there was no
+            # reason for Radarr specifically to differ, so this picks the majority (2-of-3) value
+            # (`download_propers_and_repacks` follows Profilarr instead - see below); everything
+            # else (including `copy_using_hardlinks`, left at Radarr's own default -
             # see this resource's own header comment for why that's fine here) already matched
             # Radarr's real settings.
             radarr_media_management.default = {
@@ -172,7 +172,9 @@ in
               copy_using_hardlinks = true;
               create_empty_movie_folders = true;
               delete_empty_folders = true;
-              download_propers_and_repacks = "preferAndUpgrade";
+              # Must match what Profilarr syncs (the Dictionarry database's Radarr media settings - its
+              # custom formats score propers/repacks instead), or the two revert each other on every run.
+              download_propers_and_repacks = "doNotPrefer";
               enable_media_info = true;
               extra_file_extensions = "srt,ass";
               file_date = "none";
