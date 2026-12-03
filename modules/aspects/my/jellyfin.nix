@@ -362,6 +362,12 @@
               # differently on read-back. Since Terraform's consistency check fails the WHOLE
               # operation (not just a warning) and never commits the update to state, every apply
               # would retry - and fail - this identical step forever without this.
+              #
+              # The catch: this config only lands on CREATE. Any later edit here - including a
+              # `host.domain` change moving `OidEndpoint` below - never reaches Jellyfin, and has to
+              # be made by hand in Dashboard -> Plugins -> SSO-Auth too. Missing that after the move
+              # to silverlight.nexus broke SSO login ("the authorization server's discovery document
+              # could not be read") until `OidEndpoint` was fixed in the UI.
               configuration_json = builtins.toJSON {
                 # Plugin-wide (NOT per-provider, unlike everything under `OidConfigs.authentik`
                 # below) - off by default, "fail safe": without it, an enabled/working provider
