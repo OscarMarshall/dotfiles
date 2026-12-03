@@ -7,7 +7,9 @@
   den.aspects.tensoon = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
-      (cachyos-kernel { })
+      # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
+      # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
+      (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
       # 24/32 of harmony's threads - see the same comment in melaan.nix.
       (remote-builder {
         # MagicDNS name - see the same comment in melaan.nix.

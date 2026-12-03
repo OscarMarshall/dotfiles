@@ -11,10 +11,15 @@
 # Usage:
 #   Add to your host's includes:
 #     (cachyos-kernel { }) # Uses "latest-lto" variant by default
-#     (cachyos-kernel { variant = "server-lto"; }) # Use server-lto variant (for harmony)
+#     (cachyos-kernel { variant = "bore-lto-x86_64-v3"; }) # BORE scheduler, built for x86-64-v3 CPUs (laptops)
 #
-# Available variants include: latest-lto (default), server, server-lto, bore-lto, hardened-lto, etc. See
-# https://github.com/xddxdd/nix-cachyos-kernel for full list of variants.
+# A variant is the suffix of a `linuxPackages-cachyos-<variant>` attribute in the pinned overlay: latest, lts, server,
+# bore, eevdf, bmq, rt-bore, hardened, rc or deckify, each optionally -lto, and some also in -x86_64-v2/-v3/-v4 and -zen4
+# builds. Not every variant is in the binary cache (server-lto currently isn't), and the -x86_64-*/-zen4 builds have no
+# cached ZFS module. Check before switching a host:
+#   nix path-info --store https://cache.lantian.pub/lantian \
+#     $(nix eval --raw .#nixosConfigurations.<host>.config.boot.kernelPackages.kernel.outPath)
+# See https://github.com/xddxdd/nix-cachyos-kernel for details.
 #
 # Note: This aspect uses mkForce to override any other kernel settings (including the standard boot aspect). If you're
 #       using ZFS, this will automatically use the CachyOS-patched ZFS module.
