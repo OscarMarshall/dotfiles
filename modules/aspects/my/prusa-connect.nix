@@ -6,7 +6,7 @@
 #   - `port` (loopback only) - the web app, REST API and event stream, reverse-proxied by nginx and
 #     logged into through Authentik over OIDC (`virtual-host.oidc` below). Not `protected`: the
 #     app holds its own sessions, and its own OIDC login also covers anyone on the LAN.
-#   - `printerPort` (every interface, opened in the firewall) - the xBuddy connector's own
+#   - `printerPort` (harmony's LAN IPv4 only, opened in the firewall) - the xBuddy connector's own
 #     listener, which serves ONLY the routes a printer dials (everything else 404s). Printers can't
 #     go through nginx: the hostname they dial is stored in 20 bytes, which no
 #     `*.harmony.<domain>` name fits in, so they dial harmony's LAN IP directly instead.
@@ -106,7 +106,10 @@ in
               };
 
               connectors.xbuddy = {
-                config.listener.addr = ":${toString printerPort}"; # no `tls` = plain HTTP
+                # LAN IPv4 only, not `:port`: harmony also has public IPv6, Tailscale and container
+                # bridge addresses, and printers only ever dial `printer_address` below. If this
+                # starts before the address is up the bind fails, and `Restart` retries until it is.
+                config.listener.addr = "${host.lan-ip}:${toString printerPort}"; # no `tls` = plain HTTP
                 enabled = true;
                 type = "xbuddy";
               };
