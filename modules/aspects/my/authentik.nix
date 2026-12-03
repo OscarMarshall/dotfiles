@@ -1044,6 +1044,7 @@
                     }
                     // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh.icon; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
+                    // lib.optionalAttrs (vh.oidc ? launch-path) { meta_launch_url = "https://${hostname-of vh}${vh.oidc.launch-path}"; }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
                   }) oidc-hosts
                 );

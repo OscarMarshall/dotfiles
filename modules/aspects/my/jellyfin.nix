@@ -493,6 +493,21 @@
           # per user, `enforcement_scope = "Optional"`).
           jellyfin_security_plugin_configuration.security = {
             depends_on = [ "jellyfin_restart.security" ];
+            # SSO-first: hides Jellyfin's username/password fields on the web login page and refuses
+            # password sign-in on the server, leaving the Authentik button. The plugin's default
+            # escape hatches stay on: administrators (`allow_admin_password_login`, e.g. while
+            # Authentik is down - via the plugin's own `/TwoFactorAuth/Login` portal) and LAN
+            # clients (`allow_password_login_on_lan`, its `lan_bypass_cidrs` - real client
+            # addresses thanks to `trust_forwarded_for` below). Native apps off the LAN sign in
+            # through Quick Connect or the plugin's in-app OIDC flow instead.
+            disable_password_login = true;
+            # Login-page buttons for factors this server doesn't use: sign-in is SSO, and the plugin's
+            # 2FA portal stays reachable at `/TwoFactorAuth/Login` for the admin escape hatch above.
+            hide_builtin_passkey_button = true;
+            hide_builtin_two_factor_button = true;
+            # Authentik owns MFA for SSO users. A UI gate only, for non-administrators with a linked
+            # provider; a factor a user already has stays visible so it can be removed.
+            hide_two_factor_setup_for_sso_users = true;
             # Write-only: sent on create and whenever the version changes, never stored in state.
             # Bump the version after rotating `jellyfin-oidc-client-secret`.
             oidc_client_secrets_wo.authentik = "\${var.JELLYFIN_OIDC_CLIENT_SECRET}";
@@ -601,6 +616,9 @@
         # virtual-host.nix's own comment on the two being mutually exclusive.
         oidc = {
           client-secret = "jellyfin-oidc-client-secret";
+          # Jellyfin Security's own sign-in start (anonymous, straight to Authentik): with
+          # `omit_prompt_login`, Authentik's tile signs you straight in to Jellyfin.
+          launch-path = "/TwoFactorAuth/Oidc/Login/authentik";
 
           redirect-paths = [
             "/sso/OID/redirect/authentik" # the old SSO plugin, until it's retired
