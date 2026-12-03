@@ -73,7 +73,7 @@
 #                         Authentik's own `blank://blank` launch-URL convention - for a service whose
 #                         only browser-facing pages are its login flow (e.g. headscale), so there's
 #                         nothing to launch. Homepage needs no equivalent: omit `homepage` instead.
-#   oidc                - (optional) `{ redirect-paths; client-secret; launch-path ? ...; }` - requests a native
+#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; }` - requests a native
 #                         OAuth2/OIDC Provider + Application from Authentik, for a service that
 #                         handles its own OIDC login rather than sitting behind Authentik's
 #                         forward-auth (`protected` above - a different mechanism, mutually
@@ -86,8 +86,11 @@
 #                         the canonical URL. `client-secret` names an age secret (declared on that
 #                         same aspect's `secrets` field, with `settings.terraform = "variable";` -
 #                         see modules/terranix.nix's header comment) holding the OIDC client secret
-#                         value the service itself was already configured to send. `launch-path`
-#                         (optional) is a path on the service's `url` that the Authentik
+#                         value the service itself was already configured to send. Optional
+#                         `sub-mode` sets the provider's `sub_mode` (Authentik's own default is
+#                         `hashed_user_id`) - e.g. `"user_username"` for a service that has to name
+#                         its administrator by `sub` claim in its own config (prusa-connect.nix).
+#                         Optional `launch-path` is a path on the service's `url` that the Authentik
 #                         application's tile opens instead of the bare site - e.g. a route that
 #                         starts the service's own OIDC login, so the tile signs you straight in.
 {
