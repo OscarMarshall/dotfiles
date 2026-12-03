@@ -29,14 +29,25 @@
       # Jellyfin 12-compatible build (its manifest tops out at targetAbi 10.11.0.0) - confirmed via
       # github.com/9p4/jellyfin-plugin-sso/issues/315 and /307, which is exactly the symptom here:
       # the plugin loads as "NotSupported" against a 12.x server, so Jellyfin silently drops its
-      # login-page integration and the SSO button disappears. Flowfin/jellyfin-plugin-sso (mirrored
-      # under other forks, e.g. kernicek/jellyfin-plugin-sso) is a maintained continuation that
-      # KEPT THE SAME PLUGIN GUID (505ce9d1-d916-42fa-86ca-673ef241d7df) and targets both 10.11
-      # (.NET 9) and 12.0 (.NET 10) from one manifest - a true drop-in that installs over the
-      # existing plugin and keeps `jellyfin_plugin_configuration.sso_authentication` below intact.
-      # `manifest-beta` (not a `-release` branch) is not a caveat here - it's currently the only
-      # branch publishing a 12.0.0.0-targetAbi build at all.
-      ssoAuthManifestUrl = "https://raw.githubusercontent.com/Flowfin/jellyfin-plugin-sso/manifest-beta/manifest.json";
+      # login-page integration and the SSO button disappears. Flowfin/jellyfin-plugin-sso carried it
+      # to 12.x (build 5.1.1.103), then vanished by 2026-12 (the org has no public repos; its
+      # manifest 404s on every "Update Plugins" run). K0lin/jellyfin-plugin-sso is the surviving
+      # continuation with the SAME PLUGIN GUID (505ce9d1-d916-42fa-86ca-673ef241d7df) and assembly
+      # name ("SSO-Auth"), so it installs over the existing plugin and reads the same config file,
+      # account links (`CanonicalLinks`) included. Differences from Flowfin's build, checked against
+      # K0lin's `PluginConfiguration.cs`/`SSOController.cs` (2026-12-03):
+      #   - No outbound private-address guard, so no `AllowPrivateNetworkAddresses` needed.
+      #   - No `AllowExistingAccountLink`: an unlinked SSO login is matched to the Jellyfin account
+      #     with the same username and linked automatically (the original 9p4 behaviour). Only
+      #     Authentik's `admin` group (plus `user` for open apps) can reach this app, so that's
+      #     only ever between people already let in.
+      #   - No `ManageLoginPageButtons`: the "authentik" button is plain HTML in Jellyfin's branding
+      #     (Dashboard -> General -> Login disclaimer), left in place by the switch. A fresh install
+      #     has none until it's added there: `<a href="/sso/OID/start/authentik">authentik</a>`.
+      #   - Its newest release (5.1.1, 2026-09-09) targets Jellyfin 12.0, and numbers BELOW
+      #     Flowfin's 5.1.1.103, so Jellyfin won't "update" to it on its own - the switch is a
+      #     manual install from Dashboard -> Catalog.
+      ssoAuthManifestUrl = "https://raw.githubusercontent.com/K0lin/jellyfin-plugin-sso/manifest-release/manifest.json";
     in
     {
       nixos = { pkgs, ... }: {
@@ -243,16 +254,24 @@
             # above - confirmed in Jellyfin's own logs ("Loaded assembly SSO-Auth ... Loaded
             # plugin: SSO-Auth 4.0.0.4"), the LOADED plugin is registered under its own
             # assembly/project name ("SSO-Auth"), not the manifest's friendly `name` (which is what
-            # actually installs it - "SSO Authentication" on the archived 9p4 manifest, now
-            # "Community SSO for Jellyfin" on `ssoAuthManifestUrl`'s Flowfin replacement, see that
-            # variable's own comment). `name` forces replacement on any mismatch, which without this
-            # would destroy and recreate an already-working, correctly-installed plugin every single
-            # apply - "no value here avoids this, the state itself is wrong", same class of bug as
-            # `library_options` above.
+            # actually installs it - "SSO Authentication" on 9p4's and K0lin's manifests, "Community
+            # SSO for Jellyfin" on Flowfin's, see `ssoAuthManifestUrl`'s comment). `name` forces
+            # replacement on any mismatch, which without this would destroy and recreate an
+            # already-working, correctly-installed plugin every single apply - "no value here avoids
+            # this, the state itself is wrong", same class of bug as `library_options` above.
+            # `repository_url` too, for the same reason: it also forces replacement, and moving
+            # between forks would otherwise uninstall and reinstall the plugin. Switching forks on a
+            # running server is a manual install from Dashboard -> Catalog; these values only drive
+            # a fresh install.
             sso_authentication = {
               depends_on = [ "jellyfin_plugin_repository.sso-auth" ];
-              lifecycle.ignore_changes = [ "name" ];
-              name = "Community SSO for Jellyfin";
+
+              lifecycle.ignore_changes = [
+                "name"
+                "repository_url"
+              ];
+
+              name = "SSO Authentication";
               repository_url = ssoAuthManifestUrl;
             };
           };
@@ -377,13 +396,6 @@
               # unlinked, and their next login is refused ("a pre-existing unlinked Jellyfin account
               # exists") until they re-link. Confirmed 2026-12-03.
               configuration_json = builtins.toJSON {
-                # Plugin-wide (NOT per-provider, unlike everything under `OidConfigs.authentik`
-                # below) - off by default, "fail safe": without it, an enabled/working provider
-                # still never gets a button spliced into the login page's branding disclaimer.
-                # Confirmed live: `Test Connection` succeeding was NOT enough on its own - the
-                # button was still absent from the login page until this was also turned on.
-                ManageLoginPageButtons = true;
-
                 OidConfigs.authentik = {
                   # `EnableAuthorization = true;`/`AdminRoles`/`RoleClaim`: grants Jellyfin admin to
                   # anyone in Authentik's `admin` group (authentik.nix's `authentik_group.admin`),
@@ -403,16 +415,6 @@
                   # `EnableAllFolders`; `AdminRoles` is evaluated independently, so only
                   # `admin`-group members also get `PermissionKind.IsAdministrator`.
                   AdminRoles = [ "admin" ];
-                  # The SSO plugin's outbound fetches (discovery, JWKS, token, userinfo, back-channel
-                  # logout) refuse a target that resolves to a private-network address by default (an
-                  # SSRF/DNS-rebind guard) - and `auth.${host.domain}` does, on-box: authentik.nix's
-                  # own `networking.hosts` pins it to harmony's LAN IP so on-box callers don't hit the
-                  # SAME hostname's public AAAA record, which is unreachable from harmony itself (see
-                  # that pin's own comment). Confirmed live: without this, every fetch failed fast with
-                  # "The outbound host resolves only to blocked addresses" instead of the earlier
-                  # (pre-`networking.hosts`) 10s hang. Scoped to just this provider, not a global
-                  # toggle - the guard is per-provider by design.
-                  AllowPrivateNetworkAddresses = true;
                   EnableAllFolders = true;
                   EnableAuthorization = true;
                   Enabled = true;
