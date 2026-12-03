@@ -926,7 +926,7 @@
                   # `get_namespace()` returns outside a pod. Re-check that class on a major upgrade;
                   # a key it adds just takes its default until listed here.
                   config = builtins.toJSON {
-                    authentik_host = "https://${url}/";
+                    authentik_host = "https://${url}";
                     authentik_host_browser = "";
                     authentik_host_insecure = false;
                     container_image = null;
