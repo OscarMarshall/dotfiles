@@ -369,10 +369,13 @@
               # The catch: this config only lands on CREATE. Any later edit here - including a
               # `host.domain` change moving `OidEndpoint` below - never reaches Jellyfin on its own.
               # Missing that after the move to silverlight.nexus broke SSO login ("the authorization
-              # server's discovery document could not be read"). To push an edit: drop this
-              # `ignore_changes` and apply once - the provider writes the config BEFORE its check
-              # fails, so the error is expected and the edit still lands - then restore it. Or make
-              # the same edit by hand in Dashboard -> Plugins -> SSO-Auth.
+              # server's discovery document could not be read"). Prefer making the same edit by hand
+              # in Dashboard -> Plugins -> SSO-Auth. Pushing it from here (drop this `ignore_changes`
+              # and apply once - the provider writes the config BEFORE its check fails, so the edit
+              # lands despite the error) REPLACES the whole config, and the plugin keeps each
+              # provider's SSO-to-Jellyfin account links (`CanonicalLinks`) in it: every SSO user is
+              # unlinked, and their next login is refused ("a pre-existing unlinked Jellyfin account
+              # exists") until they re-link. Confirmed 2026-12-03.
               configuration_json = builtins.toJSON {
                 # Plugin-wide (NOT per-provider, unlike everything under `OidConfigs.authentik`
                 # below) - off by default, "fail safe": without it, an enabled/working provider
