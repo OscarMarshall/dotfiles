@@ -184,8 +184,11 @@ in
               recycle_bin = "";
               recycle_bin_cleanup_days = 7;
               rescan_after_refresh = "always";
+              # Required since provider 2.6.0; Radarr's own defaults (no custom import script).
+              script_import_path = "";
               set_permissions_linux = true;
               skip_free_space_check_when_importing = false;
+              use_script_import = false;
             };
 
             radarr_root_folder.movies.path = "/metalminds/movies";
