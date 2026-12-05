@@ -53,6 +53,9 @@
         # the user's keyring. The token is only handed to `login`; other commands, like the program
         # `run` starts, never see it. pass-cli refuses to log in over an existing session, even an
         # expired one, so `login` logs out first, under a lock so concurrent logins don't interleave.
+        # Sessions share one agent session, so when it expires several log in at once; each would log
+        # out the one before it. So `login` is skipped if another one succeeded in the last minute (a
+        # stamp file in the session dir, which `claude-pass-setup` clears along with the session).
         claudePass = pkgs.writeShellScriptBin "claude-pass" ''
           set -eu
           dir="''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass"
@@ -66,7 +69,16 @@
             fi
             PROTON_PASS_PERSONAL_ACCESS_TOKEN="$(<${lib.escapeShellArg tokenFile})"
             export PROTON_PASS_PERSONAL_ACCESS_TOKEN
-            exec ${flock} "$dir.lock" ${pkgs.runtimeShell} -c '${passCli} logout >/dev/null 2>&1; exec ${passCli} "$@"' claude-pass "$@"
+            exec ${flock} "$dir.lock" ${pkgs.runtimeShell} -c '
+              stamp="$1"
+              shift
+              if [ -n "$(find "$stamp" -newermt "-1 minute" 2>/dev/null)" ]; then
+                echo "claude-pass: already logged in by another session just now." >&2
+                exit 0
+              fi
+              ${passCli} logout >/dev/null 2>&1
+              ${passCli} "$@" && touch "$stamp"
+            ' claude-pass "$dir/.claude-pass-login" "$@"
           fi
           # `git …` and `gh …` run signed in to GitHub with the agent's token: `gh` reads $GH_TOKEN,
           # and git signs in through `gh auth git-credential`. pass-cli resolves the reference and
@@ -155,9 +167,20 @@
               echo "Log in to Proton Pass first (pass-cli login), then rerun this." >&2
               exit 1
             fi
-            # Proton allows duplicate agent names too (`create` makes a second one), so renew when an
-            # agent with this name exists and create only when none does.
-            if user_pass agent list --output json 2>/dev/null | grep -qF ${lib.escapeShellArg (builtins.toJSON agentName)}; then
+            # Proton allows duplicate agent and vault names (`create` makes a second one), so each is
+            # created only when none has the name, matched as a quoted JSON string. A failed list
+            # stops here rather than looking empty, which would create a duplicate.
+            list() {
+              local out
+              if ! out="$(user_pass "$1" list --output json 2>&1)"; then
+                echo "Couldn't list your $1s:" >&2
+                echo "$out" >&2
+                exit 1
+              fi
+              printf '%s\n' "$out"
+            }
+            agents="$(list agent)"
+            if grep -qF ${lib.escapeShellArg (builtins.toJSON agentName)} <<<"$agents"; then
               action=renew done_msg="Renewed the ${agentName} agent. Its old token no longer works."
             else
               action=create done_msg="Created the ${agentName} agent."
@@ -173,17 +196,20 @@
               echo "Couldn't find the token in pass-cli's output. Create one in the web app and rerun with --paste." >&2
               exit 1
             fi
-            # Proton allows duplicate vault names, so only create it when no vault has this exact
-            # name (matched as a quoted JSON string, whatever field it's in).
-            if ! user_pass vault list --output json 2>/dev/null | grep -qF ${lib.escapeShellArg (builtins.toJSON agentVault)}; then
+            vaults="$(list vault)"
+            if ! grep -qF ${lib.escapeShellArg (builtins.toJSON agentVault)} <<<"$vaults"; then
               user_pass vault create --name ${lib.escapeShellArg agentVault} >/dev/null
               echo "Created the ${agentVault} vault."
             fi
-            if grant_out="$(user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} 2>&1)"; then
-              echo "Granted the ${agentName} agent read access to the ${agentVault} vault."
-            else
-              echo "Granting the ${agentVault} vault failed (fine if it was already granted):" >&2
-              echo "$grant_out" >&2
+            # A renewed agent keeps its vault access (Pass refuses a second grant), so only a new
+            # agent needs it.
+            if [ "$action" = create ]; then
+              if grant_out="$(user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} 2>&1)"; then
+                echo "Granted the ${agentName} agent read access to the ${agentVault} vault."
+              else
+                echo "Granting the ${agentVault} vault failed. Grant it in the web app (Settings > Access tokens):" >&2
+                echo "$grant_out" >&2
+              fi
             fi
           fi
 
@@ -234,7 +260,7 @@
         '';
         flock = lib.getExe' pkgs.util-linux "flock";
         # MCP servers don't get anything from the hook, so the GitHub one reads its token itself
-        # each time it starts (in the background, so the ~8s lookup doesn't hold up the session).
+        # each time it starts (in the background, so the few-second lookup doesn't hold up the session).
         # It logs in first if the agent session is missing or expired.
         githubMcpServer = pkgs.writeShellScript "github-mcp-server" ''
           view() {
@@ -252,8 +278,8 @@
         # Claude Code runs `$CLAUDE_ENV_FILE` before each of the session's Bash commands. This clears
         # secrets inherited from wherever Claude was started (like fish's $GH_TOKEN, read with the
         # user's own session, and $GITHUB_TOKEN, which `gh` also reads), so every secret Claude uses
-        # comes through `claude-pass`. `gh` has no stored login, so it's logged out until Claude runs
-        # it through `claude-pass run`.
+        # comes through `claude-pass`. `gh` has no stored login, so it's logged out unless Claude runs
+        # it as `claude-pass gh` (or git as `claude-pass git`).
         sessionStartHook = pkgs.writeShellScript "claude-pass-session-start" ''
           [ -n "''${CLAUDE_ENV_FILE:-}" ] || exit 0
           echo 'unset GH_TOKEN GITHUB_TOKEN GITHUB_PERSONAL_ACCESS_TOKEN' >>"$CLAUDE_ENV_FILE"
