@@ -184,10 +184,12 @@ in
                     ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$@"
                   }
 
-                  # The superuser sees every system, so this also catches an unmanaged duplicate.
+                  # Only systems shared with the admin account, as before the switch to a superuser
+                  # login (which sees all of them): Terraform's always includes it (`beszel_system`
+                  # below), while an unmanaged duplicate the hub made on its own doesn't.
                   mapfile -t systems < <(
                     api -G "$hub_url/api/collections/systems/records" \
-                      --data-urlencode ${lib.escapeShellArg "filter=name = '${host.name}'"} \
+                      --data-urlencode ${lib.escapeShellArg "filter=name = '${host.name}' && users.email ?= '${adminEmail}'"} \
                       | ${pkgs.jq}/bin/jq -r '.items[].id'
                   )
 
@@ -249,6 +251,9 @@ in
                 wantedBy = [ "multi-user.target" ];
                 after = [ "beszel-hub.service" ];
                 requires = [ "beszel-hub.service" ];
+                # A regenerated client secret keeps the same /run/agenix path, so nothing else
+                # would re-run this to hand the hub the new value.
+                restartTriggers = [ config.age.secrets.beszel-oidc-client-secret.file ];
 
                 serviceConfig = {
                   DynamicUser = true;
