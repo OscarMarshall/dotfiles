@@ -13,63 +13,6 @@ in
       global ? false,
     }:
     { host, ... }: {
-      # The second entry contributes a SEPARATE vhost (beszel-api.<host>.<domain>) dedicated to
-      # programmatic access to Beszel's REST API, mirroring the same split netdata.nix used to
-      # use. It dates from when the main vhost sat behind Authentik's forward-auth, which a
-      # non-interactive `curl` from Claude Code couldn't get through; now that Beszel does its own
-      # OIDC login instead, it's just an extra HTTP Basic Auth gate in front of the same backend.
-      # The actual Beszel API call still needs a real (superuser) login on top (see claude.nix).
-      includes = [
-        {
-          secrets = { secrets, ... }: {
-            # The raw token - never read by nginx directly, only used to derive the htpasswd file
-            # below. Kept as its own secret (rather than inlined into that generator) so its
-            # plaintext stays retrievable for actually using the API, matching `beszel-password`
-            # below and Sonarr/Radarr/Prowlarr's own api-key secrets.
-            beszel-api-key = {
-              generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-              intermediary = true;
-            };
-
-            "beszel-api.htpasswd" = {
-              generator = {
-                dependencies = { inherit (secrets) beszel-api-key; };
-
-                # APR1-MD5 (`openssl passwd -apr1`), not bcrypt: nginx's auth_basic only verifies
-                # crypt/APR1-MD5/SHA hashes, not bcrypt - see netdata.nix's own history of this
-                # exact gotcha (git blame) for the confirmed failure mode.
-                script =
-                  {
-                    lib,
-                    pkgs,
-                    decrypt,
-                    deps,
-                    ...
-                  }:
-                  ''
-                    printf 'beszel:%s\n' "$(
-                      ${pkgs.openssl}/bin/openssl passwd -apr1 "$(${decrypt} ${lib.escapeShellArg deps.beszel-api-key.file})"
-                    )"
-                  '';
-              };
-
-              group = "nginx";
-              # Read directly by nginx's worker process (auth_basic_user_file), not by a systemd
-              # service with its own user= - defaults to root:root mode 0400 otherwise, which
-              # nginx can't open. Same bug class netdata.nix's identical secret hit first.
-              owner = "nginx";
-            };
-          };
-
-          virtual-host = {
-            basicAuthSecret = "beszel-api.htpasswd";
-            host = host.name;
-            name = "beszel-api";
-            port = hubPort;
-          };
-        }
-      ];
-
       nixos =
         {
           config,
@@ -372,11 +315,10 @@ in
       secrets = { secrets, ... }: {
         beszel-agent-token = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          # Read directly by the agent process (`environmentFile` above), not by systemd itself -
-          # same reasoning as `beszel-api.htpasswd`'s own `owner`/`group`, just for the static
-          # `beszel-agent` user instead of nginx's. Not `intermediary = true;` - unlike
-          # `beszel-password`/`beszel-api-key` (which only ever get read at generation time via
-          # a downstream secret's `deps.<name>.file`), this one is ALSO read directly by
+          # Read directly by the agent process (`environmentFile` above), not by systemd itself,
+          # so it has to be owned by the static `beszel-agent` user. Not `intermediary = true;` -
+          # unlike `beszel-password` (which only ever gets read at generation time via a
+          # downstream secret's `deps.<name>.file`), this one is ALSO read directly by
           # `beszel-agent.service` on harmony itself via `environmentFile` above, so it needs a
           # real rekeyed copy for harmony - `intermediary` skips producing one, same class of bug
           # `seerr-oidc-client-secret`/`home-assistant-oidc-client-secret` avoid for the same

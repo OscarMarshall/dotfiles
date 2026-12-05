@@ -26,10 +26,9 @@
 
     homeManager = { config, pkgs, ... }: {
       age.secrets = {
-        # Same generated secrets beszel.nix's beszel-api vhost and hub admin account already
-        # produce (secrets/generated/, not a hand-authored secrets/ primitive) - rekeyed here too
-        # so they reach every host running Claude Code, not just harmony.
-        beszel-api-key.rekeyFile = ../../../secrets/generated/beszel-api-key.age;
+        # Same generated secret beszel.nix's hub admin account already uses (secrets/generated/,
+        # not a hand-authored secrets/ primitive) - rekeyed here too so it reaches every host
+        # running Claude Code, not just harmony.
         beszel-password.rekeyFile = ../../../secrets/generated/beszel-password.age;
         # Declared here (not in a top-level secrets block) so it lands in the
         # home-manager config's age.secrets, which is what config.age.secrets
@@ -52,15 +51,13 @@
         # Wraps the real binary (rather than using `settings.env`, which has no secret-file
         # indirection - `programs.claude-code.settings` is plain freeform JSON, so any value there
         # is baked into the Nix store in plaintext) to give every Claude Code session, including
-        # its own Bash tool calls, credentials for the beszel-api vhost (nginx.nix's
-        # `basicAuthSecret`) without an interactive Authentik login. Unlike Netdata (no auth of
-        # its own), Beszel's hub needs a real login on top of that vhost's Basic Auth gate -
-        # $BESZEL_API_KEY is the Basic Auth password, $BESZEL_PASSWORD is the hub's superuser
-        # password (same name leo-lem/terraform-provider-beszel itself reads - see that secret's
-        # own comment in beszel.nix) - email is the fixed, non-secret `admin@beszel.local` from
-        # beszel.nix, safe to hardcode since it's never a real mailbox. Log in at
-        # `/api/collections/_superusers/auth-with-password`: the `users` collection's password
-        # login is disabled (DISABLE_PASSWORD_AUTH, beszel.nix).
+        # its own Bash tool calls, credentials for Beszel's REST API on its regular vhost (no
+        # Authentik in front of it - Beszel does its own OIDC login). $BESZEL_PASSWORD is the
+        # hub's superuser password (same name leo-lem/terraform-provider-beszel itself reads -
+        # see that secret's own comment in beszel.nix) - email is the fixed, non-secret
+        # `admin@beszel.local` from beszel.nix, safe to hardcode since it's never a real mailbox.
+        # Log in at `/api/collections/_superusers/auth-with-password`: the `users` collection's
+        # password login is disabled (DISABLE_PASSWORD_AUTH, beszel.nix).
         #
         # $GH_TOKEN reuses the GitHub MCP server's token for `gh`. fish.nix's Proton Pass lookup
         # only runs in interactive fish, which never sees sessions the Claude daemon spawns
@@ -86,8 +83,6 @@
             postBuild = ''
               wrapProgram $out/bin/claude ${
                 lib.escapeShellArgs [
-                  "--run"
-                  ''export BESZEL_API_KEY="$(cat ${config.age.secrets.beszel-api-key.path})"''
                   "--run"
                   ''export BESZEL_PASSWORD="$(cat ${config.age.secrets.beszel-password.path})"''
                   "--run"
