@@ -55,10 +55,12 @@
         # its own Bash tool calls, credentials for the beszel-api vhost (nginx.nix's
         # `basicAuthSecret`) without an interactive Authentik login. Unlike Netdata (no auth of
         # its own), Beszel's hub needs a real login on top of that vhost's Basic Auth gate -
-        # $BESZEL_API_KEY is the Basic Auth password, $BESZEL_PASSWORD is the actual hub
-        # account's password (same name leo-lem/terraform-provider-beszel itself reads - see
-        # that secret's own comment in beszel.nix) - email is the fixed, non-secret
-        # `admin@beszel.local` from beszel.nix, safe to hardcode since it's never a real mailbox.
+        # $BESZEL_API_KEY is the Basic Auth password, $BESZEL_PASSWORD is the hub's superuser
+        # password (same name leo-lem/terraform-provider-beszel itself reads - see that secret's
+        # own comment in beszel.nix) - email is the fixed, non-secret `admin@beszel.local` from
+        # beszel.nix, safe to hardcode since it's never a real mailbox. Log in at
+        # `/api/collections/_superusers/auth-with-password`: the `users` collection's password
+        # login is disabled (DISABLE_PASSWORD_AUTH, beszel.nix).
         #
         # $GH_TOKEN reuses the GitHub MCP server's token for `gh`. fish.nix's Proton Pass lookup
         # only runs in interactive fish, which never sees sessions the Claude daemon spawns

@@ -15,11 +15,10 @@ in
     { host, ... }: {
       # The second entry contributes a SEPARATE vhost (beszel-api.<host>.<domain>) dedicated to
       # programmatic access to Beszel's REST API, mirroring the same split netdata.nix used to
-      # use. Beszel's hub already requires its own login (unlike Netdata, which had none), but
-      # Authentik's forward-auth is still built around browser session cookies, not something a
-      # non-interactive `curl` from Claude Code can complete - so this second vhost proxies to the
-      # same backend but gates on HTTP Basic Auth instead, purely to get a script past Authentik.
-      # The actual Beszel API call still needs a real login on top (see claude.nix).
+      # use. It dates from when the main vhost sat behind Authentik's forward-auth, which a
+      # non-interactive `curl` from Claude Code couldn't get through; now that Beszel does its own
+      # OIDC login instead, it's just an extra HTTP Basic Auth gate in front of the same backend.
+      # The actual Beszel API call still needs a real (superuser) login on top (see claude.nix).
       includes = [
         {
           secrets = { secrets, ... }: {
@@ -78,66 +77,84 @@ in
           pkgs,
           ...
         }:
+        let
+          # Shared head of every oneshot below: wait for the hub, then log in as the PocketBase
+          # superuser Beszel's first-run migration creates from USER_EMAIL/USER_PASSWORD (alongside
+          # the `users` admin of the same name) - the superuser because DISABLE_PASSWORD_AUTH shuts
+          # password login to `users`, and because only it can edit a collection's OAuth2 config.
+          # Leaves `$hub_url` and `$token` set. Needs `beszel-hub.env` as the unit's EnvironmentFile.
+          hubLogin = ''
+            set -euo pipefail
+            hub_url="http://127.0.0.1:${toString hubPort}"
+
+            attempt=1
+            max_attempts=60
+            until ${pkgs.curl}/bin/curl -fs "$hub_url/api/health" >/dev/null; do
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "beszel-hub never became healthy after $max_attempts attempts" >&2
+                exit 1
+              fi
+              attempt=$((attempt + 1))
+              sleep 1
+            done
+
+            token="$(
+              ${pkgs.curl}/bin/curl -fsS -X POST "$hub_url/api/collections/_superusers/auth-with-password" \
+                -H 'Content-Type: application/json' \
+                -d "$(${pkgs.jq}/bin/jq -cn --arg identity ${lib.escapeShellArg adminEmail} --arg password "$USER_PASSWORD" '{identity:$identity,password:$password}')" \
+                | ${pkgs.jq}/bin/jq -r '.token'
+            )"
+          '';
+        in
         {
-          services = {
-            beszel = {
-              agent = {
-                enable = true;
+          services.beszel = {
+            agent = {
+              enable = true;
 
-                environment = {
-                  HUB_URL = "http://127.0.0.1:${toString hubPort}";
-                  # Written by beszel-fetch-hub-key.service below, once the hub has actually
-                  # minted one - see that service's own comment for why this one piece still
-                  # can't be done through the Terraform provider (my.terranix below).
-                  KEY_FILE = "/var/lib/beszel-agent/id_ed25519.pub";
-                  # Netdata's stock `unit_name=!*` matcher (see the old netdata.nix, now removed)
-                  # matched nothing by design until overridden - Beszel's own default is unset
-                  # (undocumented whether that means "everything" or "nothing"), so this pins it to
-                  # the same "watch every unit" intent explicitly rather than relying on a guess.
-                  SERVICE_PATTERNS = "*";
-                  SYSTEM_NAME = host.name;
-                  # `TOKEN_FILE`, not `environmentFile`: the latter wires straight into systemd's
-                  # `EnvironmentFile=`, which only parses `KEY=VALUE` lines - `beszel-agent-token`'s
-                  # raw `openssl rand -hex 32` output has no `TOKEN=` prefix, so that would leave
-                  # `$TOKEN` unset (or fail the file's parse outright). The hub only accepts it once
-                  # beszel-agent-register.service below has registered it against Terraform's
-                  # `beszel_system`.
-                  TOKEN_FILE = config.age.secrets.beszel-agent-token.path;
-                };
-
-                smartmon.enable = true;
+              environment = {
+                HUB_URL = "http://127.0.0.1:${toString hubPort}";
+                # Written by beszel-fetch-hub-key.service below, once the hub has actually
+                # minted one - see that service's own comment for why this one piece still
+                # can't be done through the Terraform provider (my.terranix below).
+                KEY_FILE = "/var/lib/beszel-agent/id_ed25519.pub";
+                # Netdata's stock `unit_name=!*` matcher (see the old netdata.nix, now removed)
+                # matched nothing by design until overridden - Beszel's own default is unset
+                # (undocumented whether that means "everything" or "nothing"), so this pins it to
+                # the same "watch every unit" intent explicitly rather than relying on a guess.
+                SERVICE_PATTERNS = "*";
+                SYSTEM_NAME = host.name;
+                # `TOKEN_FILE`, not `environmentFile`: the latter wires straight into systemd's
+                # `EnvironmentFile=`, which only parses `KEY=VALUE` lines - `beszel-agent-token`'s
+                # raw `openssl rand -hex 32` output has no `TOKEN=` prefix, so that would leave
+                # `$TOKEN` unset (or fail the file's parse outright). The hub only accepts it once
+                # beszel-agent-register.service below has registered it against Terraform's
+                # `beszel_system`.
+                TOKEN_FILE = config.age.secrets.beszel-agent-token.path;
               };
 
-              hub = {
-                enable = true;
-
-                environment = {
-                  # Used for links in Beszel's own emails/notifications, not for routing - nginx
-                  # still fronts the real traffic.
-                  APP_URL = "https://beszel.${host.name}.${host.domain}";
-                  # Logs a browser straight into the Beszel account whose email matches the one
-                  # Authentik's forward-auth already vouched for (nginx.nix sets this header on every
-                  # `protected` request), instead of showing Beszel's own login form. Beszel only
-                  # looks the email up, never creates an account for it - each administrator's is
-                  # created to match by Terraform (`beszel_user` below). Honored only from loopback,
-                  # where nginx is; the hub itself listens on 127.0.0.1 too (the module's default), so
-                  # nothing else can reach it to forge the header.
-                  TRUSTED_AUTH_HEADER = "X-authentik-email";
-                  TRUSTED_PROXY_IPS = "127.0.0.1";
-                  USER_EMAIL = adminEmail;
-                };
-
-                environmentFile = config.age.secrets."beszel-hub.env".path;
-              };
+              smartmon.enable = true;
             };
 
-            # The beszel-api vhost also reaches the hub from loopback but skips Authentik (Basic Auth
-            # instead - see this aspect's own `includes`), so nothing there overwrites a
-            # client-supplied X-authentik-email the way a `protected` vhost does. Blanked, or anyone
-            # holding the Basic Auth credential could sign in as any administrator just by sending it.
-            nginx.virtualHosts."beszel-api.${host.name}.${host.domain}".locations."/".extraConfig = ''
-              proxy_set_header X-authentik-email "";
-            '';
+            hub = {
+              enable = true;
+
+              environment = {
+                # Used for links in Beszel's own emails/notifications, not for routing - nginx
+                # still fronts the real traffic.
+                APP_URL = "https://beszel.${host.name}.${host.domain}";
+                # Authentik's OIDC button (beszel-configure-oauth below) is the only way into the
+                # `users` collection. Machine logins (Terraform, the oneshots below, Claude Code)
+                # authenticate as the PocketBase superuser instead, which this doesn't affect.
+                DISABLE_PASSWORD_AUTH = "true";
+                # Left off on purpose (no USER_CREATION): an Authentik login only links to an
+                # existing account with the same email - each administrator's, created by
+                # Terraform (`beszel_user` below) with the admin role an OAuth-created account
+                # could never get (OAUTH_DEFAULT_USER_ROLE refuses `admin`).
+                USER_EMAIL = adminEmail;
+              };
+
+              environmentFile = config.age.secrets."beszel-hub.env".path;
+            };
           };
 
           # Only the hub's own SSH public key still needs a raw REST call: it's minted at
@@ -217,34 +234,14 @@ in
                 EnvironmentFile = config.age.secrets."beszel-hub.env".path;
 
                 ExecStart = pkgs.writeShellScript "beszel-agent-register" ''
-                  set -euo pipefail
-                  hub_url="http://127.0.0.1:${toString hubPort}"
+                  ${hubLogin}
                   agent_token="$(< "$CREDENTIALS_DIRECTORY/agent-token")"
-
-                  attempt=1
-                  max_attempts=60
-                  until ${pkgs.curl}/bin/curl -fs "$hub_url/api/health" >/dev/null; do
-                    if [ "$attempt" -ge "$max_attempts" ]; then
-                      echo "beszel-hub never became healthy after $max_attempts attempts" >&2
-                      exit 1
-                    fi
-                    attempt=$((attempt + 1))
-                    sleep 1
-                  done
-
-                  token="$(
-                    ${pkgs.curl}/bin/curl -fsS -X POST "$hub_url/api/collections/users/auth-with-password" \
-                      -H 'Content-Type: application/json' \
-                      -d "$(${pkgs.jq}/bin/jq -cn --arg identity ${lib.escapeShellArg adminEmail} --arg password "$USER_PASSWORD" '{identity:$identity,password:$password}')" \
-                      | ${pkgs.jq}/bin/jq -r '.token'
-                  )"
 
                   api() {
                     ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$@"
                   }
 
-                  # Only systems the admin account belongs to are visible, and Terraform's always
-                  # includes it (`beszel_system` below).
+                  # The superuser sees every system, so this also catches an unmanaged duplicate.
                   mapfile -t systems < <(
                     api -G "$hub_url/api/collections/systems/records" \
                       --data-urlencode ${lib.escapeShellArg "filter=name = '${host.name}'"} \
@@ -290,6 +287,59 @@ in
               };
             };
 
+            # Beszel's OAuth guide has you add the provider by hand in PocketBase's admin UI (the
+            # `users` collection's OAuth2 options) - no env var or file reaches it, and the Terraform
+            # provider only covers records, not collection settings. The same edit through
+            # PocketBase's collections API is idempotent, so this just reasserts it every boot and
+            # every time the config changes. It sticks across hub restarts: Beszel's own startup
+            # rewrite of the `users` collection (DISABLE_PASSWORD_AUTH etc.) reloads it from the DB
+            # first, leaving `oauth2` as stored here.
+            #
+            # `email` must come back verified (`oidc.email-verified` on the virtual host below) or
+            # PocketBase ignores it, and the login can't find the administrator's account.
+            beszel-configure-oauth =
+              let
+                authentik = "https://${config.services.authentik.nginx.host}/application/o";
+              in
+              {
+                description = "Point ${host.name}'s Beszel hub at Authentik for OIDC login";
+                wantedBy = [ "multi-user.target" ];
+                after = [ "beszel-hub.service" ];
+                requires = [ "beszel-hub.service" ];
+
+                serviceConfig = {
+                  DynamicUser = true;
+                  EnvironmentFile = config.age.secrets."beszel-hub.env".path;
+
+                  ExecStart = pkgs.writeShellScript "beszel-configure-oauth" ''
+                    ${hubLogin}
+
+                    ${pkgs.jq}/bin/jq -n --rawfile secret "$CREDENTIALS_DIRECTORY/client-secret" '{
+                      oauth2: {
+                        enabled: true,
+                        providers: [{
+                          name: "oidc",
+                          displayName: "Authentik",
+                          clientId: "beszel",
+                          clientSecret: ($secret | rtrimstr("\n")),
+                          authURL: "${authentik}/authorize/",
+                          tokenURL: "${authentik}/token/",
+                          userInfoURL: "${authentik}/userinfo/",
+                          pkce: true
+                        }]
+                      }
+                    }' | ${pkgs.curl}/bin/curl -fsS -X PATCH "$hub_url/api/collections/users" \
+                      -H "Authorization: $token" -H 'Content-Type: application/json' --data-binary @- \
+                      >/dev/null
+                    echo "Configured Authentik as the users collection's OIDC provider."
+                  '';
+
+                  LoadCredential = "client-secret:${config.age.secrets.beszel-oidc-client-secret.path}";
+                  RemainAfterExit = true;
+                  Type = "oneshot";
+                };
+              };
+
             beszel-fetch-hub-key = {
               description = "Fetch ${host.name}'s Beszel hub SSH public key for the local agent";
               wantedBy = [ "multi-user.target" ];
@@ -300,26 +350,7 @@ in
                 EnvironmentFile = config.age.secrets."beszel-hub.env".path;
 
                 ExecStart = pkgs.writeShellScript "beszel-fetch-hub-key" ''
-                  set -euo pipefail
-                  hub_url="http://127.0.0.1:${toString hubPort}"
-
-                  attempt=1
-                  max_attempts=60
-                  until ${pkgs.curl}/bin/curl -fs "$hub_url/api/health" >/dev/null; do
-                    if [ "$attempt" -ge "$max_attempts" ]; then
-                      echo "beszel-hub never became healthy after $max_attempts attempts" >&2
-                      exit 1
-                    fi
-                    attempt=$((attempt + 1))
-                    sleep 1
-                  done
-
-                  token="$(
-                    ${pkgs.curl}/bin/curl -fsS -X POST "$hub_url/api/collections/users/auth-with-password" \
-                      -H 'Content-Type: application/json' \
-                      -d "$(${pkgs.jq}/bin/jq -cn --arg identity ${lib.escapeShellArg adminEmail} --arg password "$USER_PASSWORD" '{identity:$identity,password:$password}')" \
-                      | ${pkgs.jq}/bin/jq -r '.token'
-                  )"
+                  ${hubLogin}
 
                   key_tmp="$(mktemp "$STATE_DIRECTORY/id_ed25519.pub.XXXXXX")"
                   ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$hub_url/api/beszel/getkey" \
@@ -395,6 +426,13 @@ in
             '';
         };
 
+        # Not `intermediary`, unlike storyteller.nix's: beszel-configure-oauth.service reads it on
+        # harmony to hand to the hub, as well as feeding Authentik's side as a Terraform variable.
+        beszel-oidc-client-secret = {
+          generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
+          settings.terraform = "variable";
+        };
+
         # Named to match, literally, what leo-lem/terraform-provider-beszel itself reads
         # (BESZEL_PASSWORD - see its own docs) via `settings.terraform = true;` below, not just
         # this repo's own `env-var-for` convention - the provider authenticates to the hub as
@@ -423,7 +461,7 @@ in
       terranix = { lib, ... }: {
         data = {
           # Each administrator's email is read off their Authentik account rather than written
-          # down here - it has to match what TRUSTED_AUTH_HEADER above receives exactly, and
+          # down here - it has to match the `email` claim an OIDC login brings exactly, and
           # Authentik is where it can change (self-service "Change sign-in email"), so the next
           # apply follows it instead of the login silently breaking.
           authentik_user = lib.genAttrs administrators (username: {
@@ -452,7 +490,7 @@ in
           #
           # Owned by each administrator rather than the bootstrap admin account: an alert notifies
           # through its owner's own Settings > Notifications, and the administrators are who
-          # actually sign in (TRUSTED_AUTH_HEADER above) to fill that in.
+          # actually sign in (through Authentik's OIDC) to fill that in.
           beszel_alert = lib.listToAttrs (
             lib.concatMap (
               username:
@@ -512,8 +550,8 @@ in
             users = [ "\${data.beszel_user.admin.id}" ] ++ map (username: "\${beszel_user.${username}.id}") administrators;
           };
 
-          # The account TRUSTED_AUTH_HEADER above signs each administrator into. Its password is
-          # never used (Authentik is the way in), but Beszel requires one - kept in Terraform's own
+          # The account each administrator's Authentik login links to, by email. Its password is
+          # never used (DISABLE_PASSWORD_AUTH), but Beszel requires one - kept in Terraform's own
           # (encrypted) state rather than as an agenix secret, since nothing outside Terraform ever
           # needs to read it.
           beszel_user = lib.genAttrs administrators (username: {
@@ -563,8 +601,18 @@ in
         icon = "beszel.svg";
         label = "Beszel";
         name = "beszel";
+
+        # Not `protected`: Beszel logs in through Authentik itself (beszel-configure-oauth above),
+        # and forward-auth on top would only mean signing in twice. `/api/oauth2-redirect` is the
+        # callback Beszel's OAuth guide says to register. Authentik only lets its `admin` group
+        # authorize (this is an "Infra" app - see authentik.nix's `binding-entries-for`).
+        oidc = {
+          client-secret = "beszel-oidc-client-secret";
+          email-verified = true;
+          redirect-paths = [ "/api/oauth2-redirect" ];
+        };
+
         port = hubPort;
-        protected = true;
       };
     };
 }
