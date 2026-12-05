@@ -68,14 +68,15 @@
             export PROTON_PASS_PERSONAL_ACCESS_TOKEN
             exec ${flock} "$dir.lock" ${pkgs.runtimeShell} -c '${passCli} logout >/dev/null 2>&1; exec ${passCli} "$@"' claude-pass "$@"
           fi
-          # `git …` is `git …` signed in to GitHub with the agent's token: git signs in through
-          # `gh auth git-credential`, which reads $GH_TOKEN. pass-cli resolves the reference and
-          # masks the token in git's output. The reason defaults to the git command.
-          if [ "''${1:-}" = git ]; then
-            shift
-            PROTON_PASS_AGENT_REASON="''${PROTON_PASS_AGENT_REASON:-git $*}" \
-              GH_TOKEN=${lib.escapeShellArg githubTokenRef} exec ${passCli} run -- git "$@"
-          fi
+          # `git …` and `gh …` run signed in to GitHub with the agent's token: `gh` reads $GH_TOKEN,
+          # and git signs in through `gh auth git-credential`. pass-cli resolves the reference and
+          # masks the token in the output. The reason defaults to the command.
+          case "''${1:-}" in
+            git | gh)
+              PROTON_PASS_AGENT_REASON="''${PROTON_PASS_AGENT_REASON:-$*}" \
+                GH_TOKEN=${lib.escapeShellArg githubTokenRef} exec ${passCli} run -- "$@"
+              ;;
+          esac
           # `secrets` lists the vault's items (titles and types, no values); `secrets <title>` shows
           # one item's note, type and field names, never their values. The second is a read, so it
           # needs PROTON_PASS_AGENT_REASON like any other.
@@ -311,9 +312,8 @@
                 `PROTON_PASS_AGENT_REASON='<why>' claude-pass git -C <repo path> push …`. It's git with
                 the agent's GitHub token. Pass the repo with `-C` rather than `cd … &&`, which worktree
                 sessions' git checks refuse.
-              - Run every `gh` command as
-                `PROTON_PASS_AGENT_REASON='<why>' GH_TOKEN='${githubTokenRef}' claude-pass run -- gh …`.
-                That's the token the GitHub MCP server uses too.
+              - Run every `gh` command as `PROTON_PASS_AGENT_REASON='<why>' claude-pass gh …`. Both use
+                the token the GitHub MCP server uses (`${githubTokenRef}`).
             - To use a secret, pass its `pass://` reference and give a short, specific reason. The
               reason is logged in Pass:
               - `PROTON_PASS_AGENT_REASON='<why>' FOO='pass://Vault/Item/field' claude-pass run -- <command>`
