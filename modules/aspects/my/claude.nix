@@ -82,7 +82,8 @@
                   title,
                   note,
                   type: (.content | keys[0]),
-                  fields: ([.content[] | to_entries[] | select(.value != "" and .value != [] and .value != null) | .key]
+                  fields: ([.content[] | to_entries[] | select(.key != "sections" and .value != "" and .value != [] and .value != null) | .key]
+                    + [.content[].sections[]? | .section_name as $s | .section_fields[] | if $s == "" then .name else "\($s).\(.name)" end]
                     + [.extra_fields[]?.name])
                 }'
             fi
@@ -145,15 +146,19 @@
               echo "Log in to Proton Pass first (pass-cli login), then rerun this." >&2
               exit 1
             fi
-            if out="$(user_pass agent create ${agentName} --expiration "$expiration" 2>&1)"; then
-              echo "Created the ${agentName} agent."
-            elif out="$(user_pass agent renew ${agentName} --expiration "$expiration" 2>&1)"; then
-              echo "Renewed the ${agentName} agent. Its old token no longer works."
+            # Proton allows duplicate agent names too (`create` makes a second one), so renew when an
+            # agent with this name exists and create only when none does.
+            if user_pass agent list --output json 2>/dev/null | grep -qF ${lib.escapeShellArg (builtins.toJSON agentName)}; then
+              action=renew done_msg="Renewed the ${agentName} agent. Its old token no longer works."
             else
-              echo "Couldn't create or renew the ${agentName} agent:" >&2
+              action=create done_msg="Created the ${agentName} agent."
+            fi
+            if ! out="$(user_pass agent "$action" ${agentName} --expiration "$expiration" 2>&1)"; then
+              echo "Couldn't $action the ${agentName} agent:" >&2
               echo "$out" >&2
               exit 1
             fi
+            echo "$done_msg"
             token="$(grep -m1 -oE 'pst_[^[:space:]"]+' <<<"$out" || :)"
             if [ -z "$token" ]; then
               echo "Couldn't find the token in pass-cli's output. Create one in the web app and rerun with --paste." >&2
