@@ -42,7 +42,7 @@
               github = {
                 command = [
                   "${pkgs.writeShellScript "opencode-github-mcp-server-wrapper" ''
-                    export GITHUB_PERSONAL_ACCESS_TOKEN="$(PROTON_PASS_LINUX_KEYRING=${config.home.sessionVariables.PROTON_PASS_LINUX_KEYRING} ${lib.getExe' pkgs.proton-pass-cli "pass-cli"} item view 'pass://Personal/GitHub MCP Server/API Key')"
+                    export GITHUB_PERSONAL_ACCESS_TOKEN="$(PROTON_PASS_LINUX_KEYRING=${config.home.sessionVariables.PROTON_PASS_LINUX_KEYRING} ${lib.getExe' pkgs.proton-pass-cli "pass-cli"} item view 'pass://Claude Code/GitHub MCP Server/API Key')"
                     exec ${pkgs.github-mcp-server}/bin/github-mcp-server stdio
                   ''}"
                 ];

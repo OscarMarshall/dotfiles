@@ -39,8 +39,8 @@
         # items in `agentSecrets`, and writes the token to `tokenFile`. From then on, everything
         # goes through `claude-pass`, so any Claude frontend that can run commands uses the same path.
         agentName = "claude-code";
-        # The secrets the agent can read, by the env var each is used as: env var -> Personal vault
-        # item and field. Nothing resolves them ahead of time or caches them; each use is its own
+        # The secrets the agent can read, by the env var each is used as: env var -> item and field
+        # in `agentVault`. Nothing resolves them ahead of time or caches them; each use is its own
         # read through `claude-pass`, logged in Pass with its reason, so revoking the agent or an
         # item takes effect immediately. `claude-pass-setup` grants these items, and the global
         # CLAUDE.md lists the references.
@@ -72,11 +72,16 @@
             item = "GitHub MCP Server";
           };
         };
+        # The vault the agent is granted, holding only the items below. It has to be a whole vault:
+        # an item granted on its own lands in a share of its own, and `pass://` references (which
+        # `claude-pass run` needs) only look up vaults. `claude-pass-setup` creates it and moves the
+        # items in from Personal.
+        agentVault = "Claude Code";
         # pass-cli as the agent: its own session in $XDG_RUNTIME_DIR (tmpfs, cleared at logout), never
         # the user's ~/.local/share/proton-pass-cli. `fs` keeps the session's DB key next to it, not in
-        # the user's keyring. The token is only handed to `login` (under a lock, so concurrent
-        # launches don't log in over each other); other commands, like the program `run` starts,
-        # never see it.
+        # the user's keyring. The token is only handed to `login`; other commands, like the program
+        # `run` starts, never see it. pass-cli refuses to log in over an existing session, even an
+        # expired one, so `login` logs out first, under a lock so concurrent logins don't interleave.
         claudePass = pkgs.writeShellScriptBin "claude-pass" ''
           set -eu
           dir="''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass"
@@ -90,7 +95,7 @@
             fi
             PROTON_PASS_PERSONAL_ACCESS_TOKEN="$(<${lib.escapeShellArg tokenFile})"
             export PROTON_PASS_PERSONAL_ACCESS_TOKEN
-            exec ${flock} "$dir.lock" ${passCli} "$@"
+            exec ${flock} "$dir.lock" ${pkgs.runtimeShell} -c '${passCli} logout >/dev/null 2>&1; exec ${passCli} "$@"' claude-pass "$@"
           fi
           exec ${passCli} "$@"
         '';
@@ -104,11 +109,13 @@
           Installs the Proton Pass agent access token Claude Code reads its secrets with, at
           ${tokenFile}.
 
-          By default, creates the "${agentName}" agent with your own pass-cli session (or renews it,
-          which stops the old token working) and grants it read access to:
-          ${lib.concatMapStrings (item: "  Personal / ${item}\n") secretItems}
+          By default, uses your own pass-cli session to create the "${agentName}" agent (or renew it,
+          which stops the old token working), create the "${agentVault}" vault if it's missing, move
+          these items into it from Personal if they're still there, and grant the agent read access
+          to the vault:
+          ${lib.concatMapStrings (item: "  ${item}\n") secretItems}
           --paste        Prompt for a token made elsewhere (pass.proton.me > Settings > Access tokens)
-                         instead. Grant it the items above yourself.
+                         instead. Set up the vault and its access yourself.
           --expiration   How long the token lasts (default 1y). Rerun this script to renew it.
           EOF
           }
@@ -162,10 +169,19 @@
               echo "Couldn't find the token in pass-cli's output. Create one in the web app and rerun with --paste." >&2
               exit 1
             fi
+            # Proton allows duplicate vault names, so only create it when no vault has this exact
+            # name (matched as a quoted JSON string, whatever field it's in).
+            if ! user_pass vault list --output json 2>/dev/null | grep -qF ${lib.escapeShellArg (builtins.toJSON agentVault)}; then
+              user_pass vault create --name ${lib.escapeShellArg agentVault} >/dev/null
+              echo "Created the ${agentVault} vault."
+            fi
             for item in ${lib.escapeShellArgs secretItems}; do
-              user_pass agent access grant ${agentName} --vault-name Personal --item-title "$item" >/dev/null 2>&1 ||
-                echo "Note: granting \"$item\" failed (already granted, or the item is missing)." >&2
+              if user_pass item move --from-vault-name Personal --item-title "$item" --to-vault-name ${lib.escapeShellArg agentVault} >/dev/null 2>&1; then
+                echo "Moved \"$item\" from Personal to ${agentVault}."
+              fi
             done
+            user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} >/dev/null 2>&1 ||
+              echo "Note: granting the ${agentVault} vault failed (maybe it's already granted)." >&2
           fi
 
           case "$token" in
@@ -229,7 +245,7 @@
         passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
         secretItems = lib.unique (lib.mapAttrsToList (_: s: s.item) agentSecrets);
         secretNames = lib.attrNames agentSecrets;
-        secretRef = name: "pass://Personal/${agentSecrets.${name}.item}/${agentSecrets.${name}.field}";
+        secretRef = name: "pass://${agentVault}/${agentSecrets.${name}.item}/${agentSecrets.${name}.field}";
         # Claude Code runs `$CLAUDE_ENV_FILE` before each of the session's Bash commands. This clears
         # secrets inherited from wherever Claude was started (like fish's $GH_TOKEN, read with the
         # user's own session, and $GITHUB_TOKEN, which `gh` also reads), so every secret Claude uses
@@ -294,8 +310,8 @@
             - If it says there's no session or the session expired (agent sessions last 2 hours), run
               `claude-pass login`, then retry.
             - If `claude-pass login` says there's no token, or an item isn't accessible, stop and ask the
-              user to run `claude-pass-setup` (which also grants the agent its items), or to grant the
-              item to the `${agentName}` agent in Proton Pass. Don't look for the secret anywhere else.
+              user to run `claude-pass-setup` (which also sets up the agent's vault), or to put the item
+              in the "${agentVault}" vault in Proton Pass. Don't look for the secret anywhere else.
           '';
 
           enableMcpIntegration = true;
