@@ -14,64 +14,6 @@
         cfg = config.services.postgresql;
       in
       {
-        # nixpkgs marks VectorChord (Immich's vector index) broken on PG 19; until
-        # https://github.com/NixOS/nixpkgs/pull/591118 lands, this applies that PR as-is:
-        # VectorChord 1.1.1 plus a community PG 19 patch (supervc-stack/VectorChord#464), built
-        # with cargo-pgrx 0.19.4. It only patches while nixpkgs still marks the package broken -
-        # once nixpkgs fixes it, nixpkgs' own package is used and evaluation warns to delete this
-        # overlay. Upstream development has moved to github.com/pgsty/vchord (a drop-in fork
-        # Immich is switching to), but its PG 19 release needs pgrx 0.20/Rust 1.100, not in
-        # nixpkgs yet.
-        nixpkgs.overlays = [
-          (final: prev: {
-            postgresql_19 = prev.postgresql_19.overrideAttrs (pgPrev: {
-              passthru = pgPrev.passthru // {
-                pkgs = pgPrev.passthru.pkgs // {
-                  vectorchord =
-                    let
-                      cargo-pgrx = prev.cargo-pgrx_0_19_1.overrideAttrs (pgrxPrev: rec {
-                        cargoDeps = final.rustPlatform.fetchCargoVendor {
-                          inherit src;
-                          hash = "sha256-ZUxcx6AXzv5IahiKl3YfqPh9A9PL/QbL6qcGBdp/hNc=";
-                        };
-
-                        src = final.fetchCrate {
-                          inherit version;
-                          hash = "sha256-ePwf0BrzjZGlYda8OBIZ15QBTtbDEu7I69lF/llA1v4=";
-                          pname = "cargo-pgrx";
-                        };
-
-                        version = "0.19.4";
-                      });
-                      cargoPatches = [
-                        ./vectorchord-pg19.patch
-                        # pgrx 0.18+ embeds schema metadata in the library, replacing pgrx_embed.
-                        ./pgrx-0.18-migration.patch
-                      ];
-                      stock = pgPrev.passthru.pkgs.vectorchord;
-                    in
-                    if !(stock.meta.broken or false) then
-                      lib.warn "postgresql.nix: nixpkgs no longer marks postgresql19Packages.vectorchord broken - delete the VectorChord overlay and its patches in modules/aspects/my/postgresql/." stock
-                    else
-                      (stock.override { cargo-pgrx_0_17_0 = cargo-pgrx; }).overrideAttrs (vcPrev: {
-                        cargoDeps = final.rustPlatform.fetchCargoVendor {
-                          inherit (vcPrev) src;
-                          hash = "sha256-GmINtHWVikgSga/1IsFMyyFEooebnjHtpEZH7CoOxm0=";
-                          patches = cargoPatches;
-                        };
-
-                        patches = cargoPatches ++ vcPrev.patches;
-
-                        meta = vcPrev.meta // {
-                          broken = false;
-                        };
-                      });
-                };
-              };
-            });
-          })
-        ];
-
         services.postgresql.package = pkgs."postgresql_${version}";
 
         # NixOS's own preStart initdb's a fresh cluster whenever the configured major's data
