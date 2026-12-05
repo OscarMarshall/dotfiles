@@ -35,47 +35,18 @@
         # fish.
         #
         # The token is never in the repo or the Nix store. `claude-pass-setup` (run once, and again
-        # to renew it) creates or renews the agent with the user's session, grants it exactly the
-        # items in `agentSecrets`, and writes the token to `tokenFile`. From then on, everything
-        # goes through `claude-pass`, so any Claude frontend that can run commands uses the same path.
-        agentName = "claude-code";
-        # The secrets the agent can read, by the env var each is used as: env var -> item and field
-        # in `agentVault`. Nothing resolves them ahead of time or caches them; each use is its own
-        # read through `claude-pass`, logged in Pass with its reason, so revoking the agent or an
-        # item takes effect immediately. `claude-pass-setup` grants these items, and the global
-        # CLAUDE.md lists the references.
+        # to renew it) creates or renews the agent with the user's session, grants it `agentVault`,
+        # and writes the token to `tokenFile`. From then on, everything goes through `claude-pass`,
+        # so any Claude frontend that can run commands uses the same path.
         #
-        # $GH_TOKEN (for `gh`) and $GITHUB_PERSONAL_ACCESS_TOKEN (for the GitHub MCP server) are the
-        # same token. $BESZEL_API_KEY is the beszel-api vhost's Basic Auth password (nginx.nix's
-        # `basicAuthSecret`) and $BESZEL_PASSWORD the hub account's own password (the name
-        # leo-lem/terraform-provider-beszel reads; see beszel.nix); the email is the fixed,
-        # non-secret `admin@beszel.local`. The Beszel items are hand-made copies of beszel.nix's
-        # generated secrets. If agenix regenerates those, update Proton Pass to match.
-        agentSecrets = {
-          BESZEL_API_KEY = {
-            field = "password";
-            item = "Beszel API";
-          };
-
-          BESZEL_PASSWORD = {
-            field = "password";
-            item = "Beszel";
-          };
-
-          GH_TOKEN = {
-            field = "API Key";
-            item = "GitHub MCP Server";
-          };
-
-          GITHUB_PERSONAL_ACCESS_TOKEN = {
-            field = "API Key";
-            item = "GitHub MCP Server";
-          };
-        };
-        # The vault the agent is granted, holding only the items below. It has to be a whole vault:
-        # an item granted on its own lands in a share of its own, and `pass://` references (which
-        # `claude-pass run` needs) only look up vaults. `claude-pass-setup` creates it and moves the
-        # items in from Personal.
+        # Nothing here lists the secrets: whatever the user puts in `agentVault` is what Claude can
+        # read, and Claude discovers it with `claude-pass secrets`. Nothing is resolved ahead of
+        # time or cached; each use is its own read, logged in Pass with its reason, so removing an
+        # item or revoking the agent takes effect immediately.
+        agentName = "claude-code";
+        # The vault the agent is granted. It has to be a whole vault: an item granted on its own
+        # lands in a share of its own, and `pass://` references (which `claude-pass run` needs) only
+        # look up vaults.
         agentVault = "Claude Code";
         # pass-cli as the agent: its own session in $XDG_RUNTIME_DIR (tmpfs, cleared at logout), never
         # the user's ~/.local/share/proton-pass-cli. `fs` keeps the session's DB key next to it, not in
@@ -97,6 +68,26 @@
             export PROTON_PASS_PERSONAL_ACCESS_TOKEN
             exec ${flock} "$dir.lock" ${pkgs.runtimeShell} -c '${passCli} logout >/dev/null 2>&1; exec ${passCli} "$@"' claude-pass "$@"
           fi
+          # `secrets` lists the vault's items (titles and types, no values); `secrets <title>` shows
+          # one item's note, type and field names, never their values. The second is a read, so it
+          # needs PROTON_PASS_AGENT_REASON like any other.
+          if [ "''${1:-}" = secrets ]; then
+            set -o pipefail
+            if [ $# -eq 1 ]; then
+              ${passCli} item list --vault-name ${lib.escapeShellArg agentVault} --output json 2>/dev/null |
+                ${lib.getExe pkgs.jq} -r '.items[] | "\(.title)\t(\(.item_type))"'
+            else
+              ${passCli} item view --vault-name ${lib.escapeShellArg agentVault} --item-title "$2" --output json |
+                ${lib.getExe pkgs.jq} '.item.content | {
+                  title,
+                  note,
+                  type: (.content | keys[0]),
+                  fields: ([.content[] | to_entries[] | select(.value != "" and .value != [] and .value != null) | .key]
+                    + [.extra_fields[]?.name])
+                }'
+            fi
+            exit
+          fi
           exec ${passCli} "$@"
         '';
         claudePassSetup = pkgs.writeShellScriptBin "claude-pass-setup" ''
@@ -110,10 +101,9 @@
           ${tokenFile}.
 
           By default, uses your own pass-cli session to create the "${agentName}" agent (or renew it,
-          which stops the old token working), create the "${agentVault}" vault if it's missing, move
-          these items into it from Personal if they're still there, and grant the agent read access
-          to the vault:
-          ${lib.concatMapStrings (item: "  ${item}\n") secretItems}
+          which stops the old token working), create the "${agentVault}" vault if it's missing, and
+          grant the agent read access to it. Claude can read whatever you put in that vault.
+
           --paste        Prompt for a token made elsewhere (pass.proton.me > Settings > Access tokens)
                          instead. Set up the vault and its access yourself.
           --expiration   How long the token lasts (default 1y). Rerun this script to renew it.
@@ -175,11 +165,6 @@
               user_pass vault create --name ${lib.escapeShellArg agentVault} >/dev/null
               echo "Created the ${agentVault} vault."
             fi
-            for item in ${lib.escapeShellArgs secretItems}; do
-              if user_pass item move --from-vault-name Personal --item-title "$item" --to-vault-name ${lib.escapeShellArg agentVault} >/dev/null 2>&1; then
-                echo "Moved \"$item\" from Personal to ${agentVault}."
-              fi
-            done
             user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} >/dev/null 2>&1 ||
               echo "Note: granting the ${agentVault} vault failed (maybe it's already granted)." >&2
           fi
@@ -236,16 +221,16 @@
         githubMcpServer = pkgs.writeShellScript "github-mcp-server" ''
           view() {
             PROTON_PASS_AGENT_REASON='GitHub MCP server start' \
-              ${lib.getExe claudePass} item view ${lib.escapeShellArg (secretRef "GITHUB_PERSONAL_ACCESS_TOKEN")} 2>/dev/null
+              ${lib.getExe claudePass} item view ${lib.escapeShellArg githubTokenRef} 2>/dev/null
           }
           token="$(view)" || { ${lib.getExe claudePass} login >/dev/null 2>&1 && token="$(view)"; } || token=
           export GITHUB_PERSONAL_ACCESS_TOKEN="$token"
           exec ${lib.getExe pkgs.github-mcp-server} stdio
         '';
+        # The one fixed reference: the GitHub MCP server starts on its own, with no Claude to look the
+        # token up. OpenCode's GitHub MCP server reads the same item.
+        githubTokenRef = "pass://${agentVault}/GitHub MCP Server/API Key";
         passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
-        secretItems = lib.unique (lib.mapAttrsToList (_: s: s.item) agentSecrets);
-        secretNames = lib.attrNames agentSecrets;
-        secretRef = name: "pass://${agentVault}/${agentSecrets.${name}.item}/${agentSecrets.${name}.field}";
         # Claude Code runs `$CLAUDE_ENV_FILE` before each of the session's Bash commands. This clears
         # secrets inherited from wherever Claude was started (like fish's $GH_TOKEN, read with the
         # user's own session, and $GITHUB_TOKEN, which `gh` also reads), so every secret Claude uses
@@ -253,7 +238,7 @@
         # it through `claude-pass run`.
         sessionStartHook = pkgs.writeShellScript "claude-pass-session-start" ''
           [ -n "''${CLAUDE_ENV_FILE:-}" ] || exit 0
-          echo ${lib.escapeShellArg "unset ${lib.concatStringsSep " " secretNames} GITHUB_TOKEN"} >>"$CLAUDE_ENV_FILE"
+          echo 'unset GH_TOKEN GITHUB_TOKEN GITHUB_PERSONAL_ACCESS_TOKEN' >>"$CLAUDE_ENV_FILE"
         '';
         tokenFile = "${config.xdg.configHome}/claude-proton-pass/token";
         # Headless hosts (harmony) have no Secret Service, so the user's pass-cli session (which
@@ -295,23 +280,28 @@
             the chat.
 
             - No secrets are set in your environment; inherited ones are cleared at session start. Fetch
-              each secret when you use it, and only for the command that needs it. The ones granted to
-              you, by the variable they're used as:
-            ${lib.concatMapStringsSep "\n" (name: "  - `${name}='${secretRef name}'`") secretNames}
+              each secret when you use it, and only for the command that needs it.
+            - Your secrets are the items in the "${agentVault}" vault. Discover them without printing
+              any value:
+              - `claude-pass secrets` lists the items.
+              - `PROTON_PASS_AGENT_REASON='<why>' claude-pass secrets '<item title>'` shows an item's
+                note, type and field names. Read the note: it says what the secret is for and how to
+                use it.
+              - Reference a field as `pass://${agentVault}/<item title>/<field>`.
             - `gh` is logged out on its own, and git signs in to GitHub through `gh`. Run every `gh`
               command, and every git command that talks to GitHub (`push`, `fetch`, `pull`, `clone`), as
-              `PROTON_PASS_AGENT_REASON='<why>' GH_TOKEN='${secretRef "GH_TOKEN"}' claude-pass run -- gh …`
-              (or `-- git push …`).
-            - For any secret, pass a `pass://<vault>/<item>/<field>` reference and give a short, specific
-              reason. The reason is logged in Pass:
+              `PROTON_PASS_AGENT_REASON='<why>' GH_TOKEN='${githubTokenRef}' claude-pass run -- gh …`
+              (or `-- git push …`). That's the token the GitHub MCP server uses too.
+            - To use a secret, pass its `pass://` reference and give a short, specific reason. The
+              reason is logged in Pass:
               - `PROTON_PASS_AGENT_REASON='<why>' FOO='pass://Vault/Item/field' claude-pass run -- <command>`
                 (preferred, because it masks the value in output)
               - `PROTON_PASS_AGENT_REASON='<why>' claude-pass item view 'pass://Vault/Item/field'`
             - If it says there's no session or the session expired (agent sessions last 2 hours), run
               `claude-pass login`, then retry.
-            - If `claude-pass login` says there's no token, or an item isn't accessible, stop and ask the
-              user to run `claude-pass-setup` (which also sets up the agent's vault), or to put the item
-              in the "${agentVault}" vault in Proton Pass. Don't look for the secret anywhere else.
+            - If `claude-pass login` says there's no token, stop and ask the user to run
+              `claude-pass-setup`. If a secret you need isn't in the vault, ask the user to add it to the
+              "${agentVault}" vault in Proton Pass. Don't look for the secret anywhere else.
           '';
 
           enableMcpIntegration = true;
