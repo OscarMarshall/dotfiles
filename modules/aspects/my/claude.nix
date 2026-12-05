@@ -37,8 +37,7 @@
         # The token is never in the repo or the Nix store. `claude-pass-setup` (run once, and again
         # to renew it) creates or renews the agent with the user's session, grants it exactly the
         # items in `agentSecrets`, and writes the token to `tokenFile`. From then on, everything
-        # goes through `claude-pass`, so any Claude frontend that can run commands uses the same path
-        # (the Claude desktop app included, which never runs the `claude` wrapper).
+        # goes through `claude-pass`, so any Claude frontend that can run commands uses the same path.
         agentName = "claude-code";
         # The secrets the agent can read, by the env var each is used as: env var -> Personal vault
         # item and field. Nothing resolves them ahead of time or caches them; each use is its own
@@ -177,22 +176,42 @@
               ;;
           esac
 
-          # Check it logs in, in a throwaway session.
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          if ! PROTON_PASS_SESSION_DIR="$tmp" PROTON_PASS_KEY_PROVIDER=fs PROTON_PASS_PERSONAL_ACCESS_TOKEN="$token" \
-            ${passCli} login >/dev/null 2>&1; then
-            echo "The token didn't log in to Proton Pass." >&2
-            exit 1
-          fi
-          PROTON_PASS_SESSION_DIR="$tmp" PROTON_PASS_KEY_PROVIDER=fs ${passCli} logout >/dev/null 2>&1 || :
+          save() {
+            install -d -m 700 ${lib.escapeShellArg (dirOf tokenFile)}
+            (umask 077 && printf '%s\n' "$token" >${lib.escapeShellArg "${tokenFile}.tmp"})
+            mv ${lib.escapeShellArg "${tokenFile}.tmp"} ${lib.escapeShellArg tokenFile}
+            # Drop Claude's current session so the next lookup logs in with the new token.
+            rm -rf "''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass"
+            echo "Saved the token to ${tokenFile}. New Claude sessions will use it."
+          }
 
-          install -d -m 700 ${lib.escapeShellArg (dirOf tokenFile)}
-          (umask 077 && printf '%s\n' "$token" >${lib.escapeShellArg "${tokenFile}.tmp"})
-          mv ${lib.escapeShellArg "${tokenFile}.tmp"} ${lib.escapeShellArg tokenFile}
-          # Drop Claude's current session so the next lookup logs in with the new token.
-          rm -rf "''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass"
-          echo "Saved the token to ${tokenFile}. New Claude sessions will use it."
+          # Logs in with the token in a throwaway session.
+          check() {
+            local tmp ok=0
+            tmp="$(mktemp -d)"
+            PROTON_PASS_SESSION_DIR="$tmp" PROTON_PASS_KEY_PROVIDER=fs PROTON_PASS_PERSONAL_ACCESS_TOKEN="$token" \
+              ${passCli} login >/dev/null 2>&1 || ok=1
+            PROTON_PASS_SESSION_DIR="$tmp" PROTON_PASS_KEY_PROVIDER=fs ${passCli} logout >/dev/null 2>&1 || :
+            rm -rf "$tmp"
+            return "$ok"
+          }
+
+          if [ -n "$paste" ]; then
+            # Nothing was renewed, so the saved token still works: keep it unless the new one logs in.
+            if ! check; then
+              echo "The token didn't log in to Proton Pass. Nothing was saved." >&2
+              exit 1
+            fi
+            save
+          else
+            # A create or renew has already killed any old token, so save the new one even if the
+            # check fails (say, a network blip); exiting without saving would lose it.
+            save
+            if ! check; then
+              echo "Warning: the new token didn't log in to Proton Pass. Check your connection, or rerun this." >&2
+              exit 1
+            fi
+          fi
         '';
         flock = lib.getExe' pkgs.util-linux "flock";
         # MCP servers don't get anything from the hook, so the GitHub one reads its token itself
@@ -263,8 +282,10 @@
               each secret when you use it, and only for the command that needs it. The ones granted to
               you, by the variable they're used as:
             ${lib.concatMapStringsSep "\n" (name: "  - `${name}='${secretRef name}'`") secretNames}
-            - `gh` is logged out on its own. Run every `gh` command as
-              `PROTON_PASS_AGENT_REASON='<why>' GH_TOKEN='${secretRef "GH_TOKEN"}' claude-pass run -- gh …`.
+            - `gh` is logged out on its own, and git signs in to GitHub through `gh`. Run every `gh`
+              command, and every git command that talks to GitHub (`push`, `fetch`, `pull`, `clone`), as
+              `PROTON_PASS_AGENT_REASON='<why>' GH_TOKEN='${secretRef "GH_TOKEN"}' claude-pass run -- gh …`
+              (or `-- git push …`).
             - For any secret, pass a `pass://<vault>/<item>/<field>` reference and give a short, specific
               reason. The reason is logged in Pass:
               - `PROTON_PASS_AGENT_REASON='<why>' FOO='pass://Vault/Item/field' claude-pass run -- <command>`
