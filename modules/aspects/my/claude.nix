@@ -62,6 +62,40 @@
           fi
           exec ${passCli} "$@"
         '';
+        # Makes sure `secretsCache` exists, filling it through the agent if not, so only the first
+        # session after login pays for the lookup. One `inject` is one Proton sync (~5s); a separate
+        # `item view` per secret took ~8s each. It logs in only when the `inject` fails (no session
+        # yet, or it expired), and holds a lock so the SessionStart hook and the GitHub MCP server,
+        # which start together, don't both look the secrets up.
+        claudePassSecrets = pkgs.writeShellScript "claude-pass-secrets" ''
+          set -u
+          cache="${secretsCache}"
+          [ -s "$cache" ] && exit 0
+          exec 9>"$cache.lock"
+          ${flock} 9
+          [ -s "$cache" ] && exit 0
+
+          inject() {
+            PROTON_PASS_AGENT_REASON='Claude Code session start: export GitHub and Beszel credentials' \
+              ${lib.getExe claudePass} inject -i ${
+                pkgs.writeText "claude-secrets.tmpl" (
+                  lib.concatMapStrings (
+                    name: "{{ pass://Personal/${startupSecrets.${name}.item}/${startupSecrets.${name}.field} }}\n"
+                  ) secretNames
+                )
+              } 2>/dev/null
+          }
+          secrets="$(inject)" || {
+            ${lib.getExe claudePass} login >/dev/null 2>&1 && secrets="$(inject)"
+          } || exit 1
+          { ${lib.concatMapStrings (name: "read -r ${name}; ") secretNames}} <<<"$secrets" || :
+
+          umask 077
+          {
+            ${lib.concatMapStrings (name: ''printf 'export ${name}=%q\n' "''$${name}"; '') secretNames}
+            printf 'export GH_TOKEN=%q\n' "$GITHUB_PERSONAL_ACCESS_TOKEN"
+          } >"$cache.tmp" && mv "$cache.tmp" "$cache"
+        '';
         claudePassSetup = pkgs.writeShellScriptBin "claude-pass-setup" ''
           set -euo pipefail
 
@@ -157,49 +191,48 @@
           install -d -m 700 ${lib.escapeShellArg (dirOf tokenFile)}
           (umask 077 && printf '%s\n' "$token" >${lib.escapeShellArg "${tokenFile}.tmp"})
           mv ${lib.escapeShellArg "${tokenFile}.tmp"} ${lib.escapeShellArg tokenFile}
-          # Drop Claude's current session so the next lookup logs in with the new token.
-          rm -rf "''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass"
+          # Drop Claude's current session and cached secrets so the next lookup logs in with the new
+          # token.
+          rm -rf "''${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass" "${secretsCache}"
           echo "Saved the token to ${tokenFile}. New Claude sessions will use it."
         '';
         flock = lib.getExe' pkgs.util-linux "flock";
-        passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
-        # Sourced by the `claude` wrapper, which runs under `bash -e`: the function is called with
-        # `|| :`, so a failure (no token, token revoked, offline) leaves the secrets unset and never
-        # stops Claude from starting. One `inject` is one Proton sync (~5s); a separate `item view`
-        # per secret took ~8s each. It logs in only when the `inject` fails (no session yet, or it
-        # expired).
-        passEnv = pkgs.writeText "claude-proton-pass-env.sh" ''
-          unset ${lib.concatStringsSep " " secretNames} GH_TOKEN
-
-          __claude_proton_pass_inject() {
-            PROTON_PASS_AGENT_REASON='Claude Code startup: export GitHub and Beszel credentials' \
-              ${lib.getExe claudePass} inject -i ${
-                pkgs.writeText "claude-secrets.tmpl" (
-                  lib.concatMapStrings (
-                    name: "{{ pass://Personal/${startupSecrets.${name}.item}/${startupSecrets.${name}.field} }}\n"
-                  ) secretNames
-                )
-              } 2>/dev/null
-          }
-          __claude_proton_pass() {
-            local secrets
-            secrets="$(__claude_proton_pass_inject)" || {
-              ${lib.getExe claudePass} login >/dev/null 2>&1 && secrets="$(__claude_proton_pass_inject)"
-            } || return
-            { ${lib.concatMapStrings (name: "read -r ${name}; ") secretNames}} <<<"$secrets" || :
-            # `gh` uses the GitHub MCP server's token.
-            GH_TOKEN="$GITHUB_PERSONAL_ACCESS_TOKEN"
-            export ${lib.concatStringsSep " " secretNames} GH_TOKEN
-          }
-          __claude_proton_pass || :
-          unset -f __claude_proton_pass __claude_proton_pass_inject
+        # MCP servers don't get the hook's variables, so the GitHub one loads the cache itself.
+        githubMcpServer = pkgs.writeShellScript "github-mcp-server" ''
+          unset GITHUB_PERSONAL_ACCESS_TOKEN
+          ${claudePassSecrets} && . "${secretsCache}"
+          export GITHUB_PERSONAL_ACCESS_TOKEN="''${GITHUB_PERSONAL_ACCESS_TOKEN:-}"
+          exec ${lib.getExe pkgs.github-mcp-server} stdio
         '';
+        passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
         secretItems = lib.unique (lib.mapAttrsToList (_: s: s.item) startupSecrets);
         # attrNames is sorted, so the `inject` template and the `read`s below stay in the same order.
         secretNames = lib.attrNames startupSecrets;
-        # Exported by the `claude` wrapper at startup: env var -> Personal vault item and field. The
-        # Beszel items are hand-made copies of beszel.nix's generated secrets. If agenix regenerates
-        # those, update Proton Pass to match.
+        # A bash file exporting the startup secrets (plus $GH_TOKEN, which `gh` reads, set to the
+        # GitHub MCP server's token), on tmpfs so the values never reach disk and are cleared at
+        # logout. `claude-pass-setup` deletes it when the token changes; delete it by hand to pick up
+        # a secret changed in Pass.
+        secretsCache = "\${XDG_RUNTIME_DIR:-/run/user/$UID}/claude-proton-pass.env";
+        # Claude Code runs `$CLAUDE_ENV_FILE` before each of the session's Bash commands, so this only
+        # appends a line that loads `secretsCache`, not the values themselves (the env file lives in
+        # ~/.claude/session-env, which is on disk). It also clears anything inherited, like fish's
+        # $GH_TOKEN, so Pass stays the only source. A failed lookup leaves the variables unset and
+        # never fails the session; the `[ -r ]` also picks up a cache filled later.
+        sessionStartHook = pkgs.writeShellScript "claude-pass-session-start" ''
+          [ -n "''${CLAUDE_ENV_FILE:-}" ] || exit 0
+          ${claudePassSecrets} || :
+          cat >>"$CLAUDE_ENV_FILE" <<EOF
+          unset ${lib.concatStringsSep " " secretNames} GH_TOKEN
+          [ -r "${secretsCache}" ] && . "${secretsCache}" || :
+          EOF
+          exit 0
+        '';
+        # Exported into every session by the SessionStart hook: env var -> Personal vault item and
+        # field. $BESZEL_API_KEY is the beszel-api vhost's Basic Auth password (nginx.nix's
+        # `basicAuthSecret`) and $BESZEL_PASSWORD the hub account's own password (the name
+        # leo-lem/terraform-provider-beszel reads; see beszel.nix); the email is the fixed,
+        # non-secret `admin@beszel.local`. The Beszel items are hand-made copies of beszel.nix's
+        # generated secrets. If agenix regenerates those, update Proton Pass to match.
         startupSecrets = {
           BESZEL_API_KEY = {
             field = "password";
@@ -239,53 +272,10 @@
 
         programs.claude-code = {
           enable = true;
-
-          # Wraps the real binary (rather than using `settings.env`, which has no secret-file
-          # indirection - `programs.claude-code.settings` is plain freeform JSON, so any value there
-          # is baked into the Nix store in plaintext) to give every Claude Code session, including
-          # its own Bash tool calls, credentials for the beszel-api vhost (nginx.nix's
-          # `basicAuthSecret`) without an interactive Authentik login. Unlike Netdata (no auth of
-          # its own), Beszel's hub needs a real login on top of that vhost's Basic Auth gate -
-          # $BESZEL_API_KEY is the Basic Auth password, $BESZEL_PASSWORD is the actual hub
-          # account's password (same name leo-lem/terraform-provider-beszel itself reads - see
-          # that secret's own comment in beszel.nix) - email is the fixed, non-secret
-          # `admin@beszel.local` from beszel.nix, safe to hardcode since it's never a real mailbox.
-          #
-          # All of them are read through the Proton Pass agent token (see `passEnv` above), including
-          # $GITHUB_PERSONAL_ACCESS_TOKEN, which the GitHub MCP server inherits, and $GH_TOKEN for
-          # `gh`. Doing it in the wrapper also covers sessions that never see fish's environment
-          # (`claude bg-spare` daemon spares, the Bash tool).
-          #
-          # A plain `writeShellScriptBin "claude" ...` wrapper has no version metadata, and the
-          # module uses `lib.getVersion cfg.package` to pick between its modern and "legacy"
-          # `--plugin-dir` MCP/plugin wrapper strategies - losing that made it silently fall back to
-          # the legacy one (surfaced as a build warning: "Strict-parser subcommands such as `claude
-          # rc` may reject managed MCP, LSP, or plugin arguments"). `symlinkJoin` + `makeWrapper`
-          # instead, with `version` re-attached explicitly, keeps the underlying package's version
-          # visible to that check.
-          package =
-            let
-              unwrapped = inputs.claude-code-nix.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
-            in
-            pkgs.symlinkJoin {
-              name = "claude-${unwrapped.version}";
-              nativeBuildInputs = [ pkgs.makeWrapper ];
-              paths = [ unwrapped ];
-
-              postBuild = ''
-                wrapProgram $out/bin/claude ${
-                  lib.optionalString useProtonPass (
-                    lib.escapeShellArgs [
-                      "--run"
-                      "source ${passEnv}"
-                    ]
-                  )
-                }
-              '';
-            }
-            // {
-              inherit (unwrapped) version;
-            };
+          # Unwrapped: secrets come from the SessionStart hook (in `settings.hooks` below), and MCP
+          # servers and plugins are personal plugins under ~/.claude/skills, so the desktop app,
+          # which never runs this binary, gets them too.
+          package = inputs.claude-code-nix.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
 
           # Global CLAUDE.md: tells every session how secrets reach it.
           context = lib.mkIf useProtonPass ''
@@ -298,8 +288,9 @@
             the chat.
 
             - `$GH_TOKEN`, `$GITHUB_PERSONAL_ACCESS_TOKEN`, `$BESZEL_API_KEY` and `$BESZEL_PASSWORD` are
-              set at startup when you're launched through the `claude` command. If they're unset (for
-              example in the Claude desktop app), fetch what you need with `claude-pass`, below:
+              set in your Bash commands by a SessionStart hook, from a cache filled once per login. If
+              one looks stale, delete `$XDG_RUNTIME_DIR/claude-proton-pass.env` and start a new session.
+              If they're unset, fetch what you need with `claude-pass`, below:
               `${
                 lib.concatMapStringsSep ", " (
                   name: "${name}=pass://Personal/${startupSecrets.${name}.item}/${startupSecrets.${name}.field}"
@@ -322,13 +313,7 @@
           # Claude-specific MCP servers (as opposed to `my.mcp-servers`, which
           # holds servers shared with other MCP-integrated programs like OpenCode).
           mcpServers = {
-            # Inherits the token the `claude` wrapper read through the agent token. No lookup of its
-            # own: that would have to use the user's session.
-            github = lib.mkIf useProtonPass {
-              args = [ "stdio" ];
-              command = lib.getExe pkgs.github-mcp-server;
-            };
-
+            github = lib.mkIf useProtonPass { command = "${githubMcpServer}"; };
             nixos.command = "${pkgs.mcp-nixos}/bin/mcp-nixos";
           };
 
@@ -338,6 +323,21 @@
             agentPushNotifEnabled = true;
             autoUpdaterStatus = "disabled";
             enableWorkflows = true;
+
+            hooks = lib.mkIf useProtonPass {
+              SessionStart = [
+                {
+                  hooks = [
+                    {
+                      command = "${sessionStartHook}";
+                      timeout = 120;
+                      type = "command";
+                    }
+                  ];
+                }
+              ];
+            };
+
             inputNeededNotifEnabled = true;
 
             permissions.allow = [
