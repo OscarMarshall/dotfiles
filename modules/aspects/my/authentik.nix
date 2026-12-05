@@ -1025,11 +1025,20 @@
                 # (storyteller.nix) depend on this too, not just on a `groups` scope being requested.
                 # (Requesting a scope authentik doesn't know is harmless, incidentally: it logs and
                 # intersects with what's attached rather than erroring.)
-                authentik_property_mapping_provider_scope.oidc-defaults.managed_list = [
-                  "goauthentik.io/providers/oauth2/scope-openid"
-                  "goauthentik.io/providers/oauth2/scope-email"
-                  "goauthentik.io/providers/oauth2/scope-profile"
-                ];
+                authentik_property_mapping_provider_scope = {
+                  oidc-defaults.managed_list = [
+                    "goauthentik.io/providers/oauth2/scope-openid"
+                    "goauthentik.io/providers/oauth2/scope-email"
+                    "goauthentik.io/providers/oauth2/scope-profile"
+                  ];
+
+                  # The same set minus `email`, which `email-verified` hosts get from
+                  # `authentik_property_mapping_provider_scope.email-verified` below instead.
+                  oidc-defaults-without-email.managed_list = [
+                    "goauthentik.io/providers/oauth2/scope-openid"
+                    "goauthentik.io/providers/oauth2/scope-profile"
+                  ];
+                };
               };
 
               resource = {
@@ -1050,6 +1059,27 @@
                 );
 
                 authentik_policy_binding = lib.listToAttrs (lib.concatMap (vh: binding-entries-for "${vh.name}-oidc" vh) oidc-hosts);
+
+                # For `oidc.email-verified` hosts (virtual-host.nix). Authentik's stock `email` mapping
+                # hard-codes `"email_verified": False`, and PocketBase (beszel.nix) drops an
+                # unverified email entirely, so it can't match an OIDC login to the account
+                # Terraform created for that same email. Claiming `True` trusts Authentik's email
+                # exactly as much as the account itself already does: it was copied from there.
+                authentik_property_mapping_provider_scope =
+                  lib.optionalAttrs (lib.any (vh: vh.oidc.email-verified or false) oidc-hosts)
+                    {
+                      email-verified = {
+                        expression = ''
+                          return {
+                              "email": request.user.email,
+                              "email_verified": True,
+                          }
+                        '';
+
+                        name = "OpenID 'email' (verified)";
+                        scope_name = "email";
+                      };
+                    };
 
                 authentik_provider_oauth2 = lib.listToAttrs (
                   map (vh: {
@@ -1085,7 +1115,13 @@
                       ];
 
                       invalidation_flow = "\${data.authentik_flow.default-invalidation-flow.id}";
-                      property_mappings = "\${data.authentik_property_mapping_provider_scope.oidc-defaults.ids}";
+
+                      property_mappings =
+                        if vh.oidc.email-verified or false then
+                          "\${concat(data.authentik_property_mapping_provider_scope.oidc-defaults-without-email.ids, [authentik_property_mapping_provider_scope.email-verified.id])}"
+                        else
+                          "\${data.authentik_property_mapping_provider_scope.oidc-defaults.ids}";
+
                       signing_key = "\${data.authentik_certificate_key_pair.signing.id}";
                     }
                     // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; };
