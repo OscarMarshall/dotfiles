@@ -74,7 +74,7 @@
           if [ "''${1:-}" = secrets ]; then
             set -o pipefail
             if [ $# -eq 1 ]; then
-              ${passCli} item list --vault-name ${lib.escapeShellArg agentVault} --output json 2>/dev/null |
+              ${passCli} item list --vault-name ${lib.escapeShellArg agentVault} --output json 2> >(grep -v 'Error listing folders' >&2) |
                 ${lib.getExe pkgs.jq} -r '.items[] | "\(.title)\t(\(.item_type))"'
             else
               ${passCli} item view --vault-name ${lib.escapeShellArg agentVault} --item-title "$2" --output json |
@@ -165,8 +165,12 @@
               user_pass vault create --name ${lib.escapeShellArg agentVault} >/dev/null
               echo "Created the ${agentVault} vault."
             fi
-            user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} >/dev/null 2>&1 ||
-              echo "Note: granting the ${agentVault} vault failed (maybe it's already granted)." >&2
+            if grant_out="$(user_pass agent access grant ${agentName} --vault-name ${lib.escapeShellArg agentVault} 2>&1)"; then
+              echo "Granted the ${agentName} agent read access to the ${agentVault} vault."
+            else
+              echo "Granting the ${agentVault} vault failed (fine if it was already granted):" >&2
+              echo "$grant_out" >&2
+            fi
           fi
 
           case "$token" in
