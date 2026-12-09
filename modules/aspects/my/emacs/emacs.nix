@@ -31,17 +31,26 @@ let
     };
 in
 {
-  flake-file.inputs.nix-doom-emacs-unstraightened = {
-    url = "github:marienz/nix-doom-emacs-unstraightened";
+  flake-file.inputs = {
+    nix-doom-emacs-unstraightened = {
+      url = "github:marienz/nix-doom-emacs-unstraightened";
 
-    inputs = {
-      # Unused: we set `doomDir` explicitly below instead of relying on this
-      # input's default. Left unfollowed, it resolves to a mutable relative
-      # `path` input inside nix-doom-emacs-unstraightened, which Lix refuses
-      # to write into our (immutable, git-committed) flake.lock.
-      doomdir.follows = "nixpkgs";
-      nixpkgs.follows = "nixpkgs";
+      inputs = {
+        # Unused: we set `doomDir` explicitly below instead of relying on this
+        # input's default. Left unfollowed, it resolves to a mutable relative
+        # `path` input inside nix-doom-emacs-unstraightened, which Lix refuses
+        # to write into our (immutable, git-committed) flake.lock.
+        doomdir.follows = "nixpkgs";
+        nixpkgs.follows = "nixpkgs";
+      };
     };
+
+    # babashka pinned to the last nixpkgs commit with GraalVM 25.5: GraalVM 25.6's native-image wants a
+    # `.symbols` manifest next to every static library, which glibc.static doesn't ship, so babashka
+    # fails to build (https://github.com/NixOS/nixpkgs/issues/598697). A bare commit URL keeps
+    # `nix flake update` from moving it; drop this input once that issue is fixed. No
+    # `nixpkgs.follows` on purpose: following would discard the pin.
+    nixpkgs-babashka.url = "github:nixos/nixpkgs/478c8314389ef60a6286b825d8ab363ab62f73bd";
   };
 
   my.emacs = { host, user, ... }: {
@@ -71,7 +80,7 @@ in
           ripgrep
 
           (aspellWithDicts (dicts: [ dicts.en ]))
-          babashka
+          inputs.nixpkgs-babashka.legacyPackages.${pkgs.stdenv.hostPlatform.system}.babashka
           bash-language-server
           clj-kondo
           cljfmt
