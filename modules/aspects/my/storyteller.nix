@@ -112,13 +112,14 @@
         {
           # Storyteller's `PUID`/`PGID` below (and the `books` dataset entry above) assume
           # bookshelf.nix's shared `readarr` user/group is also declared on this host. Without this,
-          # `config.users.users.readarr.uid` below would fail evaluation with a bare "attribute
-          # 'readarr' missing" - this turns that into an actionable message instead. NixOS resolves
-          # `config.assertions` before forcing the rest of `config.system.build.toplevel`, so a
-          # failing assertion here pre-empts that crash rather than racing it.
+          # `config.users.users.readarr.uid`/`config.users.groups.readarr.gid` below would fail
+          # evaluation with a bare "attribute 'readarr' missing" - this turns that into an actionable
+          # message instead. NixOS resolves `config.assertions` before forcing the rest of
+          # `config.system.build.toplevel`, so a failing assertion here pre-empts that crash rather
+          # than racing it.
           assertions = [
             {
-              assertion = config.users.users ? readarr;
+              assertion = config.users.users ? readarr && config.users.groups ? readarr;
               message = "my.storyteller mounts the shared /library dataset and runs its container as bookshelf.nix's `readarr` user (PUID/PGID) - enable `my.bookshelf` (or otherwise declare a `readarr` user/group) on this host too.";
             }
           ];
