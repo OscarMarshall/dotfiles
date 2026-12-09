@@ -48,7 +48,8 @@ in
     # babashka pinned to the last nixpkgs commit with GraalVM 25.5: GraalVM 25.6's native-image wants a
     # `.symbols` manifest next to every static library, which glibc.static doesn't ship, so babashka
     # fails to build (https://github.com/NixOS/nixpkgs/issues/598697). A bare commit URL keeps
-    # `nix flake update` from moving it; drop this input once that issue is fixed. No
+    # `nix flake update` from moving it; `checks.babashka-graalvm-pin` (below) fails once that issue is
+    # fixed, telling you to drop this input. No
     # `nixpkgs.follows` on purpose: following would discard the pin.
     nixpkgs-babashka.url = "github:nixos/nixpkgs/478c8314389ef60a6286b825d8ab363ab62f73bd";
   };
@@ -196,42 +197,80 @@ in
       stockGrammar = doom.pkgs.tree-sitter-grammars.tree-sitter-clojure;
     in
     {
-      # Always defined (only its value depends on `doom`): making the attribute itself conditional
-      # forces host evaluation while flake-parts is still merging modules -> infinite recursion.
-      checks.clojure-ts-grammar-pin =
-        if doom == null then
-          pkgs.runCommand "clojure-ts-grammar-pin-check" { } "touch $out"
-        else
-          pkgs.runCommand "clojure-ts-grammar-pin-check" { } ''
-            export HOME=$TMPDIR
-            probe() {
-              status=0
-              GRAMMARS=$1 ${doom.emacs}/bin/emacs -Q --batch -l ${probe} || status=$?
-            }
+      checks = {
+        # Tracks whether the nixpkgs-babashka pin is still needed: builds stock nixpkgs' babashka and
+        # passes only while that fails with the GraalVM 25.6 symbol-manifest error. Once stock babashka
+        # builds, the check fails, telling you to drop the pin. The broken build fails within seconds.
+        babashka-graalvm-pin = pkgs.babashka-unwrapped.overrideAttrs (old: {
+          # Not `( ... ) || status=$?`: bash ignores `set -e` inside a tested subshell, so a failed
+          # native-image would fall through to postBuild and look like success.
+          buildPhase = ''
+            set +e
+            (
+              set -e
+              ${old.buildPhase}
+            ) > build.log 2>&1
+            status=$?
+            set -e
 
-            probe ${grammarsWith (pinClojureGrammar doom.pkgs stockGrammar)}/lib
-            if [ "$status" -ne 0 ]; then
-              echo "clojure-ts-mode's font-lock rules don't compile against the pinned grammar set (exit $status);" >&2
-              echo "see the warning above for which grammar. If it's tree-sitter-clojure, move the pin in" >&2
-              echo "modules/aspects/my/emacs/emacs.nix to the revision clojure-ts-mode lists in clojure-ts-grammar-recipes." >&2
+            if [ "$status" -eq 0 ]; then
+              echo "Stock nixpkgs babashka now builds (NixOS/nixpkgs#598697 is fixed)." >&2
+              echo "Drop the nixpkgs-babashka input and this check from modules/aspects/my/emacs/emacs.nix," >&2
+              echo "use pkgs.babashka again, then run 'nix run .#write-flake && nix flake lock'." >&2
               exit 1
             fi
-
-            probe ${grammarsWith stockGrammar}/lib
-            case "$status" in
-              1) ;; # stock grammar still mismatches, so the pin is still needed
-              0)
-                echo "nixpkgs' stock tree-sitter-clojure (${stockGrammar.version}) now matches clojure-ts-mode." >&2
-                echo "Remove the pin (pinClojureGrammar) in modules/aspects/my/emacs/emacs.nix." >&2
-                exit 1
-                ;;
-              *)
-                echo "Probing the stock tree-sitter-clojure failed unexpectedly (exit $status)." >&2
-                exit 1
-                ;;
-            esac
-
-            touch $out
+            if ! grep -q 'Missing static library symbol manifest' build.log; then
+              tail -n 50 build.log >&2
+              echo "Stock babashka failed to build, but not with the known GraalVM symbol-manifest error;" >&2
+              echo "see the log above. The nixpkgs-babashka pin may need revisiting." >&2
+              exit 1
+            fi
           '';
+
+          doInstallCheck = false;
+          dontFixup = true;
+          installPhase = "touch $out";
+          pname = "babashka-graalvm-pin-check";
+          postInstall = "";
+        });
+
+        # Always defined (only its value depends on `doom`): making the attribute itself conditional
+        # forces host evaluation while flake-parts is still merging modules -> infinite recursion.
+        clojure-ts-grammar-pin =
+          if doom == null then
+            pkgs.runCommand "clojure-ts-grammar-pin-check" { } "touch $out"
+          else
+            pkgs.runCommand "clojure-ts-grammar-pin-check" { } ''
+              export HOME=$TMPDIR
+              probe() {
+                status=0
+                GRAMMARS=$1 ${doom.emacs}/bin/emacs -Q --batch -l ${probe} || status=$?
+              }
+
+              probe ${grammarsWith (pinClojureGrammar doom.pkgs stockGrammar)}/lib
+              if [ "$status" -ne 0 ]; then
+                echo "clojure-ts-mode's font-lock rules don't compile against the pinned grammar set (exit $status);" >&2
+                echo "see the warning above for which grammar. If it's tree-sitter-clojure, move the pin in" >&2
+                echo "modules/aspects/my/emacs/emacs.nix to the revision clojure-ts-mode lists in clojure-ts-grammar-recipes." >&2
+                exit 1
+              fi
+
+              probe ${grammarsWith stockGrammar}/lib
+              case "$status" in
+                1) ;; # stock grammar still mismatches, so the pin is still needed
+                0)
+                  echo "nixpkgs' stock tree-sitter-clojure (${stockGrammar.version}) now matches clojure-ts-mode." >&2
+                  echo "Remove the pin (pinClojureGrammar) in modules/aspects/my/emacs/emacs.nix." >&2
+                  exit 1
+                  ;;
+                *)
+                  echo "Probing the stock tree-sitter-clojure failed unexpectedly (exit $status)." >&2
+                  exit 1
+                  ;;
+              esac
+
+              touch $out
+            '';
+      };
     };
 }
