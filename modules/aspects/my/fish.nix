@@ -11,13 +11,13 @@
         # light/dark themes).
         fish_config theme choose catppuccin-mocha
 
-        # GH_TOKEN from Proton Pass (Personal / "GH_TOKEN" item, "API Key" field). Guarded: only
+        # GH_TOKEN from Proton Pass ("Claude Code" / "GH CLI" item, "API Key" field). Guarded: only
         # when it's unset and pass-cli is on PATH, and any error or empty result is swallowed so a
         # logged-out or locked pass-cli never breaks shell startup. `pass-cli login` once per boot
         # unlocks the local DB; the pam_keyinit wiring in my.noctalia-greeter is what lets pass-cli
         # reach its keyring key at all.
         if not set -q GH_TOKEN; and type -q pass-cli
-            set -l gh_token (command pass-cli item view --vault-name Personal --item-title GH_TOKEN --field 'API Key' --output human 2>/dev/null)
+            set -l gh_token (command pass-cli item view --vault-name "Claude Code" --item-title "GH CLI" --field 'API Key' --output human 2>/dev/null)
             test -n "$gh_token"; and set -gx GH_TOKEN $gh_token
         end
       '';
