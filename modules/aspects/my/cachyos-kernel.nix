@@ -31,15 +31,15 @@
     # Don't follow any sub-inputs since that'll invalidate the cache
     inputs.nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
 
+    # Only the flake author's (xddxdd / Lan Tian) cache is trusted; third-party mirrors such as
+    # cache.xinux.uz are deliberately left out.
     nixConfig = {
       extra-substituters = [
         "https://cache.lantian.pub/lantian"
-        "https://cache.xinux.uz"
       ];
 
       extra-trusted-public-keys = [
         "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
-        "cache.xinux.uz:BXCrtqejFjWzWEB9YuGB7X2MV4ttBur1N8BkwQRdH+0="
       ];
     };
   };
