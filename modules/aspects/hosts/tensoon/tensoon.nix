@@ -104,6 +104,7 @@
       #
       # Set during the initial install - confirm against `nixos-version` on the installer and match.
       system.stateVersion = "26.11";
+
       # Hibernation is OFF. Twice now (Nov and Dec 2026) tensoon resumed a hibernation image after
       # the disk had been written by a boot that skipped resume, and the resumed kernel's stale
       # btrfs state corrupted the filesystem beyond repair. Until boots that skip resume are made
@@ -113,6 +114,7 @@
         AllowHybridSleep = "no";
         AllowSuspendThenHibernate = "no";
       };
+
       # `/` is tmpfs and `/etc/shadow` is not persisted, so a manual `passwd root` would be lost
       # on reboot. Give root the same declarative password as oscar (the age secret), so there's
       # always a working recovery login without persisting mutable user state.
