@@ -7,12 +7,14 @@
   den.aspects.tensoon = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
-      (cachyos-kernel { })
+      # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
+      # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
+      (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
       # 24/32 of harmony's threads - see the same comment in melaan.nix.
       (remote-builder {
         # MagicDNS name - see the same comment in melaan.nix.
         builder = "harmony";
-        hostName = "harmony.ts.silverlight-nex.us";
+        hostName = "harmony.ts.silverlight.nexus";
         maxJobs = 24;
         publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSU1rTTV1Tlkwck15MlFNRzZJcHRseGdWbDRzUVdvZVNTTm1VcDcvZjJ6MUIK";
         speedFactor = 4;
@@ -34,6 +36,7 @@
       networkmanager
       noctalia
       noctalia-greeter
+      papers
       pipewire
       preservation
       printing
@@ -75,7 +78,7 @@
       # A short power-button press opens Noctalia's session panel (bound as XF86PowerOff in
       # my.umbriel) instead of an instant poweroff; hold it to force off. Closing the lid
       # suspends, then hibernates after 30 min in S3 (resume device = the LUKS swap partition,
-      # boot.resumeDevice). The panel's Suspend button does the same via power.suspend.
+      # boot.resumeDevice). The panel's Lock & suspend button does the same via power.suspend.
       services.logind.settings.Login = {
         HandleLidSwitch = "suspend-then-hibernate";
         HandlePowerKey = "ignore";

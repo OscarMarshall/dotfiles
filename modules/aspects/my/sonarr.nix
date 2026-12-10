@@ -6,10 +6,7 @@
     }:
     { host, ... }:
     let
-      # Matches virtual-host.nix's own derived hostname (`${name}.${host.name}.<domain>`) - no
-      # shared domain constant exists in this repo (authentik.nix/dns.nix/nginx.nix each carry this
-      # same literal), so this matches that convention rather than introducing one.
-      domain = "silverlight-nex.us";
+      inherit (host) domain;
       port = 8989;
     in
     {
@@ -159,7 +156,8 @@
               chown_group = "";
               create_empty_folders = true;
               delete_empty_folders = true;
-              download_propers_repacks = "preferAndUpgrade";
+              # Must match what Profilarr syncs - see radarr.nix's `download_propers_and_repacks`.
+              download_propers_repacks = "doNotPrefer";
               enable_media_info = true;
               episode_title_required = "always";
               extra_file_extensions = "srt,ass";

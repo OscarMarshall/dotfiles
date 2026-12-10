@@ -80,6 +80,9 @@ let
         # JEI only publishes betas for new Minecraft versions for weeks after release.
         jei.channel = "beta";
         lithium = { };
+        # Required by JEI since 31.23 (the updater only warns about missing dependencies). Beta-only on
+        # Modrinth.
+        mezzconfig.channel = "beta";
       };
 
       port = 25565;

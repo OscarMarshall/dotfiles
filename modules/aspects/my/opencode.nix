@@ -1,61 +1,60 @@
-{ inputs, my, ... }: {
-  my.opencode = { user, ... }: {
-    includes = [ my.mcp-servers ];
+{
+  lib,
+  inputs,
+  my,
+  ...
+}:
+{
+  my.opencode = { host, user, ... }: {
+    includes = [
+      my.mcp-servers
+      my.proton-pass
+    ];
 
-    homeManager = { config, pkgs, ... }: {
-      # Same primitive secret my.claude rekeys for its GitHub MCP server - declared again here so
-      # OpenCode doesn't silently depend on my.claude also being included. Identical `rekeyFile`
-      # definitions merge cleanly.
-      age.secrets.github-mcp-server-github-access-token.rekeyFile = ../../../secrets/github-mcp-server-github-access-token.age;
+    homeManager =
+      { config, pkgs, ... }:
+      let
+        # Same as my.claude: headless hosts have no Secret Service for pass-cli's DB key, so they get
+        # no GitHub MCP server.
+        useProtonPass = host.graphical or false;
+      in
+      {
+        programs.opencode = {
+          enable = true;
+          # Picks up `my.mcp-servers`' shared servers (context7) from `programs.mcp`.
+          enableMcpIntegration = true;
 
-      programs.opencode = {
-        enable = true;
+          settings = {
+            # Nix owns the package; a self-update would write into ~/.opencode and shadow it.
+            autoupdate = false;
 
-        # nixpkgs' opencode 2.2.5 shipped one node_modules hash for every platform, but the output
-        # differs on Linux, so it fails to build. Fixed upstream in NixOS/nixpkgs#582675 (not yet in
-        # nixpkgs-unstable as of 2026-11-06); borrow its Linux hash until it lands, then drop this.
-        package = pkgs.opencode.overrideAttrs (
-          old:
-          assert
-            old.node_modules.outputHash == "sha256-xfOVcw1+waLVNhFDwzOtzxrUSQEogvn88YomydOlhwc="
-            || throw "opencode.nix: pkgs.opencode's node_modules hash changed - NixOS/nixpkgs#582675 has likely landed; drop the node_modules override.";
-          {
-            node_modules = old.node_modules.overrideAttrs { outputHash = "sha256-prx9dX7kUvs/E3zopkaPk5LXh3xJAy5sZeum/W8L7cA="; };
-          }
-        );
+            mcp = {
+              nixos = {
+                command = [ "${pkgs.mcp-nixos}/bin/mcp-nixos" ];
+                type = "local";
+              };
+            }
+            // lib.optionalAttrs useProtonPass {
+              # Wrapped for the same reason as my.claude's github MCP server: OpenCode's env
+              # interpolation (`{env:...}`/`{file:...}`) can't run a command, so a wrapper script
+              # looks the token up. The keyring provider is repeated inline because OpenCode isn't
+              # always started from a shell.
+              github = {
+                command = [
+                  "${pkgs.writeShellScript "opencode-github-mcp-server-wrapper" ''
+                    export GITHUB_PERSONAL_ACCESS_TOKEN="$(PROTON_PASS_LINUX_KEYRING=${config.home.sessionVariables.PROTON_PASS_LINUX_KEYRING} ${lib.getExe' pkgs.proton-pass-cli "pass-cli"} item view 'pass://Claude Code/GitHub MCP Server/API Key')"
+                    exec ${pkgs.github-mcp-server}/bin/github-mcp-server stdio
+                  ''}"
+                ];
 
-        # Picks up `my.mcp-servers`' shared servers (context7) from `programs.mcp`.
-        enableMcpIntegration = true;
-
-        settings = {
-          # Nix owns the package; a self-update would write into ~/.opencode and shadow it.
-          autoupdate = false;
-
-          mcp = {
-            # Wrapped for the same reason as my.claude's github MCP server: agenix's Home Manager
-            # secret path is an unexpanded `${XDG_RUNTIME_DIR}/...`, which OpenCode's `{file:...}`
-            # env interpolation would take literally.
-            github = {
-              command = [
-                "${pkgs.writeShellScript "opencode-github-mcp-server-wrapper" ''
-                  export GITHUB_PERSONAL_ACCESS_TOKEN="$(cat ${config.age.secrets.github-mcp-server-github-access-token.path})"
-                  exec ${pkgs.github-mcp-server}/bin/github-mcp-server stdio
-                ''}"
-              ];
-
-              type = "local";
+                type = "local";
+              };
             };
 
-            nixos = {
-              command = [ "${pkgs.mcp-nixos}/bin/mcp-nixos" ];
-              type = "local";
-            };
+            plugin = [ inputs.ponytail ];
           };
-
-          plugin = [ inputs.ponytail ];
         };
       };
-    };
 
     # `preserve` (modules/aspects/my/preserve.nix) is inert without my.preservation.
     preserve.users.${user.userName}.directories = [

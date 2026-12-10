@@ -54,7 +54,7 @@ in
           #         -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
           #         https://registry-1.docker.io/v2/tmmrtn/mousehole/manifests/<tag> \
           #     | jq -r '.manifests[] | select(.platform.architecture == "amd64") | .digest'
-          image = "tmmrtn/mousehole:0.5.0@sha256:a6ce4d1aaa05e82d5fa9df3a5887180203478239f26dfc8a704adf05ec3be805";
+          image = "tmmrtn/mousehole:0.6.0@sha256:6df534b06b05ebb2061e6b2f1344c09b89428f29b3ea1c1d1930a6a0a05b8a36";
           volumes = [ "/metalminds/mousehole:/var/lib/mousehole" ];
         };
 

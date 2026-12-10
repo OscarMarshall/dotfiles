@@ -61,6 +61,9 @@ in
                     case "$status" in
                       # main has commits our pinned revision doesn't.
                       ahead) symbols="''${symbols}⇣" ;;
+                      # Both sides have commits the other lacks - typically a deploy from a PR
+                      # branch that was later squash-merged, so main still moved on without us.
+                      diverged) symbols="''${symbols}⇕" ;;
                     esac
                   ''
                 else

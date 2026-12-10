@@ -68,7 +68,7 @@
         # quiesce it is harmless and must not abort backing up the OTHER worlds sharing this
         # dataset.
         backup =
-          pkgs:
+          { pkgs, ... }:
           let
             enabledWorldNames = builtins.attrNames (lib.filterAttrs (_: world: (world.server pkgs).enable or true) worlds);
             sendCommand =
@@ -199,33 +199,57 @@
       # `terranix` class alongside dns.nix's own contribution (same host, same
       # `host.cloudflare-zone-id` - see modules/den.nix). A plain attrset, not a function - see
       # modules/terranix.nix for why that matters.
-      terranix = lib.optionalAttrs (host ? dns-record) {
-        resource.cloudflare_dns_record = lib.concatMapAttrs (name: world: {
-          "minecraft-${name}" = {
-            inherit (host.dns-record) content type;
-            name = "${name}.minecraft.${domain}";
-            proxied = false;
-            ttl = 1800;
-            zone_id = host.cloudflare-zone-id;
-          };
+      terranix =
+        let
+          legacyRecords = lib.optionalAttrs (host ? legacy-domain) (recordsFor {
+            domain = host.legacy-domain.name;
+            prefix = "legacy-";
+            zone = host.legacy-domain.cloudflare-zone-id;
+          });
+          # Same records once per domain/zone pair - see dns.nix's `recordsFor`, which this mirrors
+          # ("current-" for `host.domain`, "legacy-" for `host.legacy-domain`, so old world
+          # addresses keep resolving too).
+          recordsFor =
+            {
+              domain,
+              prefix,
+              zone,
+            }:
+            lib.concatMapAttrs (name: world: {
+              "${prefix}minecraft-${name}" = {
+                inherit (host.dns-record) content type;
+                name = "${name}.minecraft.${domain}";
+                proxied = false;
+                ttl = 1800;
+                zone_id = zone;
+              };
 
-          "minecraft-${name}-srv" = {
-            data = {
-              inherit (world) port;
-              name = "${name}.minecraft.${domain}";
-              priority = 0;
-              proto = "_tcp";
-              target = "${name}.minecraft.${domain}";
-              weight = 0;
-            };
+              "${prefix}minecraft-${name}-srv" = {
+                data = {
+                  inherit (world) port;
+                  name = "${name}.minecraft.${domain}";
+                  priority = 0;
+                  proto = "_tcp";
+                  target = "${name}.minecraft.${domain}";
+                  weight = 0;
+                };
 
-            name = "_minecraft._tcp.${name}.minecraft.${domain}";
-            priority = 0;
-            ttl = 1800;
-            type = "SRV";
-            zone_id = host.cloudflare-zone-id;
-          };
-        }) worlds;
-      };
+                name = "_minecraft._tcp.${name}.minecraft.${domain}";
+                priority = 0;
+                ttl = 1800;
+                type = "SRV";
+                zone_id = zone;
+              };
+            }) worlds;
+        in
+        lib.optionalAttrs (host ? dns-record) {
+          resource.cloudflare_dns_record =
+            recordsFor {
+              inherit domain;
+              prefix = "current-";
+              zone = host.cloudflare-zone-id;
+            }
+            // legacyRecords;
+        };
     };
 }

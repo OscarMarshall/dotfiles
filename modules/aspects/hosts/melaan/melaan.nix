@@ -7,7 +7,9 @@
   den.aspects.melaan = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
-      (cachyos-kernel { })
+      # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
+      # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
+      (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
       # 24/32 of harmony's threads - leaves headroom for its own services (Jellyfin/Plex/Immich/
       # etc.) while still giving builds real throughput for source-heavy rebuilds.
       (remote-builder {
@@ -15,9 +17,9 @@
         # alias - that alias is per-user home-manager config, invisible to the nix-daemon (root)
         # that actually opens this connection, and only resolved on LAN besides. This works from
         # anywhere the tailnet reaches, and root can resolve it too via systemd-resolved's
-        # tailscale-installed split-DNS for the ts.silverlight-nex.us suffix.
+        # tailscale-installed split-DNS for the ts.silverlight.nexus suffix.
         builder = "harmony";
-        hostName = "harmony.ts.silverlight-nex.us";
+        hostName = "harmony.ts.silverlight.nexus";
         maxJobs = 24;
         publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSU1rTTV1Tlkwck15MlFNRzZJcHRseGdWbDRzUVdvZVNTTm1VcDcvZjJ6MUIK";
         speedFactor = 4;
