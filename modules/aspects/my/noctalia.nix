@@ -101,9 +101,8 @@ in
           # Idle staging (Noctalia drives this off the compositor's idle-notify). Each named block
           # is one stage; `timeout` is seconds of inactivity, `locked_timeout` applies once the
           # session is already locked. `suspend` runs shell.session.power.suspend
-          # (systemctl suspend-then-hibernate), so: 5 min -> lock, 6 -> screen off, 15 -> suspend,
-          # +30 more in S3 -> hibernate (HibernateDelaySec, tensoon.nix). Bump the timeouts if this
-          # is too eager.
+          # (systemctl suspend), so: 5 min -> lock, 6 -> screen off, 15 -> suspend. No hibernation
+          # (see tensoon.nix). Bump the timeouts if this is too eager.
           idle.behavior = {
             lock = {
               action = "lock";
@@ -148,8 +147,8 @@ in
             };
 
             # Session panel: only these four buttons (replaces Noctalia's default set). Lock-and-suspend
-            # locks first, then runs power.suspend: suspend-then-hibernate - S3 now, hibernate after the
-            # HibernateDelaySec in tensoon.nix. Variants: the everyday action is primary, logout is
+            # locks first, then runs power.suspend (plain S3; hibernation is disabled, see tensoon.nix).
+            # Variants: the everyday action is primary, logout is
             # secondary, and the two that kill the whole session are destructive.
             session = {
               actions = [
@@ -171,7 +170,7 @@ in
                 }
               ];
 
-              power.suspend = "systemctl suspend-then-hibernate";
+              power.suspend = "systemctl suspend";
             };
 
             # "Setup wizard done" is tracked by a marker in ~/.local/state/noctalia, which tensoon's
