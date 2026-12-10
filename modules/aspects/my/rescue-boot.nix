@@ -10,9 +10,10 @@
 # Built on the bare netboot module rather than the netboot *installer* profile, which pulls in
 # Python, Perl, vim, docs, a build toolchain and a copy of nixpkgs (~600 MiB in total). Only what a
 # rescue needs is included: LUKS, btrfs/ext4/vfat tools, partitioning, rsync, git and
-# `nixos-install`. Nix is Lix with `flake-self-attrs`, like the hosts (my.nix): this flake has a git
-# input (umbriel) that needs both git and that Lix feature to evaluate. Root is logged in
-# automatically on the console with no password.
+# `nixos-install` (git because this flake has a git input, umbriel). Nix stays upstream Nix rather
+# than the hosts' Lix: it supports umbriel's `inputs.self.submodules` natively, and Lix with a
+# `--store /mnt` chroot store (as nixos-install uses) yields /mnt/nix/store source paths that fail
+# path-in-store checks. Root is logged in automatically on the console with no password.
 #
 # Host-agnostic; the only hardware-specific knob is firmware: only the linux-firmware paths in
 # `firmware` are included (default: Intel Wi-Fi + graphics, which covers every current host).
@@ -127,15 +128,10 @@
                     };
                   };
 
-                  nix = {
-                    package = pkgs.lixPackageSets.stable.lix;
-
-                    settings.experimental-features = [
-                      "nix-command"
-                      "flakes"
-                      "flake-self-attrs"
-                    ];
-                  };
+                  nix.settings.experimental-features = [
+                    "nix-command"
+                    "flakes"
+                  ];
 
                   nixpkgs = {
                     # Don't pin a ~200 MiB copy of the nixpkgs source into the image.
