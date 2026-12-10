@@ -105,10 +105,12 @@
       # Set during the initial install - confirm against `nixos-version` on the installer and match.
       system.stateVersion = "26.11";
 
-      # Hibernation is OFF. Twice now (Nov and Dec 2026) tensoon resumed a hibernation image after
-      # the disk had been written by a boot that skipped resume, and the resumed kernel's stale
-      # btrfs state corrupted the filesystem beyond repair. Until boots that skip resume are made
-      # to invalidate the image (or the cause of the skipped resume is found), forbid it outright.
+      # Hibernation is OFF. Twice (Nov and Dec 2026) btrfs was corrupted beyond repair right after a
+      # hibernate -> resume (parent transid mismatches: the resumed kernel reused metadata blocks its
+      # own trees still referenced). The second time there was no boot between hibernate and resume
+      # and rollback-home was already ordered after resume, so it looks like resume itself is broken
+      # on this hardware/kernel. Re-enable only as an experiment, with backups: try the stock NixOS
+      # kernel and newer firmware, and scrub after several hibernate/resume cycles.
       systemd.sleep.settings.Sleep = {
         AllowHibernation = "no";
         AllowHybridSleep = "no";
