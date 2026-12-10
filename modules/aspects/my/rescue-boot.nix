@@ -9,9 +9,11 @@
 #
 # Built on the bare netboot module rather than the netboot *installer* profile, which pulls in
 # Python, Perl, vim, docs, a build toolchain and a copy of nixpkgs (~600 MiB in total). Only what a
-# rescue needs is included: LUKS, btrfs/ext4/vfat tools, partitioning, rsync and
-# `nixos-install` (which takes a `--flake github:...` directly, so no git). Root is logged in
-# automatically on the console with no password.
+# rescue needs is included: LUKS, btrfs/ext4/vfat tools, partitioning, rsync, git and
+# `nixos-install` (git because this flake has a git input, umbriel). Nix stays upstream Nix rather
+# than the hosts' Lix: it supports umbriel's `inputs.self.submodules` natively, and Lix with a
+# `--store /mnt` chroot store (as nixos-install uses) yields /mnt/nix/store source paths that fail
+# path-in-store checks. Root is logged in automatically on the console with no password.
 #
 # Host-agnostic; the only hardware-specific knob is firmware: only the linux-firmware paths in
 # `firmware` are included (default: Intel Wi-Fi + graphics, which covers every current host).
@@ -86,6 +88,7 @@
                     cryptsetup
                     dosfstools
                     efibootmgr
+                    gitMinimal
                     gptfdisk
                     nixos-install-tools
                     pciutils
