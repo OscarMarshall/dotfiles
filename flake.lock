@@ -860,11 +860,11 @@
         "opam-repository": "opam-repository"
       },
       "locked": {
-        "lastModified": 1796541846,
-        "narHash": "sha256-lsnomhQLs75eUGZUcHtXRMG06ZWskgYD+FeU2Z3iip0=",
+        "lastModified": 1796630752,
+        "narHash": "sha256-KEvenc37+B9MzOKSD7g+M1D9Gs6f4mwrJC8VIoeDGGA=",
         "owner": "Bad3r",
         "repo": "nix-logseq-git-flake",
-        "rev": "5d9e2f33dc9c29793388a28ccac53737eba01e83",
+        "rev": "af6629226ab1def07317f8ffaa581e40a5c9c109",
         "type": "github"
       },
       "original": {
