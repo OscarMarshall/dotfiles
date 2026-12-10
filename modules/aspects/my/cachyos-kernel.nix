@@ -34,13 +34,9 @@
     # Only the flake author's (xddxdd / Lan Tian) cache is trusted; third-party mirrors such as
     # cache.xinux.uz are deliberately left out.
     nixConfig = {
-      extra-substituters = [
-        "https://cache.lantian.pub/lantian"
-      ];
+      extra-substituters = [ "https://cache.lantian.pub/lantian" ];
 
-      extra-trusted-public-keys = [
-        "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
-      ];
+      extra-trusted-public-keys = [ "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=" ];
     };
   };
 
