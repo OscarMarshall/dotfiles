@@ -29,6 +29,7 @@
         global = true;
       })
       (jellyfin { global = true; })
+      (mealie { })
       (nextcloud { global = true; })
       (paperless {
         administrators = [ "oscar" ];
@@ -58,6 +59,7 @@
       (seerr { global = true; })
       (sonarr { administrators = [ "oscar" ]; })
       (storyteller { global = true; })
+      (tandoor { administrators = [ "oscar" ]; })
       (tautulli { })
       (zfs [ "metalminds" ])
       boot
