@@ -95,7 +95,7 @@
                     ];
                   };
 
-                  issuer = "https://auth.${host.domain}/application/o/storyteller/";
+                  issuer = "https://${config.services.authentik.nginx.host}/application/o/storyteller/";
                   kind = "custom";
                   # Also the provider id in its callback URL - see the `oidc` field below.
                   name = "Authentik";
