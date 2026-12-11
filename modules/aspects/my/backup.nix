@@ -233,24 +233,6 @@ in
       secrets =
         { lib, secrets, ... }:
         {
-          # The B2 application key restic itself uses - an external credential from Backblaze,
-          # not something this repo can generate. Author it by hand via `agenix edit
-          # secrets/${backupKeySecretName}.age` (Backblaze -> App Keys -> Add a New Application
-          # Key, scoped to just THIS host's backup bucket - paired with the plain
-          # `applicationKeyId` parameter above, not a second secret), then `agenix rekey -a`.
-          # `intermediary` because nothing reads this directly - only the generator below, which
-          # folds it into restic's expected B2_ACCOUNT_KEY env var (B2_ACCOUNT_ID comes straight
-          # from the plain `applicationKeyId` parameter instead, no decrypt needed for that half).
-          #
-          # Deliberately NOT the same credential as b2-application-key above - this one is scoped
-          # to just this host's backup bucket (least privilege for the thing that runs
-          # unattended, daily); that one is a broader, account-level key that only Terraform -
-          # run by hand - ever touches.
-          ${backupKeySecretName} = {
-            intermediary = true;
-            rekeyFile = ../../../secrets + "/${backupKeySecretName}.age";
-          };
-
           ${passwordSecretName}.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
 
           # An account-level B2 key (bucket/key management capabilities - NOT the narrow,
@@ -280,23 +262,45 @@ in
         # generate never revisits a secret that already has a value. Not declaring it at all until
         # there's a real value to bake in means there's nothing to prematurely (and silently)
         # generate wrong.
-        // lib.optionalAttrs (applicationKeyId != null) {
-          ${envSecretName}.generator = {
-            dependencies.${backupKeySecretName} = secrets.${backupKeySecretName};
+        //
+          # The bucket-scoped key is gated the same way: it can only be created once the bucket
+          # exists, which (on a host that runs its own Terraform) is after the first rekey + switch -
+          # declaring it earlier makes `agenix rekey` fail on the missing file.
+          lib.optionalAttrs (applicationKeyId != null) {
+            # The B2 application key restic itself uses - an external credential from Backblaze,
+            # not something this repo can generate. Author it by hand via `agenix edit
+            # secrets/${backupKeySecretName}.age` (Backblaze -> App Keys -> Add a New Application
+            # Key, scoped to just THIS host's backup bucket - paired with the plain
+            # `applicationKeyId` parameter above, not a second secret), then `agenix rekey -a`.
+            # `intermediary` because nothing reads this directly - only the generator below, which
+            # folds it into restic's expected B2_ACCOUNT_KEY env var (B2_ACCOUNT_ID comes straight
+            # from the plain `applicationKeyId` parameter instead, no decrypt needed for that half).
+            #
+            # Deliberately NOT the same credential as b2-application-key above - this one is scoped
+            # to just this host's backup bucket (least privilege for the thing that runs
+            # unattended, daily); that one is a broader, account-level key that only Terraform ever
+            # touches.
+            ${backupKeySecretName} = {
+              intermediary = true;
+              rekeyFile = ../../../secrets + "/${backupKeySecretName}.age";
+            };
 
-            script =
-              {
-                lib,
-                decrypt,
-                deps,
-                ...
-              }:
-              ''
-                printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
-                printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
-              '';
+            ${envSecretName}.generator = {
+              dependencies.${backupKeySecretName} = secrets.${backupKeySecretName};
+
+              script =
+                {
+                  lib,
+                  decrypt,
+                  deps,
+                  ...
+                }:
+                ''
+                  printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
+                  printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
+                '';
+            };
           };
-        };
 
       # `nix run .#harmony-tf.plan` / `.#harmony-tf` - see dns.nix's own header comment for the
       # full command list; same terranix mechanism, just a different provider.
