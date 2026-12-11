@@ -14,6 +14,8 @@
         applicationKeyId = "004119677af80560000000002";
         bucket = "coppermind-harmony";
       })
+      # tensoon's restic bucket (its backups are configured in tensoon.nix); only harmony runs Terraform.
+      (backup-bucket { bucket = "coppermind-tensoon"; })
       (beszel { administrators = [ "oscar" ]; })
       (bookshelf-audiobooks { })
       (bookshelf-ebooks { })

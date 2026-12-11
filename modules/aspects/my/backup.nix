@@ -12,314 +12,345 @@ let
   # unlike applicationKey itself (shown once, at creation, like a password). Same "identifier,
   # not a credential" distinction dns.nix draws for `host.cloudflare-zone-id`.
   accountApplicationKeyId = "004119677af80560000000001";
+
+  # One host's restic bucket - shared by my.backup (the host's own, when it runs Terraform) and
+  # my.backup-bucket (another host's, managed from harmony).
+  bucketResource = bucket: {
+    bucket_name = bucket;
+    # Nothing in this bucket is meant to be fetched by URL - only ever by restic, which reads it
+    # back out using the same application key it writes with.
+    bucket_type = "allPrivate";
+
+    # Object Lock: even a fully compromised restic application key (a host's own
+    # backup-b2-application-key-<host.name> secret, below) can't delete or overwrite an object
+    # during its retention window - governance mode (not compliance) so the account-level key
+    # could still shorten/remove it in a real emergency, rather than being locked out permanently
+    # by a misconfiguration.
+    file_lock_configuration = [
+      {
+        default_retention = [
+          {
+            mode = "governance";
+
+            period = [
+              {
+                duration = 30;
+                unit = "days";
+              }
+            ];
+          }
+        ];
+
+        is_file_lock_enabled = true;
+      }
+    ];
+  };
 in
 {
-  # `bucket` is the single source of truth for both restic's repository (below) and the
-  # Terraform-managed b2_bucket resource (in `terranix`, below) - so there's exactly one place to
-  # rename it, rather than a Nix-side string and a Terraform-side string drifting apart.
-  #
-  # `applicationKeyId` is a plain Nix value, not a secret, despite sitting right next to ones
-  # that are - same reasoning as `accountApplicationKeyId` above, but this one genuinely does
-  # vary per host (each host's own bucket-scoped key), so it stays a parameter. `null` by default
-  # for the same reason: the bucket (via `terranix`, below) has to exist before this key can even
-  # be created (see the bootstrap TODO in harmony.nix), but there's no reason to wait on that
-  # before wiring this aspect in. While it's null, `nixos` below defines no restic jobs at all,
-  # rather than jobs that are guaranteed to fail authentication the moment a rebuild actually
-  # applies them.
-  my.backup =
-    {
-      bucket,
-      applicationKeyId ? null,
-    }:
-    { host, ... }:
-    let
-      # The bucket-scoped restic key is genuinely different per host (each host gets its own
-      # bucket - see the per-host-bucket discussion this aspect was built from), so its secret
-      # name - and therefore its `rekeyFile` - has to be too. Without `-${host.name}`, a second
-      # host including this aspect would rekey the exact same `secrets/backup-b2-*.age` file
-      # harmony uses, silently handing it a key that has no access to ITS bucket. Same fix
-      # terranix.nix already applies to `"${host.name}-tf.env"`, for the same reason.
-      #
-      # `b2-application-key` (below, no per-host suffix) deliberately does NOT get this treatment
-      # - it authenticates Terraform against the ONE Backblaze account every host shares, so
-      # reusing the same key/secret across hosts is correct, not a bug.
-      backupKeySecretName = "backup-b2-application-key-${host.name}";
-    in
-    {
-      nixos =
-        {
-          config,
-          lib,
-          pkgs,
-          dataset,
-          ...
-        }:
-        let
-          # `backup` is either `true` (defaults below, untouched) or a `{ config, pkgs, ... }: {...}` function
-          # returning restic job option overrides - the same deferred-value pattern
-          # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
-          # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
-          optsFor = d: if lib.isFunction d.backup then d.backup { inherit config pkgs; } else { };
-          stageServices = (map (d: "restic-backups-${d.name}.service") targets) ++ [ "restic-backups-maintenance.service" ];
-          targets = lib.filter (d: (d.backup or false) != false) dataset;
-        in
-        # No restic jobs at all until `applicationKeyId` is real - see this file's header
-        # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
-        # not gated on this.
-        lib.optionalAttrs (applicationKeyId != null) {
-          services.restic.backups =
-            lib.listToAttrs (
-              map (
-                d:
-                lib.nameValuePair d.name (
-                  {
-                    environmentFile = config.age.secrets.backup-b2-env.path;
-                    initialize = true;
-                    passwordFile = config.age.secrets.backup-restic-password.path;
-                    paths = [ "/${d.pool}/${d.name}" ];
-                    repository = "b2:${bucket}:/";
-                  }
-                  // optsFor d
-                  // {
-                    # Overridden AFTER `optsFor d`, not before - these three keys are what
-                    # actually implement the "one shared timer, one shared maintenance job"
-                    # design (`restic-backups-daily`/`maintenance`, below), so a per-dataset
-                    # `backup = { pkgs, ... }: {...}` override (`optsFor`, above - meant for things like
-                    # `backupPrepareCommand`/`backupCleanupCommand`) must not be able to silently
-                    # reintroduce a dataset's own timer or its own `forget --prune`/`check`.
-                    pruneOpts = [ ];
-                    runCheck = false;
-                    timerConfig = null;
-                  }
-                )
-              ) targets
-            )
-            // {
-              # `forget --prune` and `check` (restic's own module runs both, in this order, after
-              # `backup` - see its header comment on `pruneOpts`) act on the WHOLE repository, not
-              # on whichever dataset's own service happens to invoke them - `forget` without a
-              # `--path`/`--tag` filter here considers every dataset's snapshots, and `check`
-              # always walks the entire pack/index set regardless of what was just backed up. So
-              # giving every dataset's own service its own `pruneOpts`/`runCheck` (the original
-              # design) didn't make those operations "per dataset" - it just ran the same
-              # whole-repository maintenance four times a night instead of once, and since those
-              # both need an EXCLUSIVE repository lock (unlike plain `backup`, which only needs a
-              # shared one - multiple datasets backing up to the same repo concurrently is fine),
-              # those four redundant runs would race each other for it: confirmed in production
-              # as nightly, rotating "repository is already locked" failures across whichever
-              # datasets lost the race. One shared job, ordered after every dataset backup (see
-              # `systemd.services.restic-backups-maintenance.after`, below), does the same
-              # cleanup/verification work without the redundant B2 reads or the lock contention.
-              maintenance = {
-                environmentFile = config.age.secrets.backup-b2-env.path;
-                passwordFile = config.age.secrets.backup-restic-password.path;
-
-                pruneOpts = [
-                  # Must cover at least the 30-day Object Lock retention below (31d for a day of
-                  # margin against scheduling jitter/clock skew) - otherwise `forget --prune`
-                  # would try to delete pack/snapshot objects B2 is still refusing to delete
-                  # (anything younger than 7 days that isn't a weekly/monthly keeper falls in
-                  # that gap under keep-daily/weekly/monthly alone), and prune would fail. Every
-                  # `--keep-*` rule is OR'd together, so this only ADDS retention on top of the
-                  # ones below, never removes it.
-                  "--keep-within 31d"
-                  "--keep-daily 7"
-                  "--keep-weekly 4"
-                  "--keep-monthly 6"
-                ];
-
-                repository = "b2:${bucket}:/";
-                runCheck = true;
-                timerConfig = null;
-              };
-            };
-
-          systemd = {
-            # restic's own module doesn't order its generated services against anything - each
-            # backed-up dataset's own zfs-dataset-<pool>-<name>.service (zfs.nix) must exist before
-            # that dataset's own restic-backups-<name>.service runs, and (see `restic-backups-daily`
-            # below) `maintenance` needs every dataset's own backup to have finished first, since it
-            # takes an EXCLUSIVE repository lock (`check`/`forget --prune`) that would conflict with
-            # a dataset backup still using the shared one. No ordering is needed BETWEEN the four
-            # dataset backups themselves - only `maintenance` needs the exclusive lock, so they're
-            # free to run concurrently against each other.
-            #
-            # Plain `after` (no `requires`) so one dataset's backup failing doesn't stop
-            # `maintenance` from still running (or block sibling datasets from being requested) -
-            # cleanup/verification should still happen for whatever DID succeed.
-            services =
-              lib.listToAttrs (
-                map (
-                  d:
-                  lib.nameValuePair "restic-backups-${d.name}" {
-                    after = [ "zfs-dataset-${d.pool}-${d.name}.service" ];
-                    requires = [ "zfs-dataset-${d.pool}-${d.name}.service" ];
-                  }
-                ) targets
-              )
+  my = {
+    # `bucket` is the single source of truth for both restic's repository (below) and the
+    # Terraform-managed b2_bucket resource (in `terranix`, below) - so there's exactly one place to
+    # rename it, rather than a Nix-side string and a Terraform-side string drifting apart.
+    #
+    # `applicationKeyId` is a plain Nix value, not a secret, despite sitting right next to ones
+    # that are - same reasoning as `accountApplicationKeyId` above, but this one genuinely does
+    # vary per host (each host's own bucket-scoped key), so it stays a parameter. `null` by default
+    # for the same reason: the bucket (via `terranix`, below) has to exist before this key can even
+    # be created (see the bootstrap TODO in harmony.nix), but there's no reason to wait on that
+    # before wiring this aspect in. While it's null, `nixos` below defines no restic jobs at all,
+    # rather than jobs that are guaranteed to fail authentication the moment a rebuild actually
+    # applies them.
+    #
+    # `jobs` adds restic jobs for plain paths, for hosts (or data) without ZFS datasets - an attrset
+    # of job name -> restic job options (`paths` at minimum), or a `{ config, pkgs, ... }: {...}`
+    # function returning them (same deferred-value pattern as a dataset's `backup`). They share the
+    # daily timer, maintenance job, bucket and credentials with the dataset jobs.
+    #
+    # The bucket's `terranix` resource below only takes effect on a host that also includes
+    # `my.terranix`, which today is only harmony (Terraform state lives on its ZFS pool). Any other
+    # host's bucket is created by harmony instead, via `my.backup-bucket` (bottom of this file).
+    backup =
+      {
+        bucket,
+        applicationKeyId ? null,
+        jobs ? { },
+      }:
+      { host, ... }:
+      let
+        # The bucket-scoped restic key is genuinely different per host (each host gets its own
+        # bucket - see the per-host-bucket discussion this aspect was built from), so its secret
+        # name - and therefore its `rekeyFile` - has to be too. Without `-${host.name}`, a second
+        # host including this aspect would rekey the exact same `secrets/backup-b2-*.age` file
+        # harmony uses, silently handing it a key that has no access to ITS bucket. Same fix
+        # terranix.nix already applies to `"${host.name}-tf.env"`, for the same reason.
+        #
+        # `b2-application-key` (below, no per-host suffix) deliberately does NOT get this treatment
+        # - it authenticates Terraform against the ONE Backblaze account every host shares, so
+        # reusing the same key/secret across hosts is correct, not a bug.
+        backupKeySecretName = "backup-b2-application-key-${host.name}";
+        # Generated secrets all land in one flat `secrets/generated/` directory, keyed only by
+        # secret name, so these need the host suffix too - otherwise a second host would silently
+        # reuse harmony's generated B2 env (harmony's key ID) and restic password.
+        envSecretName = "backup-b2-env-${host.name}";
+        passwordSecretName = "backup-restic-password-${host.name}";
+      in
+      {
+        nixos =
+          {
+            config,
+            lib,
+            pkgs,
+            dataset,
+            ...
+          }:
+          let
+            # Every backup job (datasets + `jobs`), as name -> restic options, before the shared
+            # settings below are layered on.
+            allJobs =
+              assert lib.assertMsg (
+                lib.intersectLists (lib.attrNames datasetJobs) (lib.attrNames jobs) == [ ]
+              ) "my.backup: a `jobs` entry has the same name as a backed-up dataset";
+              datasetJobs // lib.mapAttrs (_: j: if lib.isFunction j then j { inherit config pkgs; } else j) jobs;
+            datasetJobs = lib.listToAttrs (
+              map (d: lib.nameValuePair d.name ({ paths = [ "/${d.pool}/${d.name}" ]; } // optsFor d)) targets
+            );
+            jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
+            # `backup` is either `true` (defaults below, untouched) or a `{ config, pkgs, ... }: {...}` function
+            # returning restic job option overrides - the same deferred-value pattern
+            # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
+            # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
+            optsFor = d: if lib.isFunction d.backup then d.backup { inherit config pkgs; } else { };
+            stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
+            targets = lib.filter (d: (d.backup or false) != false) dataset;
+          in
+          # No restic jobs at all until `applicationKeyId` is real - see this file's header
+          # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
+          # not gated on this.
+          lib.optionalAttrs (applicationKeyId != null) {
+            services.restic.backups =
+              lib.mapAttrs (
+                _: opts:
+                {
+                  environmentFile = config.age.secrets.${envSecretName}.path;
+                  initialize = true;
+                  passwordFile = config.age.secrets.${passwordSecretName}.path;
+                  repository = "b2:${bucket}:/";
+                }
+                // opts
+                // {
+                  # Overridden AFTER a job's own options, not before - these three keys are what
+                  # actually implement the "one shared timer, one shared maintenance job" design
+                  # (`restic-backups-daily`/`maintenance`, below), so a per-dataset `backup = { pkgs,
+                  # ... }: {...}` override (`optsFor`, above) or a `jobs` entry - meant for things
+                  # like `backupPrepareCommand`/`backupCleanupCommand` - must not be able to silently
+                  # reintroduce its own timer or its own `forget --prune`/`check`.
+                  pruneOpts = [ ];
+                  runCheck = false;
+                  timerConfig = null;
+                }
+              ) allJobs
               // {
-                # A single shared timer (`restic-backups-daily.timer` -> this service, not any
-                # individual restic-backups-*.service - see `timerConfig = null` above) rather than
-                # one timer per restic job. This matters for the SAME reason the ordering above only
-                # works: two units' `after`/`before` ordering is only honored by systemd if a job
-                # for BOTH ends up in the same transaction - it's a NO-OP otherwise ("If a unit is
-                # not going to be started, no ordering dependency is created" - systemd.unit(5)).
-                # Two units each fired by their OWN independent daily timer aren't guaranteed to
-                # land in one transaction even if they happen to elapse at the same instant, so
-                # `restic-backups-maintenance.service` racing the dataset backups for the exclusive
-                # lock (this aspect's original bug) could still happen with per-job timers. Starting
-                # this one unit pulls every restic job in through its `wants` (not `requires`, so
-                # one dataset failing to even START doesn't stop its siblings), all in one
-                # transaction, which is what makes the `after`/`requires` ordering above reliable.
-                #
-                # A oneshot SERVICE that does nothing itself, not a `.target` (what this used to
-                # be): a target, once started, stays `active` forever (it has no process to exit),
-                # and systemd never fires a timer again while the unit it triggered is still active
-                # (`next_elapse` stays null) - so the old target-based design only ever ran one
-                # backup per boot (confirmed live: harmony went 2026-11-11..22 without a reboot and
-                # without a single backup). This service exits immediately and goes back to
-                # `inactive`, so the timer re-arms every night. It also means
-                # switch-to-configuration-ng never restarts it on a switch (it restarts every
-                # ACTIVE `.target` unconditionally, which is why the old target needed
-                # `X-OnlyManualStart`; an inactive service with no `wantedBy` is never started by a
-                # switch).
-                restic-backups-daily = {
-                  description = "Start every restic backup job, then maintenance, in one transaction";
+                # `forget --prune` and `check` (restic's own module runs both, in this order, after
+                # `backup` - see its header comment on `pruneOpts`) act on the WHOLE repository, not
+                # on whichever dataset's own service happens to invoke them - `forget` without a
+                # `--path`/`--tag` filter here considers every dataset's snapshots, and `check`
+                # always walks the entire pack/index set regardless of what was just backed up. So
+                # giving every dataset's own service its own `pruneOpts`/`runCheck` (the original
+                # design) didn't make those operations "per dataset" - it just ran the same
+                # whole-repository maintenance four times a night instead of once, and since those
+                # both need an EXCLUSIVE repository lock (unlike plain `backup`, which only needs a
+                # shared one - multiple datasets backing up to the same repo concurrently is fine),
+                # those four redundant runs would race each other for it: confirmed in production
+                # as nightly, rotating "repository is already locked" failures across whichever
+                # datasets lost the race. One shared job, ordered after every dataset backup (see
+                # `systemd.services.restic-backups-maintenance.after`, below), does the same
+                # cleanup/verification work without the redundant B2 reads or the lock contention.
+                maintenance = {
+                  environmentFile = config.age.secrets.${envSecretName}.path;
+                  passwordFile = config.age.secrets.${passwordSecretName}.path;
 
-                  serviceConfig = {
-                    ExecStart = "${pkgs.coreutils}/bin/true";
-                    Type = "oneshot";
+                  pruneOpts = [
+                    # Must cover at least the 30-day Object Lock retention below (31d for a day of
+                    # margin against scheduling jitter/clock skew) - otherwise `forget --prune`
+                    # would try to delete pack/snapshot objects B2 is still refusing to delete
+                    # (anything younger than 7 days that isn't a weekly/monthly keeper falls in
+                    # that gap under keep-daily/weekly/monthly alone), and prune would fail. Every
+                    # `--keep-*` rule is OR'd together, so this only ADDS retention on top of the
+                    # ones below, never removes it.
+                    "--keep-within 31d"
+                    "--keep-daily 7"
+                    "--keep-weekly 4"
+                    "--keep-monthly 6"
+                  ];
+
+                  repository = "b2:${bucket}:/";
+                  runCheck = true;
+                  timerConfig = null;
+                };
+              };
+
+            systemd = {
+              # restic's own module doesn't order its generated services against anything - each
+              # backed-up dataset's own zfs-dataset-<pool>-<name>.service (zfs.nix) must exist before
+              # that dataset's own restic-backups-<name>.service runs, and (see `restic-backups-daily`
+              # below) `maintenance` needs every dataset's own backup to have finished first, since it
+              # takes an EXCLUSIVE repository lock (`check`/`forget --prune`) that would conflict with
+              # a dataset backup still using the shared one. No ordering is needed BETWEEN the four
+              # dataset backups themselves - only `maintenance` needs the exclusive lock, so they're
+              # free to run concurrently against each other.
+              #
+              # Plain `after` (no `requires`) so one dataset's backup failing doesn't stop
+              # `maintenance` from still running (or block sibling datasets from being requested) -
+              # cleanup/verification should still happen for whatever DID succeed.
+              services =
+                lib.listToAttrs (
+                  map (
+                    d:
+                    lib.nameValuePair "restic-backups-${d.name}" {
+                      after = [ "zfs-dataset-${d.pool}-${d.name}.service" ];
+                      requires = [ "zfs-dataset-${d.pool}-${d.name}.service" ];
+                    }
+                  ) targets
+                )
+                // {
+                  # A single shared timer (`restic-backups-daily.timer` -> this service, not any
+                  # individual restic-backups-*.service - see `timerConfig = null` above) rather than
+                  # one timer per restic job. This matters for the SAME reason the ordering above only
+                  # works: two units' `after`/`before` ordering is only honored by systemd if a job
+                  # for BOTH ends up in the same transaction - it's a NO-OP otherwise ("If a unit is
+                  # not going to be started, no ordering dependency is created" - systemd.unit(5)).
+                  # Two units each fired by their OWN independent daily timer aren't guaranteed to
+                  # land in one transaction even if they happen to elapse at the same instant, so
+                  # `restic-backups-maintenance.service` racing the dataset backups for the exclusive
+                  # lock (this aspect's original bug) could still happen with per-job timers. Starting
+                  # this one unit pulls every restic job in through its `wants` (not `requires`, so
+                  # one dataset failing to even START doesn't stop its siblings), all in one
+                  # transaction, which is what makes the `after`/`requires` ordering above reliable.
+                  #
+                  # A oneshot SERVICE that does nothing itself, not a `.target` (what this used to
+                  # be): a target, once started, stays `active` forever (it has no process to exit),
+                  # and systemd never fires a timer again while the unit it triggered is still active
+                  # (`next_elapse` stays null) - so the old target-based design only ever ran one
+                  # backup per boot (confirmed live: harmony went 2026-11-11..22 without a reboot and
+                  # without a single backup). This service exits immediately and goes back to
+                  # `inactive`, so the timer re-arms every night. It also means
+                  # switch-to-configuration-ng never restarts it on a switch (it restarts every
+                  # ACTIVE `.target` unconditionally, which is why the old target needed
+                  # `X-OnlyManualStart`; an inactive service with no `wantedBy` is never started by a
+                  # switch).
+                  restic-backups-daily = {
+                    description = "Start every restic backup job, then maintenance, in one transaction";
+
+                    serviceConfig = {
+                      ExecStart = "${pkgs.coreutils}/bin/true";
+                      Type = "oneshot";
+                    };
+
+                    wants = stageServices;
                   };
 
-                  wants = stageServices;
+                  restic-backups-maintenance.after = jobServices;
                 };
 
-                restic-backups-maintenance.after = map (d: "restic-backups-${d.name}.service") targets;
-              };
+              timers.restic-backups-daily = {
+                # Activates the same-named `restic-backups-daily.service` above (systemd.timer(5)'s
+                # default `Unit=`).
+                timerConfig = {
+                  OnCalendar = "daily";
+                  Persistent = true;
+                };
 
-            timers.restic-backups-daily = {
-              # Activates the same-named `restic-backups-daily.service` above (systemd.timer(5)'s
-              # default `Unit=`).
-              timerConfig = {
-                OnCalendar = "daily";
-                Persistent = true;
+                wantedBy = [ "timers.target" ];
               };
-
-              wantedBy = [ "timers.target" ];
             };
           };
-        };
 
-      secrets =
-        { lib, secrets, ... }:
-        {
-          # The B2 application key restic itself uses - an external credential from Backblaze,
-          # not something this repo can generate. Author it by hand via `agenix edit
-          # secrets/${backupKeySecretName}.age` (Backblaze -> App Keys -> Add a New Application
-          # Key, scoped to just THIS host's backup bucket - paired with the plain
-          # `applicationKeyId` parameter above, not a second secret), then `agenix rekey -a`.
-          # `intermediary` because nothing reads this directly - only the generator below, which
-          # folds it into restic's expected B2_ACCOUNT_KEY env var (B2_ACCOUNT_ID comes straight
-          # from the plain `applicationKeyId` parameter instead, no decrypt needed for that half).
-          #
-          # Deliberately NOT the same credential as b2-application-key above - this one is scoped
-          # to just this host's backup bucket (least privilege for the thing that runs
-          # unattended, daily); that one is a broader, account-level key that only Terraform -
-          # run by hand - ever touches.
-          ${backupKeySecretName} = {
-            intermediary = true;
-            rekeyFile = ../../../secrets + "/${backupKeySecretName}.age";
-          };
+        secrets =
+          { lib, secrets, ... }:
+          {
+            # The B2 application key restic itself uses - an external credential from Backblaze,
+            # not something this repo can generate. Author it by hand via `agenix edit
+            # secrets/${backupKeySecretName}.age` (Backblaze -> App Keys -> Add a New Application
+            # Key, scoped to just THIS host's backup bucket - paired with the plain
+            # `applicationKeyId` parameter above, not a second secret), then `agenix rekey -a`.
+            # `intermediary` because nothing reads this directly - only the generator below, which
+            # folds it into restic's expected B2_ACCOUNT_KEY env var (B2_ACCOUNT_ID comes straight
+            # from the plain `applicationKeyId` parameter instead, no decrypt needed for that half).
+            #
+            # Deliberately NOT the same credential as b2-application-key above - this one is scoped
+            # to just this host's backup bucket (least privilege for the thing that runs
+            # unattended, daily); that one is a broader, account-level key that only Terraform -
+            # run by hand - ever touches.
+            ${backupKeySecretName} = {
+              intermediary = true;
+              rekeyFile = ../../../secrets + "/${backupKeySecretName}.age";
+            };
 
-          # An account-level B2 key (bucket/key management capabilities - NOT the narrow,
-          # bucket-scoped one below), used ONLY to authenticate the `b2` Terraform provider below.
-          # Author it by hand via Backblaze -> App Keys -> Add a New Application Key (no bucket
-          # restriction this time, so it can create one - paired with the plain
-          # `accountApplicationKeyId` above, not a second secret), then `agenix
-          # rekey -a`. `intermediary` because nothing reads this directly - only the generator
-          # below, which exposes it under B2_APPLICATION_KEY (modules/terranix.nix derives that
-          # env var straight from this secret's own name).
-          #
-          # Deliberately shared across every host that includes this aspect (no `-${host.name}`
-          # suffix) - see this file's header comment for why that's correct here, unlike
-          # `backupKeySecretName` below.
-          b2-application-key = {
-            intermediary = true;
-            rekeyFile = ../../../secrets/b2-application-key.age;
-            settings.terraform = true;
-          };
+            ${passwordSecretName}.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
 
-          backup-restic-password.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
-        }
-        # Declared ONLY once `applicationKeyId` is real, not just gated at the point of use
-        # (`nixos` above already does that) - `escapeShellArg applicationKeyId` would silently
-        # coerce `null` into an EMPTY quoted string rather than erroring (confirmed: `nix eval
-        # --expr 'lib.escapeShellArg null'` -> `"''"`), so if this were declared unconditionally, a
-        # stray `agenix generate -a` run while `applicationKeyId` is still null would happily
-        # generate a `backup-b2-env` with a blank B2_ACCOUNT_ID and freeze it there - agenix
-        # generate never revisits a secret that already has a value. Not declaring it at all until
-        # there's a real value to bake in means there's nothing to prematurely (and silently)
-        # generate wrong.
-        // lib.optionalAttrs (applicationKeyId != null) {
-          backup-b2-env.generator = {
-            dependencies.${backupKeySecretName} = secrets.${backupKeySecretName};
+            # An account-level B2 key (bucket/key management capabilities - NOT the narrow,
+            # bucket-scoped one below), used ONLY to authenticate the `b2` Terraform provider below.
+            # Author it by hand via Backblaze -> App Keys -> Add a New Application Key (no bucket
+            # restriction this time, so it can create one - paired with the plain
+            # `accountApplicationKeyId` above, not a second secret), then `agenix
+            # rekey -a`. `intermediary` because nothing reads this directly - only the generator
+            # below, which exposes it under B2_APPLICATION_KEY (modules/terranix.nix derives that
+            # env var straight from this secret's own name).
+            #
+            # Deliberately shared across every host that includes this aspect (no `-${host.name}`
+            # suffix) - see this file's header comment for why that's correct here, unlike
+            # `backupKeySecretName` below.
+            b2-application-key = {
+              intermediary = true;
+              rekeyFile = ../../../secrets/b2-application-key.age;
+              settings.terraform = true;
+            };
+          }
+          # Declared ONLY once `applicationKeyId` is real, not just gated at the point of use
+          # (`nixos` above already does that) - `escapeShellArg applicationKeyId` would silently
+          # coerce `null` into an EMPTY quoted string rather than erroring (confirmed: `nix eval
+          # --expr 'lib.escapeShellArg null'` -> `"''"`), so if this were declared unconditionally, a
+          # stray `agenix generate -a` run while `applicationKeyId` is still null would happily
+          # generate a `backup-b2-env-<host>` with a blank B2_ACCOUNT_ID and freeze it there - agenix
+          # generate never revisits a secret that already has a value. Not declaring it at all until
+          # there's a real value to bake in means there's nothing to prematurely (and silently)
+          # generate wrong.
+          // lib.optionalAttrs (applicationKeyId != null) {
+            ${envSecretName}.generator = {
+              dependencies.${backupKeySecretName} = secrets.${backupKeySecretName};
 
-            script =
-              {
-                lib,
-                decrypt,
-                deps,
-                ...
-              }:
-              ''
-                printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
-                printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
-              '';
-          };
-        };
-
-      # `nix run .#harmony-tf.plan` / `.#harmony-tf` - see dns.nix's own header comment for the
-      # full command list; same terranix mechanism, just a different provider.
-      terranix = {
-        # `application_key_id` is set directly (not a secret - see the plain-value comment up
-        # top); `application_key` isn't set here at all - the provider reads it from
-        # B2_APPLICATION_KEY (the b2-application-key secret above), so nothing sensitive lands in
-        # this config or in Terraform state via the provider block itself.
-        provider.b2.application_key_id = accountApplicationKeyId;
-
-        resource.b2_bucket.backup = {
-          bucket_name = bucket;
-          # Nothing in this bucket is meant to be fetched by URL - only ever by restic, which
-          # reads it back out using the same application key it writes with.
-          bucket_type = "allPrivate";
-
-          # Object Lock: even a fully compromised restic application key (this host's own
-          # backup-b2-application-key-<host.name> secret, above) can't delete or overwrite an
-          # object during its retention window - governance mode (not compliance) so the
-          # account-level key above
-          # could still shorten/remove it in a real emergency, rather than being locked out
-          # permanently by a misconfiguration.
-          file_lock_configuration = [
-            {
-              default_retention = [
+              script =
                 {
-                  mode = "governance";
+                  lib,
+                  decrypt,
+                  deps,
+                  ...
+                }:
+                ''
+                  printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
+                  printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
+                '';
+            };
+          };
 
-                  period = [
-                    {
-                      duration = 30;
-                      unit = "days";
-                    }
-                  ];
-                }
-              ];
-
-              is_file_lock_enabled = true;
-            }
-          ];
+        # `nix run .#harmony-tf.plan` / `.#harmony-tf` - see dns.nix's own header comment for the
+        # full command list; same terranix mechanism, just a different provider.
+        terranix = {
+          # `application_key_id` is set directly (not a secret - see the plain-value comment up
+          # top); `application_key` isn't set here at all - the provider reads it from
+          # B2_APPLICATION_KEY (the b2-application-key secret above), so nothing sensitive lands in
+          # this config or in Terraform state via the provider block itself.
+          provider.b2.application_key_id = accountApplicationKeyId;
+          resource.b2_bucket.backup = bucketResource bucket;
+          terraform.required_providers.b2.source = "Backblaze/b2";
         };
-
-        terraform.required_providers.b2.source = "Backblaze/b2";
       };
-    };
+
+    # Another host's backup bucket, managed from THIS host's Terraform - for hosts that include
+    # my.backup but not my.terranix (only harmony runs Terraform; see my.backup's header). Include it
+    # on harmony, next to harmony's own my.backup (which supplies the b2 provider and its key):
+    # `(backup-bucket { bucket = "coppermind-tensoon"; })`. The resource is named after the bucket so
+    # several can coexist.
+    backup-bucket = { bucket }: { terranix.resource.b2_bucket.${bucket} = bucketResource bucket; };
+  };
 }

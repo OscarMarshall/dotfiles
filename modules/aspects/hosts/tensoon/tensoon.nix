@@ -7,6 +7,36 @@
   den.aspects.tensoon = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
+      # Nightly restic backup of /persist to B2. The bucket is created by harmony's Terraform
+      # (`backup-bucket` in harmony.nix); no jobs exist until `applicationKeyId` is set.
+      (backup {
+        bucket = "coppermind-tensoon";
+
+        # A read-only btrfs snapshot of @persist, not the live /persist, so state that changes
+        # mid-run (NetworkManager, app databases) is captured at one instant. The snapshot path
+        # is fixed so restic finds the previous run as its parent. Restore with
+        # `restic restore latest:/mnt/btrfs/@persist-restic --target <new /persist>`.
+        jobs.persist =
+          { pkgs, ... }:
+          let
+            btrfs = "${pkgs.btrfs-progs}/bin/btrfs";
+            snapshot = "/mnt/btrfs/@persist-restic";
+          in
+          {
+            backupCleanupCommand = "if [ -e ${snapshot} ]; then ${btrfs} subvolume delete ${snapshot}; fi";
+
+            # Deletes a snapshot left behind by a run that was killed before cleanup.
+            backupPrepareCommand = ''
+              if [ -e ${snapshot} ]; then ${btrfs} subvolume delete ${snapshot}; fi
+              ${btrfs} subvolume snapshot -r /mnt/btrfs/@persist ${snapshot}
+            '';
+
+            # Keep an idle laptop from suspending mid-upload (a closed lid still suspends: logind
+            # ignores inhibitors for the lid switch by default).
+            inhibitsSleep = true;
+            paths = [ snapshot ];
+          };
+      })
       # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
       # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
       (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
