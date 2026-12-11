@@ -368,9 +368,16 @@ let
                 # generated env file - this file gets `source`d (see terraformWrapper.prefixText
                 # below), so an unescaped value containing `$`, backticks, `\`, or `"` would be
                 # reinterpreted by the shell instead of reproduced literally.
-                printf '${terraform-env-var-for name terraform-secrets.${name}}=%q\n' "$(${decrypt} ${
-                  lib.escapeShellArg deps.${name}.file
-                })"
+                #
+                # Decrypted into a variable and checked first: a failed decrypt inside the printf's
+                # own `$(...)` (e.g. a YubiKey touch that timed out) just yields "", silently
+                # writing an empty credential that only surfaces later as a provider auth error.
+                value="$(${decrypt} ${lib.escapeShellArg deps.${name}.file})" || exit 1
+                if [ -z "$value" ]; then
+                  echo ${lib.escapeShellArg "decrypting ${name} gave an empty value"} >&2
+                  exit 1
+                fi
+                printf '${terraform-env-var-for name terraform-secrets.${name}}=%q\n' "$value"
               '') (lib.attrNames terraform-secrets);
           };
 
