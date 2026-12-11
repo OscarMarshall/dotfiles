@@ -129,7 +129,7 @@ let
               # very switch that introduces the unit. `wantedBy` starts it the first time it's ever
               # introduced (and again on every plain boot, via multi-user.target); `restartTriggers`
               # makes ordinary NixOS unit reconciliation - which runs AFTER daemon-reload, so it
-              # doesn't hit this bug - restart (equivalent to start, for an inactive oneshot) it on
+              # doesn't hit this bug - restart (equivalent to start, for an inactive unit) it on
               # every LATER switch that changes what Terraform would actually do. Trade-off: a switch
               # that changes nothing Terraform-relevant won't re-check for drift introduced entirely
               # outside Nix (e.g. someone editing something by hand in Authentik's UI) - acceptable,
@@ -312,7 +312,13 @@ let
                     '';
 
                     RuntimeDirectory = tf-package-name;
-                    Type = "oneshot";
+                    # `exec`, not `oneshot`: the start job completes as soon as the script is
+                    # running, so neither a switch (switch-to-configuration waits for oneshot start
+                    # jobs and fails the activation - nh then also withholds the boot entry) nor
+                    # boot (multi-user.target waits on what it wants) waits on Terraform. A failed
+                    # plan/apply is a warning, not a failed switch: the unit still ends up `failed`
+                    # (`systemctl --failed`, the journal, Beszel's failed-unit alerting).
+                    Type = "exec";
                   };
 
                 wants = [ "network-online.target" ];
@@ -493,9 +499,9 @@ in
   # lives in /var/lib/terranix (persisted on ephemeral-root hosts).
   #
   # `applyAtBoot` - `<host>-tf-apply` always runs on switches that change the Terraform config (see
-  # its own comment); this also runs it on every boot. It's a oneshot wanted by multi-user.target, so
-  # boot waits for it (up to minutes of retries when offline) - fine on a server, not on a laptop.
-  # Off, the unit skips itself while the system is still booting.
+  # its own comment); this also runs it on every boot. Boot doesn't wait for it (`Type = "exec"`),
+  # but on a laptop that's often offline at boot it would just fail most boots, leaving a failed
+  # unit behind. Off, the unit skips itself while the system is still booting.
   my.terranix =
     {
       applyAtBoot ? true,

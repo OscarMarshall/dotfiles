@@ -59,8 +59,9 @@
       })
       (rescue-boot { })
       # Manages tensoon's own B2 bucket (from my.backup); state in /var/lib/terranix, under /persist.
-      # Applied on `nixos-rebuild switch` when the Terraform config changes, never at boot (so the
-      # greeter never waits on it).
+      # Applied in the background on `nixos-rebuild switch` when the Terraform config changes (a
+      # failure leaves tensoon-tf-apply failed, not the switch); skipped at boot, where it would
+      # mostly fail offline.
       (terranix { applyAtBoot = false; })
       boot
       disko
