@@ -31,13 +31,6 @@ in
         {
           services.home-assistant = {
             config = {
-              # Deliberately no `features.default_redirect`, unlike Immich's `oauth.autoLaunch`/
-              # Nextcloud's `hide_login_form` - auth_oidc's own default renders a "Log in with
-              # Authentik" button ALONGSIDE Home Assistant's native login form, rather than
-              # replacing it. Worth keeping both here specifically: unlike a media app, losing
-              # smart-home control the moment Authentik is unreachable is a real cost, so the
-              # native fallback stays reachable without a special escape-hatch URL the way
-              # Nextcloud/Immich need one.
               auth_oidc = {
                 # Must equal this vhost's own `name` below - authentik.nix sets the OAuth2
                 # provider's `client_id` to `vh.name` for every `oidc`-tagged host, unconditionally.
@@ -52,6 +45,12 @@ in
                 # docs recommend for exactly this.
                 client_secret = "!secret oidc_client_secret";
                 discovery_url = "https://${config.services.authentik.nginx.host}/application/o/home-assistant/.well-known/openid-configuration";
+                # Skips auth_oidc's welcome screen and goes straight to Authentik, like Immich's
+                # `oauth.autoLaunch`, so Authentik's tile (and any visit) signs you straight in.
+                # Home Assistant's native login form stays enabled as the fallback for when
+                # Authentik is unreachable - losing smart-home control then is a real cost - but
+                # it's now behind auth_oidc's escape hatch: `https://<this host>/?skip_oidc_redirect=true`.
+                features.default_redirect = true;
               };
 
               # Enables the same integration bundle (frontend, backup, mobile_app, updater, etc.)

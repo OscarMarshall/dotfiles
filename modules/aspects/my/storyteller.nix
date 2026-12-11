@@ -124,6 +124,40 @@
             }
           ];
 
+          # Authentik's tile (`oidc.launch-path` below) opens this page, which signs straight in.
+          # Storyteller has no URL that starts its OIDC login: its login page signs in through a
+          # server action, and Auth.js's GET `/signin/<provider>` just redirects back to that page
+          # (`pages.signIn`). Auth.js's own POST sign-in still works, though: it wants only the
+          # CSRF token from `/csrf` (which also sets the matching cookie), then answers with a
+          # redirect to Authentik - exactly what Auth.js's built-in sign-in page does.
+          services.nginx.virtualHosts.${url}.locations."= /authentik-login" = {
+            alias = pkgs.writeText "storyteller-authentik-login.html" ''
+              <!DOCTYPE html>
+              <html>
+                <head><title>Signing in to Storyteller…</title></head>
+                <body>
+                  <form id="signin" method="POST" action="/api/v2/auth/signin/authentik">
+                    <input type="hidden" name="csrfToken">
+                    <input type="hidden" name="callbackUrl" value="/">
+                  </form>
+                  <p>Signing in… If nothing happens, <a href="/login">go to the login page</a>.</p>
+                  <script>
+                    fetch("/api/v2/auth/csrf", { credentials: "same-origin" })
+                      .then((response) => response.json())
+                      .then(({ csrfToken }) => {
+                        const form = document.getElementById("signin");
+                        form.csrfToken.value = csrfToken;
+                        form.submit();
+                      })
+                      .catch(() => location.replace("/login"));
+                  </script>
+                </body>
+              </html>
+            '';
+
+            extraConfig = "default_type text/html;";
+          };
+
           virtualisation.oci-containers.containers.storyteller = {
             environment = {
               # Storyteller's Auth.js base URL: its own origin plus Auth.js's `basePath`. Required for
@@ -251,6 +285,8 @@
         # stay "Authentik" for this registered URI to match.
         oidc = {
           client-secret = "storyteller-oidc-client-secret";
+          # Served by nginx (`nixos` above), not Storyteller - it starts Storyteller's Authentik login.
+          launch-path = "/authentik-login";
           redirect-paths = [ "/api/v2/auth/callback/authentik" ];
         };
       };
