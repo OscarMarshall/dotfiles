@@ -14,6 +14,19 @@
     homeManager =
       { lib, pkgs, ... }:
       let
+        # Upstream's CI pins its Flutter in build.yml (`FLUTTER_VERSION: '3.47.2'`) - build with the
+        # same major.minor, so a `moonfin-src` bump that moves Flutter needs no hand edit either.
+        flutter =
+          let
+            attr = "v${lib.elemAt m 0}_${lib.elemAt m 1}";
+            m = builtins.match ".*\n  FLUTTER_VERSION: '([0-9]+)\\.([0-9]+)\\.[^']*'.*" (
+              builtins.readFile "${src}/.github/workflows/build.yml"
+            );
+          in
+          if m == null then
+            throw "moonfin: FLUTTER_VERSION not found in upstream's .github/workflows/build.yml"
+          else
+            pkgs.flutterPackages.${attr} or (throw "moonfin: upstream wants Flutter ${attr}, which this nixpkgs lacks");
         # Same import-from-derivation `autoPubspecLock` does, done here so `gitHashes` below can read
         # it too - pubspec.lock never needs regenerating by hand.
         pubspecLock = lib.importJSON (
@@ -23,7 +36,7 @@
       in
       {
         home.packages = [
-          (pkgs.flutter347.buildFlutterApplication {
+          (flutter.buildFlutterApplication {
             inherit pubspecLock src;
 
             buildInputs = with pkgs; [
@@ -80,7 +93,7 @@
             meta = {
               description = "Jellyfin client";
               homepage = "https://github.com/Moonfin-Client/Moonfin-Core";
-              license = lib.licenses.gpl2Only;
+              license = lib.licenses.gpl2Plus;
               mainProgram = "moonfin";
               platforms = [ "x86_64-linux" ];
             };
