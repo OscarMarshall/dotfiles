@@ -498,6 +498,8 @@
 
               type = "command";
             };
+
+            theme = "auto";
           };
         };
       };
