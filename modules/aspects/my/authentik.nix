@@ -1032,8 +1032,8 @@
                     "goauthentik.io/providers/oauth2/scope-profile"
                   ];
 
-                  # `oidc-defaults` minus the email mapping, for `oidc.email-verified` hosts - see
-                  # `email-verified` below.
+                  # The same set minus `email`, which `email-verified` hosts get from
+                  # `authentik_property_mapping_provider_scope.email-verified` below instead.
                   oidc-defaults-without-email.managed_list = [
                     "goauthentik.io/providers/oauth2/scope-openid"
                     "goauthentik.io/providers/oauth2/scope-profile"
@@ -1060,26 +1060,27 @@
 
                 authentik_policy_binding = lib.listToAttrs (lib.concatMap (vh: binding-entries-for "${vh.name}-oidc" vh) oidc-hosts);
 
-                # Authentik's stock `email` mapping hard-codes `"email_verified": False` (it never
-                # verifies addresses itself), and some clients refuse that outright - RomM fails
-                # every login with "Email is not verified". A host opts into this replacement via
-                # `oidc.email-verified = true;` on its `virtual-host` (virtual-host.nix). Reasonable
-                # here because accounts arrive through Discord, which only hands out verified
-                # addresses, and only `admin`/`user` members reach any application at all (see
-                # `binding-entries-for`).
-                authentik_property_mapping_provider_scope.email-verified = {
-                  description = "Email address (reported as verified)";
+                # For `oidc.email-verified` hosts (virtual-host.nix). Authentik's stock `email` mapping
+                # hard-codes `"email_verified": False`, and PocketBase (beszel.nix) drops an
+                # unverified email entirely, so it can't match an OIDC login to the account
+                # Terraform created for that same email; RomM (romm.nix) refuses the login outright
+                # ("Email is not verified"). Claiming `True` trusts Authentik's email
+                # exactly as much as the account itself already does: it was copied from there.
+                authentik_property_mapping_provider_scope =
+                  lib.optionalAttrs (lib.any (vh: vh.oidc.email-verified or false) oidc-hosts)
+                    {
+                      email-verified = {
+                        expression = ''
+                          return {
+                              "email": request.user.email,
+                              "email_verified": True,
+                          }
+                        '';
 
-                  expression = ''
-                    return {
-                        "email": request.user.email,
-                        "email_verified": True,
-                    }
-                  '';
-
-                  name = "Email (verified)";
-                  scope_name = "email";
-                };
+                        name = "OpenID 'email' (verified)";
+                        scope_name = "email";
+                      };
+                    };
 
                 authentik_provider_oauth2 = lib.listToAttrs (
                   map (vh: {

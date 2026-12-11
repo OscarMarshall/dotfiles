@@ -73,8 +73,8 @@
 #                         Authentik's own `blank://blank` launch-URL convention - for a service whose
 #                         only browser-facing pages are its login flow (e.g. headscale), so there's
 #                         nothing to launch. Homepage needs no equivalent: omit `homepage` instead.
-#   oidc                - (optional) `{ redirect-paths; client-secret; email-verified?; sub-mode?; launch-path?; }` -
-#                         requests a native OAuth2/OIDC Provider + Application from Authentik, for a service that
+#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; email-verified?; }` - requests a native
+#                         OAuth2/OIDC Provider + Application from Authentik, for a service that
 #                         handles its own OIDC login rather than sitting behind Authentik's
 #                         forward-auth (`protected` above - a different mechanism, mutually
 #                         exclusive with this one in practice). `redirect-paths` is a list of
@@ -87,15 +87,18 @@
 #                         same aspect's `secrets` field, with `settings.terraform = "variable";` -
 #                         see modules/terranix.nix's header comment) holding the OIDC client secret
 #                         value the service itself was already configured to send. Optional
-#                         `email-verified = true;` swaps Authentik's stock email mapping (which
-#                         always sends `email_verified: false`) for one reporting it as verified,
-#                         for clients that reject unverified emails (romm.nix) - see authentik.nix.
-#                         Optional `sub-mode` sets the provider's `sub_mode` (Authentik's own default is
+#                         `sub-mode` sets the provider's `sub_mode` (Authentik's own default is
 #                         `hashed_user_id`) - e.g. `"user_username"` for a service that has to name
 #                         its administrator by `sub` claim in its own config (prusa-connect.nix).
 #                         Optional `launch-path` is a path on the service's `url` that the Authentik
 #                         application's tile opens instead of the bare site - e.g. a route that
 #                         starts the service's own OIDC login, so the tile signs you straight in.
+#                         Optional `email-verified = true;` swaps Authentik's stock `email` scope
+#                         mapping (which always claims `email_verified: false`) for one claiming
+#                         `true` - for a service that ignores an unverified email outright and
+#                         matches accounts on it (beszel.nix), or refuses such a login outright
+#                         (romm.nix). Only for services whose accounts are already keyed on the
+#                         Authentik email anyway.
 {
   den.quirks.virtual-host.description = "Reverse-proxied virtual hosts served by nginx, optionally exposed globally and/or on the Homepage dashboard";
 }
