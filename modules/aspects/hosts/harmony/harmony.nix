@@ -14,8 +14,6 @@
         applicationKeyId = "004119677af80560000000002";
         bucket = "coppermind-harmony";
       })
-      # tensoon's restic bucket (its backups are configured in tensoon.nix); only harmony runs Terraform.
-      (backup-bucket { bucket = "coppermind-tensoon"; })
       (beszel { administrators = [ "oscar" ]; })
       (bookshelf-audiobooks { })
       (bookshelf-ebooks { })
@@ -57,6 +55,14 @@
       (sonarr { administrators = [ "oscar" ]; })
       (storyteller { global = true; })
       (tautulli { })
+      # Terraform state on its own ZFS dataset, backed up offsite like the others.
+      (terranix {
+        stateDataset = {
+          backup = true;
+          name = "terranix";
+          pool = "metalminds";
+        };
+      })
       (zfs [ "metalminds" ])
       boot
       den.aspects.harmony.provides.minecraft-servers
@@ -79,7 +85,6 @@
       satisfactory-server
       ssh-server
       tailscale
-      terranix
       unpackerr
       vpn-confinement
     ];

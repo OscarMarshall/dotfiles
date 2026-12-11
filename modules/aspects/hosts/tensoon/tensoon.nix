@@ -7,8 +7,8 @@
   den.aspects.tensoon = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
-      # Nightly restic backup of /persist to B2. The bucket is created by harmony's Terraform
-      # (`backup-bucket` in harmony.nix); no jobs exist until `applicationKeyId` is set.
+      # Nightly restic backup of /persist to B2. The bucket is created by tensoon's own Terraform
+      # (my.terranix, below); no jobs exist until `applicationKeyId` is set.
       (backup {
         bucket = "coppermind-tensoon";
 
@@ -58,6 +58,9 @@
         system = "x86_64-linux";
       })
       (rescue-boot { })
+      # Manages tensoon's own B2 bucket (from my.backup); state in /var/lib/terranix, under /persist.
+      # Applied by hand (`sudo nix run .#tensoon-tf -- apply`) so boot never waits on Terraform.
+      (terranix { autoApply = false; })
       boot
       disko
       fingerprint

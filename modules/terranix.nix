@@ -70,9 +70,10 @@ let
   # service. `os` (not `nixos`) so this works identically whichever platform a future
   # terraform-contributing host runs.
   terraform-secrets-aspect =
+    { autoApply, stateDataset }:
     { host, ... }:
     let
-      dataset-service-name = "zfs-dataset-${terranix-dataset.pool}-${terranix-dataset.name}";
+      dataset-service-name = "zfs-dataset-${stateDataset.pool}-${stateDataset.name}";
       # `my.terranix` is opt-in (see harmony.nix) - a host only reaches this code by asking for it,
       # and is expected to generate and commit this file once (plain `tofu init` against `nix
       # build .#<host>-tf.config`, as terraform-provider-lock.yml does - NOT `nix run
@@ -82,232 +83,248 @@ let
       # file, the same way referencing a not-yet-`agenix edit`ed secret would - not silently no-op
       # until someone notices the lock file is missing.
       lock-file = ../. + "/${tf-package-name}/.terraform.lock.hcl";
+      # Where `backend.local.path` keeps state: the ZFS dataset when the host gives one (harmony),
+      # else a plain directory, persisted from /persist on ephemeral-root hosts (tensoon).
+      state-dir = if stateDataset != null then "/${stateDataset.pool}/${stateDataset.name}" else "/var/lib/terranix";
       # Computed here, using the file's own top-level `config` - NOT `nixos`'s own per-host
       # `config` below, which would shadow this one (same trap the `terranix-modules` comment
       # above warns about). `packages.<system>.<name>` is `result.app`'s own passthru
       # (terranix's flake-module.nix), giving the already-built config.tf.json derivation without
-      # needing to `nix build`/fetch the flake at apply time. Hardcoded to x86_64-linux, matching
-      # `terranix-dataset`'s own "metalminds"/harmony-only scope - no other host runs real
-      # Terraform-managed resources today.
+      # needing to `nix build`/fetch the flake at apply time. Hardcoded to x86_64-linux - every
+      # host that runs Terraform today is.
       terraform-config-json = config.flake.packages.x86_64-linux.${tf-package-name}.config;
       tf-package-name = "${host.name}-tf";
     in
-    {
-      # Unconditional: `my.zfs [ "metalminds" ]` is assumed present wherever this dataset actually
-      # matters (i.e. on a host with committed Terraform config - today, only harmony has both).
-      dataset = terranix-dataset;
-
+    lib.optionalAttrs (stateDataset != null) { dataset = stateDataset; }
+    // {
       nixos = { pkgs, ... }: {
-        systemd.services = {
-          # Every other `dataset` consumer in this repo pairs its declaration with a `units`
-          # entry - the systemd unit that actually needs the dataset, which is what triggers
-          # zfs.nix's `zfs-dataset-<pool>-<name>` ensure-service to run at boot (a bare
-          # `dataset` declaration guarantees nothing gets created on its own - see zfs.nix's
-          # own comment). `wantedBy` directly is the fallback for a dataset with no such
-          # consumer - it makes the ensure-service (and so `zfs create`) run unconditionally at
-          # boot instead of never running at all. Safe to assume the real service definition
-          # (which `my.zfs`'s own generator - not this file - actually attaches `ExecStart` to)
-          # exists here: `my.zfs [ "metalminds" ]` is a prerequisite for `my.terranix` (see the
-          # `dataset` field's own comment), and `my.terranix` is opt-in, so only a host that has
-          # both ever reaches this code.
-          "${dataset-service-name}".wantedBy = [ "multi-user.target" ];
+        systemd = {
+          services =
+            lib.optionalAttrs (stateDataset != null) {
+              # Every other `dataset` consumer in this repo pairs its declaration with a `units`
+              # entry - the systemd unit that actually needs the dataset, which is what triggers
+              # zfs.nix's `zfs-dataset-<pool>-<name>` ensure-service to run at boot (a bare
+              # `dataset` declaration guarantees nothing gets created on its own - see zfs.nix's
+              # own comment). `wantedBy` directly is the fallback for a dataset with no such
+              # consumer - it makes the ensure-service (and so `zfs create`) run unconditionally at
+              # boot instead of never running at all. Safe to assume the real service definition
+              # (which `my.zfs`'s own generator - not this file - actually attaches `ExecStart` to)
+              # exists here: only a host that passes `stateDataset` (and so includes my.zfs for its
+              # pool) reaches this.
+              "${dataset-service-name}".wantedBy = [ "multi-user.target" ];
+            }
+            // lib.optionalAttrs autoApply {
+              # Plans whenever the rendered Terraform config (or the lock file) actually changes, and
+              # applies only if the plan is destroy-free - Authentik OIDC clients, *arr wiring, etc.
+              # aren't things to let an unattended run delete with no human in the loop. A
+              # destroy-containing plan (or any other failure) just exits non-zero: no separate
+              # alerting wired up here, relying instead on Beszel's failed-systemd-service alerting
+              # (my/beszel.nix) to surface it, once its Discord notification is configured there
+              # (see that file's own comment on why that one step stays manual).
+              #
+              # `wantedBy` + `restartTriggers` (not a custom `system.activationScripts` entry that
+              # `systemctl start`s this directly) - confirmed live: activation scripts run BEFORE
+              # `switch-to-configuration` reloads the systemd daemon and registers new/changed unit
+              # files, so a direct `systemctl start` from activation hits "Unit ... not found" on the
+              # very switch that introduces the unit. `wantedBy` starts it the first time it's ever
+              # introduced (and again on every plain boot, via multi-user.target); `restartTriggers`
+              # makes ordinary NixOS unit reconciliation - which runs AFTER daemon-reload, so it
+              # doesn't hit this bug - restart (equivalent to start, for an inactive oneshot) it on
+              # every LATER switch that changes what Terraform would actually do. Trade-off: a switch
+              # that changes nothing Terraform-relevant won't re-check for drift introduced entirely
+              # outside Nix (e.g. someone editing something by hand in Authentik's UI) - acceptable,
+              # since the goal here is "don't need a separate manual apply after a Nix change", not
+              # continuous drift detection.
+              "${tf-package-name}-apply" = {
+                description = "Plan, and apply if safe, ${host.name}'s Terraform-managed infrastructure";
+                wantedBy = [ "multi-user.target" ];
 
-          # Plans whenever the rendered Terraform config (or the lock file) actually changes, and
-          # applies only if the plan is destroy-free - Authentik OIDC clients, *arr wiring, etc.
-          # aren't things to let an unattended run delete with no human in the loop. A
-          # destroy-containing plan (or any other failure) just exits non-zero: no separate
-          # alerting wired up here, relying instead on Beszel's failed-systemd-service alerting
-          # (my/beszel.nix) to surface it, once its Discord notification is configured there
-          # (see that file's own comment on why that one step stays manual).
-          #
-          # `wantedBy` + `restartTriggers` (not a custom `system.activationScripts` entry that
-          # `systemctl start`s this directly) - confirmed live: activation scripts run BEFORE
-          # `switch-to-configuration` reloads the systemd daemon and registers new/changed unit
-          # files, so a direct `systemctl start` from activation hits "Unit ... not found" on the
-          # very switch that introduces the unit. `wantedBy` starts it the first time it's ever
-          # introduced (and again on every plain boot, via multi-user.target); `restartTriggers`
-          # makes ordinary NixOS unit reconciliation - which runs AFTER daemon-reload, so it
-          # doesn't hit this bug - restart (equivalent to start, for an inactive oneshot) it on
-          # every LATER switch that changes what Terraform would actually do. Trade-off: a switch
-          # that changes nothing Terraform-relevant won't re-check for drift introduced entirely
-          # outside Nix (e.g. someone editing something by hand in Authentik's UI) - acceptable,
-          # since the goal here is "don't need a separate manual apply after a Nix change", not
-          # continuous drift detection.
-          "${tf-package-name}-apply" = {
-            description = "Plan, and apply if safe, ${host.name}'s Terraform-managed infrastructure";
-            wantedBy = [ "multi-user.target" ];
-
-            # `network-online.target`: every provider here (Cloudflare, Meraki, Authentik, Mailgun)
-            # is a real network call - without this, a boot can reach multi-user.target (and so
-            # start this unit) before the network is actually up, failing/flapping on a cold boot
-            # even though nothing is actually wrong.
-            #
-            # `nginx.service`/`authentik.service`: every ON-BOX service any provider here talks to
-            # (Sonarr, Radarr, Prowlarr, Jellyfin, Home Assistant, ...) is reached through nginx's
-            # reverse proxy, never a raw service port directly - and authentik.service backs both
-            # the Authentik provider's own resources AND every service sitting behind Authentik
-            # forward-auth. A switch that restarts either (e.g. an authentik.nix config change, or
-            # simply the new nginx vhosts a switch like this one adds) used to race this unit:
-            # confirmed live on 2026-08-09 - this unit started at 13:01:03, six seconds BEFORE
-            # authentik.service even began its own restart (`Started authentik.service` at
-            # 13:01:09), so every Authentik-backed resource failed with a 502. Deliberately NOT
-            # extended to every individual on-box service's own unit (sonarr.service, jellyfin.service,
-            # ...) - that would need updating every time a new terraform-consuming aspect is added;
-            # nginx/authentik are the two fixed choke points everything else already routes through.
-            # Ordering alone doesn't fully close the gap (a unit reporting "started" doesn't mean
-            # its listener is actually accepting connections yet - authentik.service's own gunicorn
-            # workers were still booting 4s after systemd called it started) - the retry loop around
-            # `tofu plan` below covers the remainder.
-            after = [
-              "${dataset-service-name}.service"
-              "network-online.target"
-              "nginx.service"
-              "authentik.service"
-            ];
-
-            requires = [ "${dataset-service-name}.service" ];
-
-            restartTriggers = [
-              terraform-config-json
-              lock-file
-            ];
-
-            serviceConfig = {
-              # `RuntimeDirectory`, not a hand-rolled `/var/lib/<name>` (created/torn down by
-              # systemd around each run, at `$RUNTIME_DIRECTORY`): the config/lock symlinks are
-              # regenerated identically every run anyway, and - more importantly - `tfplan` below
-              # is an OpenTofu plan file, which (unlike state) OpenTofu doesn't encrypt by default;
-              # `terraform.encryption.plan` above closes that gap for its CONTENTS, but there's no
-              # reason to also let the file linger on disk indefinitely between runs regardless.
-              # `CacheDirectory` (persists, unlike RuntimeDirectory - systemd's "safe to delete,
-              # will be regenerated" directory type) is only for the downloaded provider plugin
-              # cache, kept separate so it survives being wiped every run - re-downloading
-              # providers on every switch-triggered apply would be needlessly wasteful.
-              CacheDirectory = tf-package-name;
-
-              ExecStart = pkgs.writeShellScript "${tf-package-name}-apply" ''
-                set -euo pipefail
-                workdir="$RUNTIME_DIRECTORY"
-                export TF_PLUGIN_CACHE_DIR="$CACHE_DIRECTORY"
-                ln -sf ${terraform-config-json} "$workdir/config.tf.json"
-                ln -sf ${lock-file} "$workdir/.terraform.lock.hcl"
-                cd "$workdir"
-                # `source`d directly (like the wrapper's own prefixText) rather than loaded via
-                # systemd's `EnvironmentFile=` - this file's values are `printf %q`-quoted for a
-                # real shell to `source`, and systemd's own EnvironmentFile parser isn't guaranteed
-                # to agree with bash's `%q` output for every possible value (e.g. its ANSI-C
-                # `$'...'` form for unusual bytes) - sourcing it with the same shell that wrote it
-                # avoids relying on two parsers agreeing.
+                # `network-online.target`: every provider here (Cloudflare, Meraki, Authentik, Mailgun)
+                # is a real network call - without this, a boot can reach multi-user.target (and so
+                # start this unit) before the network is actually up, failing/flapping on a cold boot
+                # even though nothing is actually wrong.
                 #
-                # Fails fast with an explicit message instead of silently continuing, unlike the
-                # wrapper's own (interactively-run, human-watched) prefixText:
-                # `open-tofu-state-passphrase` is unconditionally `settings.terraform =
-                # "variable"`-flagged (see its own comment), so this file is in practice always
-                # both present and readable by the time this unit runs (agenix activation
-                # decrypts it synchronously during system activation, well before any triggered
-                # unit's ExecStart starts) - if it's NOT readable, that's a real, unexpected
-                # problem (not a normal transient state), and letting the script fall through into
-                # `tofu init`/`plan` would just fail later with a confusing "missing credentials"
-                # error instead of pointing at the actual cause.
-                decrypted_env_file="/run/agenix/${tf-package-name}.env"
-                if [ ! -r "$decrypted_env_file" ]; then
-                  echo "Cannot read $decrypted_env_file - secrets not decrypted yet?" >&2
-                  exit 1
-                fi
-                set -a
-                # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
-                source "$decrypted_env_file"
-                set +a
-                ${pkgs.opentofu}/bin/tofu init -input=false -lockfile=readonly
+                # `nginx.service`/`authentik.service`: every ON-BOX service any provider here talks to
+                # (Sonarr, Radarr, Prowlarr, Jellyfin, Home Assistant, ...) is reached through nginx's
+                # reverse proxy, never a raw service port directly - and authentik.service backs both
+                # the Authentik provider's own resources AND every service sitting behind Authentik
+                # forward-auth. A switch that restarts either (e.g. an authentik.nix config change, or
+                # simply the new nginx vhosts a switch like this one adds) used to race this unit:
+                # confirmed live on 2026-08-09 - this unit started at 13:01:03, six seconds BEFORE
+                # authentik.service even began its own restart (`Started authentik.service` at
+                # 13:01:09), so every Authentik-backed resource failed with a 502. Deliberately NOT
+                # extended to every individual on-box service's own unit (sonarr.service, jellyfin.service,
+                # ...) - that would need updating every time a new terraform-consuming aspect is added;
+                # nginx/authentik are the two fixed choke points everything else already routes through.
+                # Ordering alone doesn't fully close the gap (a unit reporting "started" doesn't mean
+                # its listener is actually accepting connections yet - authentik.service's own gunicorn
+                # workers were still booting 4s after systemd called it started) - the retry loop around
+                # `tofu plan` below covers the remainder. (Ordering against a unit a host doesn't have,
+                # e.g. nginx on tensoon, is a no-op.)
+                after = lib.optional (stateDataset != null) "${dataset-service-name}.service" ++ [
+                  "network-online.target"
+                  "nginx.service"
+                  "authentik.service"
+                ];
 
-                # One full plan -> destroy-check -> apply cycle. Return codes: 0 success, 1 a
-                # genuine/possibly-transient failure (safe to retry from a fresh plan), 2 a
-                # destroy-containing plan (never retried - see the outer loop below).
-                plan_and_apply() {
-                  # Retries rather than a single attempt: the `after`/ordering above (this unit's
-                  # own comment) only guarantees nginx.service/authentik.service have been TOLD to
-                  # start, not that they're actually accepting connections yet - a plan run moments
-                  # after either restarts can still hit a live 502/connection-refused window.
-                  # `until` (not `if`/`&&`) so a failing `tofu plan` doesn't trip `set -e` on its
-                  # own. `-parallelism=1`: Jellyfin's own API isn't concurrency-safe for
-                  # plugin-management calls - see the interactive wrapper's own `prefixText` (this
-                  # file, `perSystem` below) for the confirmed-live failure this avoids.
-                  plan_attempt=1
-                  plan_max_attempts=5
-                  until ${pkgs.opentofu}/bin/tofu plan -input=false -parallelism=1 -out=tfplan; do
-                    if [ "$plan_attempt" -ge "$plan_max_attempts" ]; then
-                      echo "tofu plan failed after $plan_max_attempts attempts" >&2
-                      return 1
+                requires = lib.optional (stateDataset != null) "${dataset-service-name}.service";
+
+                restartTriggers = [
+                  terraform-config-json
+                  lock-file
+                ];
+
+                serviceConfig = {
+                  # `RuntimeDirectory`, not a hand-rolled `/var/lib/<name>` (created/torn down by
+                  # systemd around each run, at `$RUNTIME_DIRECTORY`): the config/lock symlinks are
+                  # regenerated identically every run anyway, and - more importantly - `tfplan` below
+                  # is an OpenTofu plan file, which (unlike state) OpenTofu doesn't encrypt by default;
+                  # `terraform.encryption.plan` above closes that gap for its CONTENTS, but there's no
+                  # reason to also let the file linger on disk indefinitely between runs regardless.
+                  # `CacheDirectory` (persists, unlike RuntimeDirectory - systemd's "safe to delete,
+                  # will be regenerated" directory type) is only for the downloaded provider plugin
+                  # cache, kept separate so it survives being wiped every run - re-downloading
+                  # providers on every switch-triggered apply would be needlessly wasteful.
+                  CacheDirectory = tf-package-name;
+
+                  ExecStart = pkgs.writeShellScript "${tf-package-name}-apply" ''
+                    set -euo pipefail
+                    workdir="$RUNTIME_DIRECTORY"
+                    export TF_PLUGIN_CACHE_DIR="$CACHE_DIRECTORY"
+                    ln -sf ${terraform-config-json} "$workdir/config.tf.json"
+                    ln -sf ${lock-file} "$workdir/.terraform.lock.hcl"
+                    cd "$workdir"
+                    # `source`d directly (like the wrapper's own prefixText) rather than loaded via
+                    # systemd's `EnvironmentFile=` - this file's values are `printf %q`-quoted for a
+                    # real shell to `source`, and systemd's own EnvironmentFile parser isn't guaranteed
+                    # to agree with bash's `%q` output for every possible value (e.g. its ANSI-C
+                    # `$'...'` form for unusual bytes) - sourcing it with the same shell that wrote it
+                    # avoids relying on two parsers agreeing.
+                    #
+                    # Fails fast with an explicit message instead of silently continuing, unlike the
+                    # wrapper's own (interactively-run, human-watched) prefixText:
+                    # `open-tofu-state-passphrase` is unconditionally `settings.terraform =
+                    # "variable"`-flagged (see its own comment), so this file is in practice always
+                    # both present and readable by the time this unit runs (agenix activation
+                    # decrypts it synchronously during system activation, well before any triggered
+                    # unit's ExecStart starts) - if it's NOT readable, that's a real, unexpected
+                    # problem (not a normal transient state), and letting the script fall through into
+                    # `tofu init`/`plan` would just fail later with a confusing "missing credentials"
+                    # error instead of pointing at the actual cause.
+                    decrypted_env_file="/run/agenix/${tf-package-name}.env"
+                    if [ ! -r "$decrypted_env_file" ]; then
+                      echo "Cannot read $decrypted_env_file - secrets not decrypted yet?" >&2
+                      exit 1
                     fi
-                    echo "tofu plan failed (attempt $plan_attempt/$plan_max_attempts) - retrying in 10s..." >&2
-                    plan_attempt=$((plan_attempt + 1))
-                    sleep 10
-                  done
-                  # Explicitly checked, NOT a plain assignment relying on `set -e` to catch a
-                  # `tofu show`/`jq` failure: this function is called as `plan_and_apply ||
-                  # cycle_status=$?` below, and bash disables `-e` for a compound command's ENTIRE
-                  # execution - including everything inside a function it calls - whenever that
-                  # compound command sits on the left of `||` (or `&&`, or an `if`/`while`
-                  # condition). A bare `has_destroy="$(...)"` here would silently swallow a
-                  # show/jq failure as `has_destroy=""`, read as a false "no destroys", and fall
-                  # through to `tofu apply` on a plan this never actually inspected - defeating the
-                  # entire guard below. `if ! has_destroy=...; then` tests the substitution's exit
-                  # status directly instead.
-                  if ! has_destroy="$(
-                    ${pkgs.opentofu}/bin/tofu show -json tfplan \
-                      | ${pkgs.jq}/bin/jq '[.resource_changes[]?.change.actions[]?] | any(. == "delete")'
-                  )"; then
-                    echo "tofu show/jq failed while checking the plan for destroy actions" >&2
-                    return 1
-                  fi
-                  if [ "$has_destroy" = true ]; then
-                    echo 'Plan contains destroy actions - refusing to auto-apply; review manually with `nix run .#${tf-package-name}.plan`.' >&2
-                    return 2
-                  fi
-                  ${pkgs.opentofu}/bin/tofu apply -input=false -parallelism=1 tfplan
-                }
+                    set -a
+                    # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
+                    source "$decrypted_env_file"
+                    set +a
+                    ${pkgs.opentofu}/bin/tofu init -input=false -lockfile=readonly
 
-                # Outer retry around the WHOLE cycle, not just `apply`: a saved plan goes stale the
-                # moment ANY of its resources actually applies (OpenTofu refuses to re-apply a plan
-                # file once state has moved past what it was computed against), so recovering from
-                # a mid-apply failure needs a brand new plan reflecting whatever DID get created,
-                # not a re-run of the same plan file. Confirmed live: jellyfin_plugin.moonbase timed
-                # out waiting 30s for Jellyfin to register a just-installed plugin ("plugin
-                # \"Moonbase\" did not appear within 30s") while two sibling resources in the SAME
-                # apply succeeded seconds later - ordinary transient slowness (Jellyfin background
-                # work, a slow fetch), not a structural bug, so simply trying again from a fresh
-                # plan is the right recovery. `plan_and_apply || cycle_status=$?` (not testing the
-                # call directly) is the standard way to capture a function's real exit code without
-                # tripping `set -e` - see the loop's own body for why `if ! ...` wouldn't preserve
-                # the distinction between return codes 1 and 2 here.
-                apply_attempt=1
-                apply_max_attempts=3
-                while true; do
-                  cycle_status=0
-                  plan_and_apply || cycle_status=$?
-                  if [ "$cycle_status" -eq 0 ]; then
-                    break
-                  fi
-                  if [ "$cycle_status" -eq 2 ]; then
-                    exit 1
-                  fi
-                  if [ "$apply_attempt" -ge "$apply_max_attempts" ]; then
-                    echo "plan/apply cycle failed after $apply_max_attempts attempts" >&2
-                    exit 1
-                  fi
-                  echo "plan/apply cycle failed (attempt $apply_attempt/$apply_max_attempts) - retrying with a fresh plan in 15s..." >&2
-                  apply_attempt=$((apply_attempt + 1))
-                  sleep 15
-                done
-              '';
+                    # One full plan -> destroy-check -> apply cycle. Return codes: 0 success, 1 a
+                    # genuine/possibly-transient failure (safe to retry from a fresh plan), 2 a
+                    # destroy-containing plan (never retried - see the outer loop below).
+                    plan_and_apply() {
+                      # Retries rather than a single attempt: the `after`/ordering above (this unit's
+                      # own comment) only guarantees nginx.service/authentik.service have been TOLD to
+                      # start, not that they're actually accepting connections yet - a plan run moments
+                      # after either restarts can still hit a live 502/connection-refused window.
+                      # `until` (not `if`/`&&`) so a failing `tofu plan` doesn't trip `set -e` on its
+                      # own. `-parallelism=1`: Jellyfin's own API isn't concurrency-safe for
+                      # plugin-management calls - see the interactive wrapper's own `prefixText` (this
+                      # file, `perSystem` below) for the confirmed-live failure this avoids.
+                      plan_attempt=1
+                      plan_max_attempts=5
+                      until ${pkgs.opentofu}/bin/tofu plan -input=false -parallelism=1 -out=tfplan; do
+                        if [ "$plan_attempt" -ge "$plan_max_attempts" ]; then
+                          echo "tofu plan failed after $plan_max_attempts attempts" >&2
+                          return 1
+                        fi
+                        echo "tofu plan failed (attempt $plan_attempt/$plan_max_attempts) - retrying in 10s..." >&2
+                        plan_attempt=$((plan_attempt + 1))
+                        sleep 10
+                      done
+                      # Explicitly checked, NOT a plain assignment relying on `set -e` to catch a
+                      # `tofu show`/`jq` failure: this function is called as `plan_and_apply ||
+                      # cycle_status=$?` below, and bash disables `-e` for a compound command's ENTIRE
+                      # execution - including everything inside a function it calls - whenever that
+                      # compound command sits on the left of `||` (or `&&`, or an `if`/`while`
+                      # condition). A bare `has_destroy="$(...)"` here would silently swallow a
+                      # show/jq failure as `has_destroy=""`, read as a false "no destroys", and fall
+                      # through to `tofu apply` on a plan this never actually inspected - defeating the
+                      # entire guard below. `if ! has_destroy=...; then` tests the substitution's exit
+                      # status directly instead.
+                      if ! has_destroy="$(
+                        ${pkgs.opentofu}/bin/tofu show -json tfplan \
+                          | ${pkgs.jq}/bin/jq '[.resource_changes[]?.change.actions[]?] | any(. == "delete")'
+                      )"; then
+                        echo "tofu show/jq failed while checking the plan for destroy actions" >&2
+                        return 1
+                      fi
+                      if [ "$has_destroy" = true ]; then
+                        echo 'Plan contains destroy actions - refusing to auto-apply; review manually with `nix run .#${tf-package-name}.plan`.' >&2
+                        return 2
+                      fi
+                      ${pkgs.opentofu}/bin/tofu apply -input=false -parallelism=1 tfplan
+                    }
 
-              RuntimeDirectory = tf-package-name;
-              Type = "oneshot";
+                    # Outer retry around the WHOLE cycle, not just `apply`: a saved plan goes stale the
+                    # moment ANY of its resources actually applies (OpenTofu refuses to re-apply a plan
+                    # file once state has moved past what it was computed against), so recovering from
+                    # a mid-apply failure needs a brand new plan reflecting whatever DID get created,
+                    # not a re-run of the same plan file. Confirmed live: jellyfin_plugin.moonbase timed
+                    # out waiting 30s for Jellyfin to register a just-installed plugin ("plugin
+                    # \"Moonbase\" did not appear within 30s") while two sibling resources in the SAME
+                    # apply succeeded seconds later - ordinary transient slowness (Jellyfin background
+                    # work, a slow fetch), not a structural bug, so simply trying again from a fresh
+                    # plan is the right recovery. `plan_and_apply || cycle_status=$?` (not testing the
+                    # call directly) is the standard way to capture a function's real exit code without
+                    # tripping `set -e` - see the loop's own body for why `if ! ...` wouldn't preserve
+                    # the distinction between return codes 1 and 2 here.
+                    apply_attempt=1
+                    apply_max_attempts=3
+                    while true; do
+                      cycle_status=0
+                      plan_and_apply || cycle_status=$?
+                      if [ "$cycle_status" -eq 0 ]; then
+                        break
+                      fi
+                      if [ "$cycle_status" -eq 2 ]; then
+                        exit 1
+                      fi
+                      if [ "$apply_attempt" -ge "$apply_max_attempts" ]; then
+                        echo "plan/apply cycle failed after $apply_max_attempts attempts" >&2
+                        exit 1
+                      fi
+                      echo "plan/apply cycle failed (attempt $apply_attempt/$apply_max_attempts) - retrying with a fresh plan in 15s..." >&2
+                      apply_attempt=$((apply_attempt + 1))
+                      sleep 15
+                    done
+                  '';
+
+                  RuntimeDirectory = tf-package-name;
+                  Type = "oneshot";
+                };
+
+                wants = [ "network-online.target" ];
+              };
             };
 
-            wants = [ "network-online.target" ];
-          };
+          # Without a dataset nothing else creates the state directory (preservation only does on
+          # ephemeral-root hosts).
+          tmpfiles.rules = lib.optional (stateDataset == null) "d ${state-dir} 0700 root root -";
         };
+      };
+
+      # Inert on hosts without my.preservation (see preserve.nix).
+      preserve = lib.optionalAttrs (stateDataset == null) {
+        directories = [
+          {
+            directory = state-dir;
+            mode = "0700";
+          }
+        ];
       };
 
       secrets =
@@ -368,13 +385,15 @@ let
       # own module-type pass, which only den quirks bridge into (see this file's header comment), and
       # `age.secrets` isn't one.
       terranix = {
-        # Points state at the `terranix` dataset (declared above) instead of the default
-        # cwd-relative `terraform.tfstate` the wrapper's workdir would otherwise use - state is
-        # runtime output of applying config, not config itself, so it doesn't belong in git (see the
-        # dataset declaration's own comment). Changing this on a host with existing state requires a
-        # one-time `tofu init -migrate-state` to move it, done by hand - not something to let happen
-        # implicitly on a routine apply.
-        backend.local.path = "/metalminds/terranix/terraform.tfstate";
+        # Points state at `state-dir` (above) instead of the default cwd-relative
+        # `terraform.tfstate` the wrapper's workdir would otherwise use - state is runtime output of
+        # applying config, not config itself, so it doesn't belong in git (no meaningful diff to
+        # review, especially encrypted; only ever moves forward). Either home is backed up offsite
+        # by my.backup (harmony's dataset via `backup = true`, tensoon's via /persist), already
+        # passphrase-encrypted by `terraform.encryption` below. Changing this on a host with
+        # existing state requires a one-time `tofu init -migrate-state` to move it, done by hand -
+        # not something to let happen implicitly on a routine apply.
+        backend.local.path = "${state-dir}/terraform.tfstate";
 
         terraform.encryption = {
           key_provider.pbkdf2.main.passphrase = "\${var.OPEN_TOFU_STATE_PASSPHRASE}";
@@ -410,18 +429,6 @@ let
         variable.OPEN_TOFU_STATE_PASSPHRASE.sensitive = true;
       };
     };
-  # State (e.g. `harmony-tf/terraform.tfstate`) is runtime output of applying config, not config
-  # itself, so - unlike everything else in this repo - it doesn't belong in git history (no
-  # meaningful diff to review, especially encrypted; only ever moves forward). This dataset gives
-  # it a stable, host-local home with the same backup/snapshot coverage as every other ZFS-backed
-  # service here, once the wrapper's backend `path` is pointed at it instead of the repo checkout.
-  # `backup` is a no-op on a host without my.backup. The state is already passphrase-encrypted
-  # (`terraform.encryption` above), so the offsite copy is too.
-  terranix-dataset = {
-    backup = true;
-    name = "terranix";
-    pool = "metalminds";
-  };
   # Read from the file's own top-level `config` (closed over here, not re-requested) for the same
   # reason dns.nix's `perSystem` does the same for `config.flake.nixosConfigurations`: `config` is
   # ALSO the name flake-parts binds to each per-system module's own (different) result, so if
@@ -462,13 +469,29 @@ in
   };
 
   # Exposed as an opt-in `my.*` aspect (included like any other in a host's own `includes` - see
-  # harmony.nix) rather than a `den.schema.host.includes` default: `my.zfs [ "metalminds" ]` is a
-  # real prerequisite for this (the dataset/state-backend/apply-automation pieces all assume it -
-  # see their own comments), so only a host that actually opts into both should get either.
-  my.terranix.includes = [
-    den.policies.host-to-terranix
-    terraform-secrets-aspect
-  ];
+  # harmony.nix / tensoon.nix) rather than a `den.schema.host.includes` default: running
+  # Terraform means holding provider credentials and committing a `<host>-tf/.terraform.lock.hcl`
+  # (see `lock-file` above), so only hosts that actually manage something should get it.
+  #
+  # `stateDataset` - optional `dataset` quirk record (`{ name; pool; backup?; }`) to keep state on;
+  # it's requested from my.zfs, so the host must include my.zfs for that pool. Without one, state
+  # lives in /var/lib/terranix (persisted on ephemeral-root hosts).
+  #
+  # `autoApply` - define `<host>-tf-apply`, which plans/applies on boot and on switches that change
+  # the config. It's a oneshot wanted by multi-user.target, so boot waits for it (up to minutes of
+  # retries when offline) - fine on a server, not on a laptop. With it off, apply by hand with
+  # `sudo nix run .#<host>-tf -- apply`.
+  my.terranix =
+    {
+      autoApply ? true,
+      stateDataset ? null,
+    }:
+    {
+      includes = [
+        (terraform-secrets-aspect { inherit autoApply stateDataset; })
+        den.policies.host-to-terranix
+      ];
+    };
 
   # Guarded on `inputs ? terranix`: the first `nix run .#write-flake` pass after adding this
   # module runs before flake.nix/flake.lock actually have a `terranix` input, so the option this
@@ -495,7 +518,7 @@ in
             # /etc/ssh/ssh_host_ed25519_key), same as every other secret the host already decrypts
             # unattended at boot. This only works ON the host the secret belongs to (e.g.
             # `nix run .#harmony-tf` run on harmony itself, never off-host) - state now lives on
-            # that host's own ZFS dataset too (see `terranix-dataset`/`backend.local.path` above),
+            # that host's own ZFS dataset too (see `state-dir`/`backend.local.path` above),
             # so there's no longer a reason to support running this anywhere else.
             #
             # `-r`, not `-f`: `open-tofu-state-passphrase` is unconditionally
