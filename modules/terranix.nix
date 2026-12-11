@@ -70,7 +70,7 @@ let
   # service. `os` (not `nixos`) so this works identically whichever platform a future
   # terraform-contributing host runs.
   terraform-secrets-aspect =
-    { autoApply, stateDataset }:
+    { applyAtBoot, stateDataset }:
     { host, ... }:
     let
       dataset-service-name = "zfs-dataset-${stateDataset.pool}-${stateDataset.name}";
@@ -113,7 +113,7 @@ let
               # pool) reaches this.
               "${dataset-service-name}".wantedBy = [ "multi-user.target" ];
             }
-            // lib.optionalAttrs autoApply {
+            // {
               # Plans whenever the rendered Terraform config (or the lock file) actually changes, and
               # applies only if the plan is destroy-free - Authentik OIDC clients, *arr wiring, etc.
               # aren't things to let an unattended run delete with no human in the loop. A
@@ -174,138 +174,146 @@ let
                   lock-file
                 ];
 
-                serviceConfig = {
-                  # `RuntimeDirectory`, not a hand-rolled `/var/lib/<name>` (created/torn down by
-                  # systemd around each run, at `$RUNTIME_DIRECTORY`): the config/lock symlinks are
-                  # regenerated identically every run anyway, and - more importantly - `tfplan` below
-                  # is an OpenTofu plan file, which (unlike state) OpenTofu doesn't encrypt by default;
-                  # `terraform.encryption.plan` above closes that gap for its CONTENTS, but there's no
-                  # reason to also let the file linger on disk indefinitely between runs regardless.
-                  # `CacheDirectory` (persists, unlike RuntimeDirectory - systemd's "safe to delete,
-                  # will be regenerated" directory type) is only for the downloaded provider plugin
-                  # cache, kept separate so it survives being wiped every run - re-downloading
-                  # providers on every switch-triggered apply would be needlessly wasteful.
-                  CacheDirectory = tf-package-name;
+                serviceConfig =
+                  lib.optionalAttrs (!applyAtBoot) {
+                    # Skip (not fail) while booting: systemd reports `starting` until the boot job
+                    # queue drains, and `running`/`degraded` during a later switch.
+                    ExecCondition = pkgs.writeShellScript "${tf-package-name}-not-booting" ''
+                      [ "$(${pkgs.systemd}/bin/systemctl is-system-running)" != starting ]
+                    '';
+                  }
+                  // {
+                    # `RuntimeDirectory`, not a hand-rolled `/var/lib/<name>` (created/torn down by
+                    # systemd around each run, at `$RUNTIME_DIRECTORY`): the config/lock symlinks are
+                    # regenerated identically every run anyway, and - more importantly - `tfplan` below
+                    # is an OpenTofu plan file, which (unlike state) OpenTofu doesn't encrypt by default;
+                    # `terraform.encryption.plan` above closes that gap for its CONTENTS, but there's no
+                    # reason to also let the file linger on disk indefinitely between runs regardless.
+                    # `CacheDirectory` (persists, unlike RuntimeDirectory - systemd's "safe to delete,
+                    # will be regenerated" directory type) is only for the downloaded provider plugin
+                    # cache, kept separate so it survives being wiped every run - re-downloading
+                    # providers on every switch-triggered apply would be needlessly wasteful.
+                    CacheDirectory = tf-package-name;
 
-                  ExecStart = pkgs.writeShellScript "${tf-package-name}-apply" ''
-                    set -euo pipefail
-                    workdir="$RUNTIME_DIRECTORY"
-                    export TF_PLUGIN_CACHE_DIR="$CACHE_DIRECTORY"
-                    ln -sf ${terraform-config-json} "$workdir/config.tf.json"
-                    ln -sf ${lock-file} "$workdir/.terraform.lock.hcl"
-                    cd "$workdir"
-                    # `source`d directly (like the wrapper's own prefixText) rather than loaded via
-                    # systemd's `EnvironmentFile=` - this file's values are `printf %q`-quoted for a
-                    # real shell to `source`, and systemd's own EnvironmentFile parser isn't guaranteed
-                    # to agree with bash's `%q` output for every possible value (e.g. its ANSI-C
-                    # `$'...'` form for unusual bytes) - sourcing it with the same shell that wrote it
-                    # avoids relying on two parsers agreeing.
-                    #
-                    # Fails fast with an explicit message instead of silently continuing, unlike the
-                    # wrapper's own (interactively-run, human-watched) prefixText:
-                    # `open-tofu-state-passphrase` is unconditionally `settings.terraform =
-                    # "variable"`-flagged (see its own comment), so this file is in practice always
-                    # both present and readable by the time this unit runs (agenix activation
-                    # decrypts it synchronously during system activation, well before any triggered
-                    # unit's ExecStart starts) - if it's NOT readable, that's a real, unexpected
-                    # problem (not a normal transient state), and letting the script fall through into
-                    # `tofu init`/`plan` would just fail later with a confusing "missing credentials"
-                    # error instead of pointing at the actual cause.
-                    decrypted_env_file="/run/agenix/${tf-package-name}.env"
-                    if [ ! -r "$decrypted_env_file" ]; then
-                      echo "Cannot read $decrypted_env_file - secrets not decrypted yet?" >&2
-                      exit 1
-                    fi
-                    set -a
-                    # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
-                    source "$decrypted_env_file"
-                    set +a
-                    ${pkgs.opentofu}/bin/tofu init -input=false -lockfile=readonly
+                    ExecStart = pkgs.writeShellScript "${tf-package-name}-apply" ''
+                      set -euo pipefail
+                      workdir="$RUNTIME_DIRECTORY"
+                      export TF_PLUGIN_CACHE_DIR="$CACHE_DIRECTORY"
+                      ln -sf ${terraform-config-json} "$workdir/config.tf.json"
+                      ln -sf ${lock-file} "$workdir/.terraform.lock.hcl"
+                      cd "$workdir"
+                      # `source`d directly (like the wrapper's own prefixText) rather than loaded via
+                      # systemd's `EnvironmentFile=` - this file's values are `printf %q`-quoted for a
+                      # real shell to `source`, and systemd's own EnvironmentFile parser isn't guaranteed
+                      # to agree with bash's `%q` output for every possible value (e.g. its ANSI-C
+                      # `$'...'` form for unusual bytes) - sourcing it with the same shell that wrote it
+                      # avoids relying on two parsers agreeing.
+                      #
+                      # Fails fast with an explicit message instead of silently continuing, unlike the
+                      # wrapper's own (interactively-run, human-watched) prefixText:
+                      # `open-tofu-state-passphrase` is unconditionally `settings.terraform =
+                      # "variable"`-flagged (see its own comment), so this file is in practice always
+                      # both present and readable by the time this unit runs (agenix activation
+                      # decrypts it synchronously during system activation, well before any triggered
+                      # unit's ExecStart starts) - if it's NOT readable, that's a real, unexpected
+                      # problem (not a normal transient state), and letting the script fall through into
+                      # `tofu init`/`plan` would just fail later with a confusing "missing credentials"
+                      # error instead of pointing at the actual cause.
+                      decrypted_env_file="/run/agenix/${tf-package-name}.env"
+                      if [ ! -r "$decrypted_env_file" ]; then
+                        echo "Cannot read $decrypted_env_file - secrets not decrypted yet?" >&2
+                        exit 1
+                      fi
+                      set -a
+                      # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
+                      source "$decrypted_env_file"
+                      set +a
+                      ${pkgs.opentofu}/bin/tofu init -input=false -lockfile=readonly
 
-                    # One full plan -> destroy-check -> apply cycle. Return codes: 0 success, 1 a
-                    # genuine/possibly-transient failure (safe to retry from a fresh plan), 2 a
-                    # destroy-containing plan (never retried - see the outer loop below).
-                    plan_and_apply() {
-                      # Retries rather than a single attempt: the `after`/ordering above (this unit's
-                      # own comment) only guarantees nginx.service/authentik.service have been TOLD to
-                      # start, not that they're actually accepting connections yet - a plan run moments
-                      # after either restarts can still hit a live 502/connection-refused window.
-                      # `until` (not `if`/`&&`) so a failing `tofu plan` doesn't trip `set -e` on its
-                      # own. `-parallelism=1`: Jellyfin's own API isn't concurrency-safe for
-                      # plugin-management calls - see the interactive wrapper's own `prefixText` (this
-                      # file, `perSystem` below) for the confirmed-live failure this avoids.
-                      plan_attempt=1
-                      plan_max_attempts=5
-                      until ${pkgs.opentofu}/bin/tofu plan -input=false -parallelism=1 -out=tfplan; do
-                        if [ "$plan_attempt" -ge "$plan_max_attempts" ]; then
-                          echo "tofu plan failed after $plan_max_attempts attempts" >&2
+                      # One full plan -> destroy-check -> apply cycle. Return codes: 0 success, 1 a
+                      # genuine/possibly-transient failure (safe to retry from a fresh plan), 2 a
+                      # destroy-containing plan (never retried - see the outer loop below).
+                      plan_and_apply() {
+                        # Retries rather than a single attempt: the `after`/ordering above (this unit's
+                        # own comment) only guarantees nginx.service/authentik.service have been TOLD to
+                        # start, not that they're actually accepting connections yet - a plan run moments
+                        # after either restarts can still hit a live 502/connection-refused window.
+                        # `until` (not `if`/`&&`) so a failing `tofu plan` doesn't trip `set -e` on its
+                        # own. `-parallelism=1`: Jellyfin's own API isn't concurrency-safe for
+                        # plugin-management calls - see the interactive wrapper's own `prefixText` (this
+                        # file, `perSystem` below) for the confirmed-live failure this avoids.
+                        plan_attempt=1
+                        plan_max_attempts=5
+                        until ${pkgs.opentofu}/bin/tofu plan -input=false -parallelism=1 -out=tfplan; do
+                          if [ "$plan_attempt" -ge "$plan_max_attempts" ]; then
+                            echo "tofu plan failed after $plan_max_attempts attempts" >&2
+                            return 1
+                          fi
+                          echo "tofu plan failed (attempt $plan_attempt/$plan_max_attempts) - retrying in 10s..." >&2
+                          plan_attempt=$((plan_attempt + 1))
+                          sleep 10
+                        done
+                        # Explicitly checked, NOT a plain assignment relying on `set -e` to catch a
+                        # `tofu show`/`jq` failure: this function is called as `plan_and_apply ||
+                        # cycle_status=$?` below, and bash disables `-e` for a compound command's ENTIRE
+                        # execution - including everything inside a function it calls - whenever that
+                        # compound command sits on the left of `||` (or `&&`, or an `if`/`while`
+                        # condition). A bare `has_destroy="$(...)"` here would silently swallow a
+                        # show/jq failure as `has_destroy=""`, read as a false "no destroys", and fall
+                        # through to `tofu apply` on a plan this never actually inspected - defeating the
+                        # entire guard below. `if ! has_destroy=...; then` tests the substitution's exit
+                        # status directly instead.
+                        if ! has_destroy="$(
+                          ${pkgs.opentofu}/bin/tofu show -json tfplan \
+                            | ${pkgs.jq}/bin/jq '[.resource_changes[]?.change.actions[]?] | any(. == "delete")'
+                        )"; then
+                          echo "tofu show/jq failed while checking the plan for destroy actions" >&2
                           return 1
                         fi
-                        echo "tofu plan failed (attempt $plan_attempt/$plan_max_attempts) - retrying in 10s..." >&2
-                        plan_attempt=$((plan_attempt + 1))
-                        sleep 10
+                        if [ "$has_destroy" = true ]; then
+                          echo 'Plan contains destroy actions - refusing to auto-apply; review manually with `nix run .#${tf-package-name}.plan`.' >&2
+                          return 2
+                        fi
+                        ${pkgs.opentofu}/bin/tofu apply -input=false -parallelism=1 tfplan
+                      }
+
+                      # Outer retry around the WHOLE cycle, not just `apply`: a saved plan goes stale the
+                      # moment ANY of its resources actually applies (OpenTofu refuses to re-apply a plan
+                      # file once state has moved past what it was computed against), so recovering from
+                      # a mid-apply failure needs a brand new plan reflecting whatever DID get created,
+                      # not a re-run of the same plan file. Confirmed live: jellyfin_plugin.moonbase timed
+                      # out waiting 30s for Jellyfin to register a just-installed plugin ("plugin
+                      # \"Moonbase\" did not appear within 30s") while two sibling resources in the SAME
+                      # apply succeeded seconds later - ordinary transient slowness (Jellyfin background
+                      # work, a slow fetch), not a structural bug, so simply trying again from a fresh
+                      # plan is the right recovery. `plan_and_apply || cycle_status=$?` (not testing the
+                      # call directly) is the standard way to capture a function's real exit code without
+                      # tripping `set -e` - see the loop's own body for why `if ! ...` wouldn't preserve
+                      # the distinction between return codes 1 and 2 here.
+                      apply_attempt=1
+                      apply_max_attempts=3
+                      while true; do
+                        cycle_status=0
+                        plan_and_apply || cycle_status=$?
+                        if [ "$cycle_status" -eq 0 ]; then
+                          break
+                        fi
+                        if [ "$cycle_status" -eq 2 ]; then
+                          exit 1
+                        fi
+                        if [ "$apply_attempt" -ge "$apply_max_attempts" ]; then
+                          echo "plan/apply cycle failed after $apply_max_attempts attempts" >&2
+                          exit 1
+                        fi
+                        echo "plan/apply cycle failed (attempt $apply_attempt/$apply_max_attempts) - retrying with a fresh plan in 15s..." >&2
+                        apply_attempt=$((apply_attempt + 1))
+                        sleep 15
                       done
-                      # Explicitly checked, NOT a plain assignment relying on `set -e` to catch a
-                      # `tofu show`/`jq` failure: this function is called as `plan_and_apply ||
-                      # cycle_status=$?` below, and bash disables `-e` for a compound command's ENTIRE
-                      # execution - including everything inside a function it calls - whenever that
-                      # compound command sits on the left of `||` (or `&&`, or an `if`/`while`
-                      # condition). A bare `has_destroy="$(...)"` here would silently swallow a
-                      # show/jq failure as `has_destroy=""`, read as a false "no destroys", and fall
-                      # through to `tofu apply` on a plan this never actually inspected - defeating the
-                      # entire guard below. `if ! has_destroy=...; then` tests the substitution's exit
-                      # status directly instead.
-                      if ! has_destroy="$(
-                        ${pkgs.opentofu}/bin/tofu show -json tfplan \
-                          | ${pkgs.jq}/bin/jq '[.resource_changes[]?.change.actions[]?] | any(. == "delete")'
-                      )"; then
-                        echo "tofu show/jq failed while checking the plan for destroy actions" >&2
-                        return 1
-                      fi
-                      if [ "$has_destroy" = true ]; then
-                        echo 'Plan contains destroy actions - refusing to auto-apply; review manually with `nix run .#${tf-package-name}.plan`.' >&2
-                        return 2
-                      fi
-                      ${pkgs.opentofu}/bin/tofu apply -input=false -parallelism=1 tfplan
-                    }
+                    '';
 
-                    # Outer retry around the WHOLE cycle, not just `apply`: a saved plan goes stale the
-                    # moment ANY of its resources actually applies (OpenTofu refuses to re-apply a plan
-                    # file once state has moved past what it was computed against), so recovering from
-                    # a mid-apply failure needs a brand new plan reflecting whatever DID get created,
-                    # not a re-run of the same plan file. Confirmed live: jellyfin_plugin.moonbase timed
-                    # out waiting 30s for Jellyfin to register a just-installed plugin ("plugin
-                    # \"Moonbase\" did not appear within 30s") while two sibling resources in the SAME
-                    # apply succeeded seconds later - ordinary transient slowness (Jellyfin background
-                    # work, a slow fetch), not a structural bug, so simply trying again from a fresh
-                    # plan is the right recovery. `plan_and_apply || cycle_status=$?` (not testing the
-                    # call directly) is the standard way to capture a function's real exit code without
-                    # tripping `set -e` - see the loop's own body for why `if ! ...` wouldn't preserve
-                    # the distinction between return codes 1 and 2 here.
-                    apply_attempt=1
-                    apply_max_attempts=3
-                    while true; do
-                      cycle_status=0
-                      plan_and_apply || cycle_status=$?
-                      if [ "$cycle_status" -eq 0 ]; then
-                        break
-                      fi
-                      if [ "$cycle_status" -eq 2 ]; then
-                        exit 1
-                      fi
-                      if [ "$apply_attempt" -ge "$apply_max_attempts" ]; then
-                        echo "plan/apply cycle failed after $apply_max_attempts attempts" >&2
-                        exit 1
-                      fi
-                      echo "plan/apply cycle failed (attempt $apply_attempt/$apply_max_attempts) - retrying with a fresh plan in 15s..." >&2
-                      apply_attempt=$((apply_attempt + 1))
-                      sleep 15
-                    done
-                  '';
-
-                  RuntimeDirectory = tf-package-name;
-                  Type = "oneshot";
-                };
+                    RuntimeDirectory = tf-package-name;
+                    Type = "oneshot";
+                  };
 
                 wants = [ "network-online.target" ];
               };
@@ -477,18 +485,18 @@ in
   # it's requested from my.zfs, so the host must include my.zfs for that pool. Without one, state
   # lives in /var/lib/terranix (persisted on ephemeral-root hosts).
   #
-  # `autoApply` - define `<host>-tf-apply`, which plans/applies on boot and on switches that change
-  # the config. It's a oneshot wanted by multi-user.target, so boot waits for it (up to minutes of
-  # retries when offline) - fine on a server, not on a laptop. With it off, apply by hand with
-  # `sudo nix run .#<host>-tf -- apply`.
+  # `applyAtBoot` - `<host>-tf-apply` always runs on switches that change the Terraform config (see
+  # its own comment); this also runs it on every boot. It's a oneshot wanted by multi-user.target, so
+  # boot waits for it (up to minutes of retries when offline) - fine on a server, not on a laptop.
+  # Off, the unit skips itself while the system is still booting.
   my.terranix =
     {
-      autoApply ? true,
+      applyAtBoot ? true,
       stateDataset ? null,
     }:
     {
       includes = [
-        (terraform-secrets-aspect { inherit autoApply stateDataset; })
+        (terraform-secrets-aspect { inherit applyAtBoot stateDataset; })
         den.policies.host-to-terranix
       ];
     };
