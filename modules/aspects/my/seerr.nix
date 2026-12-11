@@ -126,7 +126,7 @@ in
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit pname src version;
               fetcherVersion = 3;
-              hash = "sha256-gqjz0DM0VYdFKTkoKPG9fjAwZlKeQZS1GB4wwUcwZ9M=";
+              hash = "sha256-/Tnpnelc2EjWDrXC12NEtwk9wqlAXQpYJZ2CQ3G6z2M=";
               pnpm = pkgs.pnpm_10.override { nodejs-slim = pkgs.nodejs-slim_22; };
             };
 
