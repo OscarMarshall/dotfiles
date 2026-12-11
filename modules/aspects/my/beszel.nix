@@ -104,8 +104,8 @@ in
           # runtime (nothing to pre-seed via agenix) and, unlike system/alert management
           # below, `leo-lem/terraform-provider-beszel` doesn't model the `/api/beszel/getkey`
           # route at all (it only covers Beszel's PocketBase collections, and this is a custom
-          # route outside them - see that provider's own README). Authenticates as the same
-          # `USER_EMAIL`/`USER_PASSWORD` admin account beszel-hub.env bootstraps.
+          # route outside them - see that provider's own README). Authenticates as the
+          # PocketBase superuser (see `hubLogin` above).
           #
           # Runs as the same static `beszel-agent` user the agent itself runs as (created by
           # nixpkgs' own module whenever `SERVICE_PATTERNS`/systemd monitoring isn't disabled),
