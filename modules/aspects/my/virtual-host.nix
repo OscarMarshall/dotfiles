@@ -73,7 +73,7 @@
 #                         Authentik's own `blank://blank` launch-URL convention - for a service whose
 #                         only browser-facing pages are its login flow (e.g. headscale), so there's
 #                         nothing to launch. Homepage needs no equivalent: omit `homepage` instead.
-#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; }` - requests a native
+#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; email-verified?; }` - requests a native
 #                         OAuth2/OIDC Provider + Application from Authentik, for a service that
 #                         handles its own OIDC login rather than sitting behind Authentik's
 #                         forward-auth (`protected` above - a different mechanism, mutually
@@ -93,6 +93,11 @@
 #                         Optional `launch-path` is a path on the service's `url` that the Authentik
 #                         application's tile opens instead of the bare site - e.g. a route that
 #                         starts the service's own OIDC login, so the tile signs you straight in.
+#                         Optional `email-verified = true;` swaps Authentik's stock `email` scope
+#                         mapping (which always claims `email_verified: false`) for one claiming
+#                         `true` - for a service that ignores an unverified email outright and
+#                         matches accounts on it (beszel.nix). Only for services whose accounts are
+#                         already keyed on the Authentik email anyway.
 {
   den.quirks.virtual-host.description = "Reverse-proxied virtual hosts served by nginx, optionally exposed globally and/or on the Homepage dashboard";
 }
