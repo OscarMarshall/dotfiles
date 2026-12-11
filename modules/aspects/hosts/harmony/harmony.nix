@@ -29,6 +29,7 @@
         global = true;
       })
       (jellyfin { global = true; })
+      (logseq-server { global = true; })
       (nextcloud { global = true; })
       (paperless {
         administrators = [ "oscar" ];
