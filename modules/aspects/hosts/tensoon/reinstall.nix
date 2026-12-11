@@ -4,7 +4,8 @@
 #     Restores /persist from restic (my.backup's `persist` job, see tensoon.nix) into an empty DIR.
 #     The B2 credentials and restic password are decrypted with the YubiKey (the agenix master
 #     identity) from the encrypted copies in this repo, so it needs nothing from the old machine.
-#     Installed on tensoon too, for test restores: `sudo tensoon-restore-persist /tmp/restore-test`.
+#     Installed on tensoon too, for test restores: `sudo tensoon-restore-persist /mnt/btrfs/restore-test` (on disk -
+#     `/` and `/tmp` are a 2 GiB tmpfs), then delete it.
 #
 #   tensoon-reinstall
 #     DESTRUCTIVE. Wipes the disk, formats it with disk.nix's layout, restores /persist into it,
