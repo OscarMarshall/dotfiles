@@ -19,13 +19,7 @@ in
       url = "github:yaxitech/ragenix";
 
       inputs = {
-        agenix.inputs = {
-          darwin.follows = "";
-          home-manager.follows = "home-manager";
-          nixpkgs.follows = "nixpkgs";
-          systems.follows = "systems";
-        };
-
+        agenix.inputs.nixpkgs.follows = "nixpkgs";
         nixpkgs.follows = "nixpkgs";
       };
     };

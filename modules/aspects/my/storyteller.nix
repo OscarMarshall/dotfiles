@@ -45,93 +45,158 @@
         }
       ];
 
-      nixos = { config, ... }: {
-        # Storyteller's `PUID`/`PGID` below (and the `books` dataset entry above) assume
-        # bookshelf.nix's shared `readarr` user/group is also declared on this host. Without this,
-        # `config.users.users.readarr.uid` below would fail evaluation with a bare "attribute
-        # 'readarr' missing" - this turns that into an actionable message instead. NixOS resolves
-        # `config.assertions` before forcing the rest of `config.system.build.toplevel`, so a
-        # failing assertion here pre-empts that crash rather than racing it.
-        assertions = [
-          {
-            assertion = config.users.users ? readarr;
-            message = "my.storyteller mounts the shared /library dataset and runs its container as bookshelf.nix's `readarr` user (PUID/PGID) - enable `my.bookshelf` (or otherwise declare a `readarr` user/group) on this host too.";
-          }
-        ];
+      nixos =
+        { config, pkgs, ... }:
+        let
+          # Storyteller's declarative config (`STORYTELLER_CONFIG`, read by `loadConfigFile` in
+          # applications/web/src/database/settings.ts). Every key here OVERRIDES the same setting in
+          # its database and is locked in its Settings UI, so the login setup follows this file -
+          # and `host.domain` - instead of whatever was last typed into that UI (the issuer kept
+          # pointing at the old domain after the move to silverlight.nexus, and with password login
+          # off that locked everyone out). Settings left out keep their database values.
+          # `<key>_file` reads a key's value from a file, so the client secret stays out of the
+          # Nix store; the mounted secret below backs it.
+          configFile = pkgs.writeText "storyteller-config.json" (
+            builtins.toJSON {
+              authProviders = [
+                {
+                  # New Authentik users (Authentik's app bindings already limit who) get an account.
+                  allowRegistration = true;
+                  clientId = "storyteller";
+                  clientSecret_file = "/run/secrets/storyteller-oidc-client-secret";
 
-        virtualisation.oci-containers.containers.storyteller = {
-          environment = {
-            # Storyteller's Auth.js base URL: its own origin plus Auth.js's `basePath`. Required for
-            # OAuth/OIDC login, and what its session cookie's `Domain` is pinned to - see `url`
-            # above for why that forces a single canonical hostname.
-            AUTH_URL = "https://${url}/api/v2/auth";
-            ENABLE_WEB_READER = "true";
-            # Storyteller drops root to a baked-in `storyteller` user (uid/gid 1000) by default,
-            # and its entrypoint only ever chowns its OWN `/data` volume to match `PUID`/`PGID` -
-            # never any other mounted volume (per its self-hosting docs' own "Permission
-            # management" section), so the shared `/library` mount below is only readable/writable
-            # if `PUID`/`PGID` already resolve to a uid/gid that has access to it on the HOST. This
-            # points them at bookshelf.nix's own shared `readarr` user/group instead of leaving the
-            # default 1000:1000 - the same identity Bookshelf itself runs as (see its own
-            # `PUID`/`PGID` comment), which the `books` dataset entry above is chowned to.
-            PGID = toString config.users.groups.readarr.gid;
-            PUID = toString config.users.users.readarr.uid;
-          };
+                  # Storyteller permissions per Authentik group (the `groups` claim) - as set in its
+                  # Settings UI before this file took over.
+                  groupPermissions = {
+                    admin = [
+                      "bookCreate"
+                      "bookRead"
+                      "bookProcess"
+                      "bookDownload"
+                      "bookList"
+                      "bookDelete"
+                      "bookUpdate"
+                      "collectionCreate"
+                      "inviteList"
+                      "inviteDelete"
+                      "userCreate"
+                      "userList"
+                      "userRead"
+                      "userDelete"
+                      "userUpdate"
+                      "userPasswordReset"
+                      "settingsUpdate"
+                    ];
 
-          environmentFiles = [ config.age.secrets."storyteller.env".path ];
-          # Next.js's own on-disk cache (`/app/.next/standalone/applications/web/.next/cache`,
-          # image-optimization output included) is baked into the image layer, owned by the
-          # baked-in `storyteller` user (uid/gid 1000) at build time - and unlike `/data` above,
-          # this ISN'T a volume the entrypoint chowns to `PUID`/`PGID` (see the `PUID`/`PGID`
-          # comment above), so the process ends up running as `readarr` (uid 31000) against a
-          # directory it was never given access to. Podman creates a fresh, empty tmpfs there
-          # instead, entirely bypassing the image's baked-in ownership. `mode=1777` (world-
-          # writable, sticky) rather than pinning `uid=`/`gid=` to `readarr` - despite those
-          # being valid plain tmpfs mount options per mount(8), podman 5.8's own `--tmpfs`/
-          # `--mount type=tmpfs` option parser (confirmed on harmony) rejects both with "unknown
-          # mount option", so this is the only way left to make it writable by whatever uid the
-          # container ends up running as. Losing this on container restart is fine; it's a
-          # rebuildable cache, not the app's actual state. `size=512m` caps it well above what a
-          # book-cover/audiobook image cache needs, so a pathological cache blowup can't eat into
-          # host RAM unbounded; `noexec`/`nosuid`/`nodev` harden it since Next.js only ever reads
-          # and writes cached image files there, never executes or device-mounts anything from it.
-          extraOptions = [ "--tmpfs=/app/.next/standalone/applications/web/.next/cache:mode=1777,size=512m,noexec,nosuid,nodev" ];
-          # Pinned to the current `latest` tag's digest at the time this was written --
-          # storyteller-platform doesn't cut stable releases, so there's nothing more specific to
-          # pin to. Re-resolve via the GitLab registry API if bumping:
-          #   curl -s "https://gitlab.com/api/v4/projects/67994333/registry/repositories/8429296/tags/latest"
-          image = "registry.gitlab.com/storyteller-platform/storyteller:latest@sha256:1ae16005572519f56abac2d65ab879d20115cd257fde7e89cf739ea82aed4de3";
+                    user = [
+                      "bookRead"
+                      "bookDownload"
+                      "bookList"
+                    ];
+                  };
 
-          ports =
-            let
-              port' = toString port;
-            in
-            [ "127.0.0.1:${port'}:${port'}" ];
+                  issuer = "https://${config.services.authentik.nginx.host}/application/o/storyteller/";
+                  kind = "custom";
+                  # Also the provider id in its callback URL - see the `oidc` field below.
+                  name = "Authentik";
+                  type = "oidc";
+                }
+              ];
 
-          volumes = [
-            "/metalminds/storyteller:/data"
-            # The shared books library (bookshelf.nix's `/books`), mounted where Storyteller's own
-            # docs say its auto-import watcher expects it. Readable/writable without a separate
-            # `aclUsers` grant thanks to the `dataset`/`PUID`/`PGID` comments above - Storyteller
-            # writes metadata changes back into these files, so this deliberately isn't `:ro`. The
-            # watched folder itself still needs pointing at `/library` by hand in Storyteller's own
-            # Settings UI - no env var/config-file equivalent for that, same story as
-            # `storyteller-oidc-client-secret`'s own comment above.
-            "/metalminds/books:/library"
+              # SSO only. If Authentik is unreachable, the way back in is removing this line and
+              # switching, not editing the database (this file would override that).
+              disablePasswordLogin = true;
+            }
+          );
+        in
+        {
+          # Storyteller's `PUID`/`PGID` below (and the `books` dataset entry above) assume
+          # bookshelf.nix's shared `readarr` user/group is also declared on this host. Without this,
+          # `config.users.users.readarr.uid`/`config.users.groups.readarr.gid` below would fail
+          # evaluation with a bare "attribute 'readarr' missing" - this turns that into an actionable
+          # message instead. NixOS resolves `config.assertions` before forcing the rest of
+          # `config.system.build.toplevel`, so a failing assertion here pre-empts that crash rather
+          # than racing it.
+          assertions = [
+            {
+              assertion = config.users.users ? readarr && config.users.groups ? readarr;
+              message = "my.storyteller mounts the shared /library dataset and runs its container as bookshelf.nix's `readarr` user (PUID/PGID) - enable `my.bookshelf` (or otherwise declare a `readarr` user/group) on this host too.";
+            }
           ];
+
+          virtualisation.oci-containers.containers.storyteller = {
+            environment = {
+              # Storyteller's Auth.js base URL: its own origin plus Auth.js's `basePath`. Required for
+              # OAuth/OIDC login, and what its session cookie's `Domain` is pinned to - see `url`
+              # above for why that forces a single canonical hostname.
+              AUTH_URL = "https://${url}/api/v2/auth";
+              ENABLE_WEB_READER = "true";
+              # Storyteller drops root to a baked-in `storyteller` user (uid/gid 1000) by default,
+              # and its entrypoint only ever chowns its OWN `/data` volume to match `PUID`/`PGID` -
+              # never any other mounted volume (per its self-hosting docs' own "Permission
+              # management" section), so the shared `/library` mount below is only readable/writable
+              # if `PUID`/`PGID` already resolve to a uid/gid that has access to it on the HOST. This
+              # points them at bookshelf.nix's own shared `readarr` user/group instead of leaving the
+              # default 1000:1000 - the same identity Bookshelf itself runs as (see its own
+              # `PUID`/`PGID` comment), which the `books` dataset entry above is chowned to.
+              PGID = toString config.users.groups.readarr.gid;
+              PUID = toString config.users.users.readarr.uid;
+              STORYTELLER_CONFIG = "/etc/storyteller/config.json";
+            };
+
+            environmentFiles = [ config.age.secrets."storyteller.env".path ];
+            # Next.js's own on-disk cache (`/app/.next/standalone/applications/web/.next/cache`,
+            # image-optimization output included) is baked into the image layer, owned by the
+            # baked-in `storyteller` user (uid/gid 1000) at build time - and unlike `/data` above,
+            # this ISN'T a volume the entrypoint chowns to `PUID`/`PGID` (see the `PUID`/`PGID`
+            # comment above), so the process ends up running as `readarr` (uid 31000) against a
+            # directory it was never given access to. Podman creates a fresh, empty tmpfs there
+            # instead, entirely bypassing the image's baked-in ownership. `mode=1777` (world-
+            # writable, sticky) rather than pinning `uid=`/`gid=` to `readarr` - despite those
+            # being valid plain tmpfs mount options per mount(8), podman 5.8's own `--tmpfs`/
+            # `--mount type=tmpfs` option parser (confirmed on harmony) rejects both with "unknown
+            # mount option", so this is the only way left to make it writable by whatever uid the
+            # container ends up running as. Losing this on container restart is fine; it's a
+            # rebuildable cache, not the app's actual state. `size=512m` caps it well above what a
+            # book-cover/audiobook image cache needs, so a pathological cache blowup can't eat into
+            # host RAM unbounded; `noexec`/`nosuid`/`nodev` harden it since Next.js only ever reads
+            # and writes cached image files there, never executes or device-mounts anything from it.
+            extraOptions = [ "--tmpfs=/app/.next/standalone/applications/web/.next/cache:mode=1777,size=512m,noexec,nosuid,nodev" ];
+            # Pinned to the current `latest` tag's digest at the time this was written --
+            # storyteller-platform doesn't cut stable releases, so there's nothing more specific to
+            # pin to. Re-resolve via the GitLab registry API if bumping:
+            #   curl -s "https://gitlab.com/api/v4/projects/67994333/registry/repositories/8429296/tags/latest"
+            image = "registry.gitlab.com/storyteller-platform/storyteller:latest@sha256:1ae16005572519f56abac2d65ab879d20115cd257fde7e89cf739ea82aed4de3";
+
+            ports =
+              let
+                port' = toString port;
+              in
+              [ "127.0.0.1:${port'}:${port'}" ];
+
+            volumes = [
+              "/metalminds/storyteller:/data"
+              # The shared books library (bookshelf.nix's `/books`), mounted where Storyteller's own
+              # docs say its auto-import watcher expects it. Readable/writable without a separate
+              # `aclUsers` grant thanks to the `dataset`/`PUID`/`PGID` comments above - Storyteller
+              # writes metadata changes back into these files, so this deliberately isn't `:ro`. The
+              # watched folder itself was pointed at `/library` by hand in Storyteller's own Settings
+              # UI (the config file above could declare it as an `importRules` entry instead).
+              "/metalminds/books:/library"
+              "${configFile}:/etc/storyteller/config.json:ro"
+              "${config.age.secrets.storyteller-oidc-client-secret.path}:/run/secrets/storyteller-oidc-client-secret:ro"
+            ];
+          };
         };
-      };
 
       secrets = { secrets, ... }: {
-        # `intermediary` (unlike immich/nextcloud/seerr's equivalents, which are NOT) - Storyteller
-        # keeps its OIDC provider config in its own settings DATABASE, entered through the settings
-        # UI, with no env-var or config-file equivalent to point at a decrypted secret. So nothing
-        # on the host ever reads this; it exists only to feed Authentik's side via a Terraform
-        # `variable` (modules/terranix.nix's two modes), and gets typed into Storyteller by hand -
-        # read it back with `agenix view secrets/generated/storyteller-oidc-client-secret.age`.
+        # Both sides of the OIDC handshake: Authentik's, via a Terraform `variable`
+        # (modules/terranix.nix's two modes), and Storyteller's, mounted into its container for the
+        # config file's `clientSecret_file`. Owned by `readarr`, the user Storyteller runs as
+        # (`PUID`).
         storyteller-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
+          owner = "readarr";
           settings.terraform = "variable";
         };
 
@@ -182,8 +247,8 @@
         # applications/web/src/auth/auth.ts), so its callback route is
         # `${AUTH_URL}/callback/${provider-id}`. For a CUSTOM provider that id is derived from the
         # provider's display name - lowercased, spaces to dashes, non-alphanumerics stripped
-        # (`customProviderId`, same file) - so the name MUST be entered as "Authentik" in
-        # Storyteller's settings for this registered URI to match.
+        # (`customProviderId`, same file) - so the provider's `name` in the config file above MUST
+        # stay "Authentik" for this registered URI to match.
         oidc = {
           client-secret = "storyteller-oidc-client-secret";
           redirect-paths = [ "/api/v2/auth/callback/authentik" ];
