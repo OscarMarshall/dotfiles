@@ -77,10 +77,9 @@
 
       # A short power-button press opens Noctalia's session panel (bound as XF86PowerOff in
       # my.umbriel) instead of an instant poweroff; hold it to force off. Closing the lid
-      # suspends, then hibernates after 30 min in S3 (resume device = the LUKS swap partition,
-      # boot.resumeDevice). The panel's Lock & suspend button does the same via power.suspend.
+      # suspends (S3 only - see the hibernation note below).
       services.logind.settings.Login = {
-        HandleLidSwitch = "suspend-then-hibernate";
+        HandleLidSwitch = "suspend";
         HandlePowerKey = "ignore";
         HandlePowerKeyLongPress = "poweroff";
       };
@@ -105,8 +104,19 @@
       #
       # Set during the initial install - confirm against `nixos-version` on the installer and match.
       system.stateVersion = "26.11";
-      # How long suspend-then-hibernate (services.logind above) stays in S3 before hibernating.
-      systemd.sleep.settings.Sleep.HibernateDelaySec = "30min";
+
+      # Hibernation is OFF. Twice (Nov and Dec 2026) btrfs was corrupted beyond repair right after a
+      # hibernate -> resume (parent transid mismatches: the resumed kernel reused metadata blocks its
+      # own trees still referenced). The second time there was no boot between hibernate and resume
+      # and rollback-home was already ordered after resume, so it looks like resume itself is broken
+      # on this hardware/kernel. Re-enable only as an experiment, with backups: try the stock NixOS
+      # kernel and newer firmware, and scrub after several hibernate/resume cycles.
+      systemd.sleep.settings.Sleep = {
+        AllowHibernation = "no";
+        AllowHybridSleep = "no";
+        AllowSuspendThenHibernate = "no";
+      };
+
       # `/` is tmpfs and `/etc/shadow` is not persisted, so a manual `passwd root` would be lost
       # on reboot. Give root the same declarative password as oscar (the age secret), so there's
       # always a working recovery login without persisting mutable user state.

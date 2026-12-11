@@ -1,7 +1,10 @@
 name: Dependabot Auto-merge
 
+# `pull_request`, not `pull_request_target`: GitHub now blocks the latter on public repos by default
+# (every run hit startup_failure from 2026-12-03). A Dependabot-triggered `pull_request` run still gets
+# the write-scoped GITHUB_TOKEN asked for under `permissions` below, which is all `gh pr merge` needs.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - reopened

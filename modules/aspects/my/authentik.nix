@@ -916,6 +916,41 @@
                 );
 
                 authentik_outpost.embedded = {
+                  # The provider leaves an unset `config` as whatever Authentik has (it's Optional +
+                  # Computed, and an update re-sends the value from state), so `authentik_host` -
+                  # where the outpost sends browsers to log in - stayed on the old domain after the
+                  # move to silverlight.nexus, and every fresh forward-auth login failed with a 400.
+                  # Owning it here ties it to `host.domain`. `config` is all-or-nothing (Authentik
+                  # stores exactly what's sent), so every key is listed: `OutpostConfig`'s defaults
+                  # in authentik/outposts/models.py as of 2026.8.7, `kubernetes_namespace` being what
+                  # `get_namespace()` returns outside a pod. Re-check that class on a major upgrade;
+                  # a key it adds just takes its default until listed here.
+                  config = builtins.toJSON {
+                    authentik_host = "https://${url}";
+                    authentik_host_browser = "";
+                    authentik_host_insecure = false;
+                    container_image = null;
+                    docker_labels = null;
+                    docker_map_ports = true;
+                    docker_network = null;
+                    kubernetes_disable_x509_strict = false;
+                    kubernetes_disabled_components = [ ];
+                    kubernetes_httproute_annotations = { };
+                    kubernetes_httproute_parent_refs = [ ];
+                    kubernetes_image_pull_secrets = [ ];
+                    kubernetes_ingress_annotations = { };
+                    kubernetes_ingress_class_name = null;
+                    kubernetes_ingress_path_type = null;
+                    kubernetes_ingress_secret_name = "authentik-outpost-tls";
+                    kubernetes_json_patches = null;
+                    kubernetes_namespace = "default";
+                    kubernetes_replicas = 1;
+                    kubernetes_service_type = "ClusterIP";
+                    log_level = "info";
+                    object_naming_template = "ak-outpost-%(name)s";
+                    refresh_interval = "minutes=5";
+                  };
+
                   name = "authentik Embedded Outpost";
                   protocol_providers = map (vh: "\${authentik_provider_proxy.${vh.name}.id}") protected-hosts;
                 };
@@ -1018,6 +1053,7 @@
                     }
                     // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh.icon; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
+                    // lib.optionalAttrs (vh.oidc ? launch-path) { meta_launch_url = "https://${hostname-of vh}${vh.oidc.launch-path}"; }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
                   }) oidc-hosts
                 );
@@ -1087,7 +1123,8 @@
                           "\${data.authentik_property_mapping_provider_scope.oidc-defaults.ids}";
 
                       signing_key = "\${data.authentik_certificate_key_pair.signing.id}";
-                    };
+                    }
+                    // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; };
                   }) oidc-hosts
                 );
               };
