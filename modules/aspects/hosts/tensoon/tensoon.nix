@@ -8,8 +8,9 @@
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
       # Nightly restic backup of /persist to B2. The bucket is created by tensoon's own Terraform
-      # (my.terranix, below); no jobs exist until `applicationKeyId` is set.
+      # (my.terranix, below).
       (backup {
+        applicationKeyId = "004119677af80560000000003";
         bucket = "coppermind-tensoon";
 
         # A read-only btrfs snapshot of @persist, not the live /persist, so state that changes
