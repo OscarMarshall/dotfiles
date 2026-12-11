@@ -237,6 +237,9 @@ in
 
         oidc = {
           client-secret = "prusa-connect-oidc-client-secret";
+          # The UI's own sign-in button navigates here (`begin-login`), which redirects to Authentik -
+          # so Authentik's tile signs you straight in.
+          launch-path = "/api/v1/auth/login";
           redirect-paths = [ "/api/v1/auth/callback" ];
           # Authentik's default `sub` is a hashed id nobody can know before the first login;
           # usernames give `principal` above something to name.
