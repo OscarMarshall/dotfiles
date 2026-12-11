@@ -39,7 +39,7 @@
         pool = "metalminds";
       };
 
-      nixos = { config, ... }: {
+      nixos = { config, lib, ... }: {
         imports = [ (inputs.authentik-nix.nixosModules.default or { }) ];
 
         # `host.lan-ip` (den.nix) is optional in the host schema - only harmony declares one right
@@ -113,9 +113,22 @@
           # read its CSRF cookie via JavaScript (it echoes the value back as the X-Authentik-Csrf
           # header). With HttpOnly forced on, that read fails and Authentik rejects the empty token
           # with "CSRF token ... incorrect length". Reset the cookie rewrite for this vhost only.
-          nginx.virtualHosts.${url}.extraConfig = ''
-            proxy_cookie_path / /;
-          '';
+          nginx.virtualHosts = {
+            ${url}.extraConfig = ''
+              proxy_cookie_path / /;
+            '';
+          }
+          # The bare domain has nothing of its own to serve, so it sends visitors to the login page
+          # (path and query intact). 308 like nginx.nix's legacy-domain redirects, so a non-GET
+          # request keeps its method. Its DNS record is in `terranix` below.
+          // lib.optionalAttrs global {
+            ${host.domain} = {
+              enableACME = true;
+              forceSSL = true;
+              globalRedirect = url;
+              redirectCode = 308;
+            };
+          };
         };
       };
 
@@ -1133,6 +1146,18 @@
               variable = lib.genAttrs (map (vh: tf-var-name-of vh.oidc.client-secret) oidc-hosts) (_: {
                 sensitive = true;
               });
+            })
+            # The bare domain's record, for the redirect vhost in `nixos` above. dns.nix only makes
+            # records for `<service>.` and `*.<host>.` names, never the apex. Cloudflare flattens a
+            # CNAME at the apex, so `host.dns-record` works here as it does everywhere else.
+            (lib.optionalAttrs (global && host ? dns-record) {
+              resource.cloudflare_dns_record.current-apex = {
+                inherit (host.dns-record) content type;
+                name = host.domain;
+                proxied = false;
+                ttl = 1800;
+                zone_id = host.cloudflare-zone-id;
+              };
             })
           ];
 
