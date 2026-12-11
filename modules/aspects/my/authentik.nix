@@ -1063,7 +1063,8 @@
                 # For `oidc.email-verified` hosts (virtual-host.nix). Authentik's stock `email` mapping
                 # hard-codes `"email_verified": False`, and PocketBase (beszel.nix) drops an
                 # unverified email entirely, so it can't match an OIDC login to the account
-                # Terraform created for that same email. Claiming `True` trusts Authentik's email
+                # Terraform created for that same email; RomM (romm.nix) refuses the login outright
+                # ("Email is not verified"). Claiming `True` trusts Authentik's email
                 # exactly as much as the account itself already does: it was copied from there.
                 authentik_property_mapping_provider_scope =
                   lib.optionalAttrs (lib.any (vh: vh.oidc.email-verified or false) oidc-hosts)

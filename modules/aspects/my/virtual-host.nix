@@ -96,8 +96,9 @@
 #                         Optional `email-verified = true;` swaps Authentik's stock `email` scope
 #                         mapping (which always claims `email_verified: false`) for one claiming
 #                         `true` - for a service that ignores an unverified email outright and
-#                         matches accounts on it (beszel.nix). Only for services whose accounts are
-#                         already keyed on the Authentik email anyway.
+#                         matches accounts on it (beszel.nix), or refuses such a login outright
+#                         (romm.nix). Only for services whose accounts are already keyed on the
+#                         Authentik email anyway.
 {
   den.quirks.virtual-host.description = "Reverse-proxied virtual hosts served by nginx, optionally exposed globally and/or on the Homepage dashboard";
 }
