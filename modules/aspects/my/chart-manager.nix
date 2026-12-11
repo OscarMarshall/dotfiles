@@ -81,7 +81,7 @@
 
           # `nix run nixpkgs#prefetch-npm-deps app/package-lock.json` gives the new hash after a
           # `chart-manager-src` update.
-          npmDepsHash = "sha256-mRZUH1UYlI89gNXgGFPM0Ln6Gh48wjh+jQaFsoe2caM=";
+          npmDepsHash = "sha256-Ya/b8Tf1Hx2ndJ1oMKKRgov3KhGuuoYBG/hbUZEWiCg=";
           # `npm ci` already runs with --ignore-scripts by default (skips better-sqlite3's and
           # electron's own network-fetching postinstalls) - but buildNpmPackage's `npm rebuild`
           # right after does not, so it needs telling the same or it retries those offline.
