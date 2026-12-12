@@ -134,7 +134,10 @@
             alias = pkgs.writeText "storyteller-authentik-login.html" ''
               <!DOCTYPE html>
               <html>
-                <head><title>Signing in to Storyteller…</title></head>
+                <head>
+                  <meta charset="utf-8">
+                  <title>Signing in to Storyteller…</title>
+                </head>
                 <body>
                   <form id="signin" method="POST" action="/api/v2/auth/signin/authentik">
                     <input type="hidden" name="csrfToken">
