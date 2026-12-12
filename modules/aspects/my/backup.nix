@@ -11,7 +11,7 @@ let
   # documents applicationKeyId as visible/findable in the console at any time (like a username),
   # unlike applicationKey itself (shown once, at creation, like a password). Same "identifier,
   # not a credential" distinction dns.nix draws for `host.cloudflare-zone-id`.
-  accountApplicationKeyId = "004119677af80560000000001";
+  accountApplicationKeyId = "004119677af80560000000004";
 in
 {
   # `bucket` is the single source of truth for both restic's repository (below) and the
@@ -239,10 +239,10 @@ in
           # narrow, bucket-scoped one below), used ONLY to authenticate the `b2` Terraform
           # provider below. Every host that runs Terraform decrypts it, laptops included, so it
           # can't delete anything: a stolen copy must not be able to wipe any host's backups. The
-          # web console can't pick capabilities, so create it with the b2 CLI (authorized with the
-          # master key):
+          # web console can't pick capabilities, so create it with `backblaze-b2`
+          # (nixpkgs#backblaze-b2; plain `b2` is Boost's build tool), authorized with the master key:
           #
-          #   b2 key create terraform-no-delete listBuckets,readBuckets,writeBuckets,readBucketRetentions,writeBucketRetentions,readBucketEncryption,writeBucketEncryption,readBucketReplications,readBucketNotifications,readBucketLogging
+          #   backblaze-b2 key create terraform-no-delete listBuckets,readBuckets,writeBuckets,readBucketRetentions,writeBucketRetentions,readBucketEncryption,writeBucketEncryption,readBucketReplications,readBucketNotifications,readBucketLogging
           #
           # Never add deleteFiles, deleteBuckets, deleteKeys, bypassGovernance (lifts the Object
           # Lock below) or writeKeys (lets it mint a key with any capability). Pair it with the
