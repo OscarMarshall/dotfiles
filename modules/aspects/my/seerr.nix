@@ -306,6 +306,9 @@ in
         # `seerr-oidc-src` above - its docs/ tree, which used to list them, is gone since the rebase).
         oidc = {
           client-secret = "seerr-oidc-client-secret";
+          # Seerr's login page starts that provider's OIDC login by itself when given `?provider=<slug>`
+          # (`OidcLoginButton`), so Authentik's tile signs you straight in.
+          launch-path = "/login?provider=authentik";
 
           redirect-paths = [
             "/login"

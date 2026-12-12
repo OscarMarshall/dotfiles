@@ -11,7 +11,7 @@ let
   # documents applicationKeyId as visible/findable in the console at any time (like a username),
   # unlike applicationKey itself (shown once, at creation, like a password). Same "identifier,
   # not a credential" distinction dns.nix draws for `host.cloudflare-zone-id`.
-  accountApplicationKeyId = "004119677af80560000000001";
+  accountApplicationKeyId = "004119677af80560000000004";
 in
 {
   # `bucket` is the single source of truth for both restic's repository (below) and the
@@ -235,11 +235,18 @@ in
         {
           ${passwordSecretName}.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
 
-          # An account-level B2 key (bucket/key management capabilities - NOT the narrow,
-          # bucket-scoped one below), used ONLY to authenticate the `b2` Terraform provider below.
-          # Author it by hand via Backblaze -> App Keys -> Add a New Application Key (no bucket
-          # restriction this time, so it can create one - paired with the plain
-          # `accountApplicationKeyId` above, not a second secret), then `agenix
+          # An account-level B2 key (no bucket restriction, so it can create buckets - NOT the
+          # narrow, bucket-scoped one below), used ONLY to authenticate the `b2` Terraform
+          # provider below. Every host that runs Terraform decrypts it, laptops included, so it
+          # can't delete anything: a stolen copy must not be able to wipe any host's backups. The
+          # web console can't pick capabilities, so create it with `backblaze-b2`
+          # (nixpkgs#backblaze-b2; plain `b2` is Boost's build tool), authorized with the master key:
+          #
+          #   backblaze-b2 key create terraform-no-delete listBuckets,readBuckets,writeBuckets,readBucketRetentions,writeBucketRetentions,readBucketEncryption,writeBucketEncryption,readBucketReplications,readBucketNotifications,readBucketLogging
+          #
+          # Never add deleteFiles, deleteBuckets, deleteKeys, bypassGovernance (lifts the Object
+          # Lock below) or writeKeys (lets it mint a key with any capability). Pair it with the
+          # plain `accountApplicationKeyId` above, not a second secret, then `agenix
           # rekey -a`. `intermediary` because nothing reads this directly - only the generator
           # below, which exposes it under B2_APPLICATION_KEY (modules/terranix.nix derives that
           # env var straight from this secret's own name).
@@ -295,9 +302,17 @@ in
                   deps,
                   ...
                 }:
+                # Decrypted into a variable and checked first, like terranix.nix's `<host>-tf.env`
+                # generator: a failed decrypt inside printf's own `$(...)` (e.g. a YubiKey touch that
+                # timed out) yields "", and agenix generate never revisits the empty key it saved.
                 ''
+                  key="$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})" || exit 1
+                  if [ -z "$key" ]; then
+                    echo ${lib.escapeShellArg "decrypting ${backupKeySecretName} gave an empty value"} >&2
+                    exit 1
+                  fi
                   printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
-                  printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
+                  printf 'B2_ACCOUNT_KEY=%s\n' "$key"
                 '';
             };
           };
@@ -319,10 +334,10 @@ in
 
           # Object Lock: even a fully compromised restic application key (this host's own
           # backup-b2-application-key-<host.name> secret, above) can't delete or overwrite an
-          # object during its retention window - governance mode (not compliance) so the
-          # account-level key above
-          # could still shorten/remove it in a real emergency, rather than being locked out
-          # permanently by a misconfiguration.
+          # object during its retention window, and neither can the account-level key above (no
+          # bypassGovernance). Governance mode (not compliance) so a key created by hand from the
+          # master key with bypassGovernance could still shorten/remove it in a real emergency,
+          # rather than being locked out permanently by a misconfiguration.
           file_lock_configuration = [
             {
               default_retention = [

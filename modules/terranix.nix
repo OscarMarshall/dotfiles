@@ -197,6 +197,11 @@ let
 
                     ExecStart = pkgs.writeShellScript "${tf-package-name}-apply" ''
                       set -euo pipefail
+                      # Stop for good once `KillSignal` (below) arrives: bash runs this after the
+                      # running tofu finishes its graceful stop. Without it, tofu's clean exit 1
+                      # reads as a failed cycle, and the retry loop starts a fresh plan/apply that
+                      # the stop timeout's SIGKILL then cuts off midway.
+                      trap 'echo "Interrupted - stopping without retrying" >&2; exit 130' INT
                       workdir="$RUNTIME_DIRECTORY"
                       export TF_PLUGIN_CACHE_DIR="$CACHE_DIRECTORY"
                       ln -sf ${terraform-config-json} "$workdir/config.tf.json"
@@ -311,6 +316,12 @@ let
                       done
                     '';
 
+                    # With `exec` (below), a later switch that changes the Terraform config can
+                    # restart this unit while an apply is still running. The default SIGTERM goes
+                    # to the whole unit and kills the provider plugins mid-call, so a resource can be
+                    # created upstream without landing in state. SIGINT is tofu's graceful stop
+                    # (finish in-flight operations, write state), and the plugins ignore it.
+                    KillSignal = "SIGINT";
                     RuntimeDirectory = tf-package-name;
                     # `exec`, not `oneshot`: the start job completes as soon as the script is
                     # running, so neither a switch (switch-to-configuration waits for oneshot start
