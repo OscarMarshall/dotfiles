@@ -302,9 +302,17 @@ in
                   deps,
                   ...
                 }:
+                # Decrypted into a variable and checked first, like terranix.nix's `<host>-tf.env`
+                # generator: a failed decrypt inside printf's own `$(...)` (e.g. a YubiKey touch that
+                # timed out) yields "", and agenix generate never revisits the empty key it saved.
                 ''
+                  key="$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})" || exit 1
+                  if [ -z "$key" ]; then
+                    echo ${lib.escapeShellArg "decrypting ${backupKeySecretName} gave an empty value"} >&2
+                    exit 1
+                  fi
                   printf 'B2_ACCOUNT_ID=%s\n' ${lib.escapeShellArg applicationKeyId}
-                  printf 'B2_ACCOUNT_KEY=%s\n' "$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})"
+                  printf 'B2_ACCOUNT_KEY=%s\n' "$key"
                 '';
             };
           };
