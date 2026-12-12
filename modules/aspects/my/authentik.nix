@@ -480,6 +480,12 @@
                 default = true;
                 domain = "authentik-default";
                 flow_authentication = "\${authentik_flow.login.uuid}";
+                # Where a device-flow client (logseq-server.nix) sends its user to confirm the
+                # sign-in. Without one, `/application/o/device` 404s for EVERY provider ("Brand has
+                # no device code flow configured") - it's brand-wide, not per-provider. Harmless for
+                # every other provider: a device-code request still needs that provider's own
+                # `grant_types` to list the grant.
+                flow_device_code = "\${authentik_flow.device-code.uuid}";
 
                 lifecycle.ignore_changes = [
                   "branding_favicon"
@@ -496,6 +502,18 @@
                   name = "admin-password-login";
                   slug = "admin-password-login";
                   title = "Sign in with a password";
+                };
+
+                # The brand's device-code flow (`flow_device_code` above). Deliberately stage-less:
+                # Authentik plans it with `allow_empty_flows` and appends its own code-entry stage,
+                # and the link a client shows (`verification_uri_complete`) carries the code, which
+                # skips even that and goes straight to the provider's own authorization flow - where
+                # the normal login (and its application bindings) happens.
+                device-code = {
+                  designation = "stage_configuration";
+                  name = "device-code";
+                  slug = "device-code";
+                  title = "Connect a device";
                 };
 
                 email-otp-setup = {
