@@ -33,8 +33,8 @@
             '';
 
             # Still preserved locally, just not worth backing up (or restoring on a reinstall):
-            # - Pictures: everything is in Immich (backed up from harmony); the wallpaper lives in
-            #   this repo (my/noctalia-wallpaper.jpg).
+            # - Pictures: uploaded to Immich (my.immich-upload above, backed up from harmony); the
+            #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg).
             # - Downloads, and old journal logs.
             # - Steam's client runtime and caches, which it re-downloads (~4 GiB) - except config
             #   (logins, library folders, controller configs) and userdata (settings, local
@@ -58,6 +58,13 @@
       # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
       # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
       (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
+      # Screenshots (Noctalia saves them here) and any other pictures, into harmony's Immich - which
+      # is why the `persist` backup below can skip ~/Pictures.
+      (immich-upload {
+        directory = "/home/oscar/Pictures";
+        url = "https://immich.silverlight.nexus";
+        user = "oscar";
+      })
       # 24/32 of harmony's threads - see the same comment in melaan.nix.
       (remote-builder {
         # MagicDNS name - see the same comment in melaan.nix.
