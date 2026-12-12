@@ -59,15 +59,21 @@
         system = "x86_64-linux";
       })
       (rescue-boot {
-        # `tensoon-reinstall [git-ref]` in the rescue shell: fetches and runs the real script
-        # (reinstall.nix) from GitHub, since the rescue image has no room for its tools.
+        # `tensoon-reinstall [FLAKE]` in the rescue shell: fetches and runs the real script
+        # (reinstall.nix) from FLAKE (any flake reference: a fork, a branch, a local checkout on a
+        # USB stick, ...), since the rescue image has no room for its tools. The script installs
+        # from that same flake.
         extraPackages = { pkgs, ... }: [
           (pkgs.writeShellScriptBin "tensoon-reinstall" ''
-            ref="''${1:-main}"
-            echo "Fetching tensoon-reinstall from github:OscarMarshall/dotfiles/$ref (needs network:"
+            if [ "$#" -gt 1 ] || [ "''${1:-}" = -h ] || [ "''${1:-}" = --help ]; then
+              echo "usage: tensoon-reinstall [FLAKE]   (default: github:OscarMarshall/dotfiles)" >&2
+              exit 2
+            fi
+            flake="''${1:-github:OscarMarshall/dotfiles}"
+            echo "Fetching tensoon-reinstall from $flake (needs network unless it's a local path:"
             echo "  iwctl station wlan0 connect <SSID>)"
             exec nix --extra-experimental-features 'nix-command flakes' run \
-              --option accept-flake-config true "github:OscarMarshall/dotfiles/$ref#tensoon-reinstall"
+              --option accept-flake-config true "$flake#tensoon-reinstall"
           '')
         ];
       })

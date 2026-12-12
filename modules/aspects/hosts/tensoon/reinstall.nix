@@ -10,8 +10,8 @@
 #   tensoon-reinstall
 #     DESTRUCTIVE. Wipes the disk, formats it with disk.nix's layout, restores /persist into it,
 #     installs this flake's tensoon config and re-enrolls the YubiKey for LUKS. Run from the rescue
-#     image (my.rescue-boot), whose `tensoon-reinstall [git-ref]` launcher fetches this package
-#     from GitHub - the rescue image has no room for disko/restic itself (initrd size limit).
+#     image (my.rescue-boot), whose `tensoon-reinstall [FLAKE]` launcher fetches this package
+#     from FLAKE (default github:OscarMarshall/dotfiles) - the rescue image has no room for disko/restic itself (initrd size limit).
 #     Installs from the same flake revision the script came from, so layout and system match.
 #
 # Both are also flake packages: `nix run .#tensoon-restore-persist -- DIR`.
