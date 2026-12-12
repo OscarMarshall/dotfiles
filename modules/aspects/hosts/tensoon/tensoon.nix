@@ -32,6 +32,23 @@
               ${btrfs} subvolume snapshot -r /mnt/btrfs/@persist ${snapshot}
             '';
 
+            # Still preserved locally, just not worth backing up (or restoring on a reinstall):
+            # - Pictures: everything is in Immich (backed up from harmony); the wallpaper lives in
+            #   this repo (my/noctalia-wallpaper.jpg).
+            # - Downloads, and old journal logs.
+            # - Steam's client runtime and caches, which it re-downloads (~4 GiB) - except config
+            #   (logins, library folders, controller configs) and userdata (settings, local
+            #   saves). The `!` re-includes only work because `Steam/*` excludes the children,
+            #   not `Steam` itself.
+            exclude = [
+              "${snapshot}/home/oscar/.local/share/Steam/*"
+              "!${snapshot}/home/oscar/.local/share/Steam/config"
+              "!${snapshot}/home/oscar/.local/share/Steam/userdata"
+              "${snapshot}/home/oscar/Downloads"
+              "${snapshot}/home/oscar/Pictures"
+              "${snapshot}/var/log/journal"
+            ];
+
             # Keep an idle laptop from suspending mid-upload (a closed lid still suspends: logind
             # ignores inhibitors for the lid switch by default).
             inhibitsSleep = true;
