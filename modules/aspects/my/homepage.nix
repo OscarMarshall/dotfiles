@@ -66,11 +66,21 @@ in
                 }
               ];
             }
-            # External consoles for services harmony manages as code via terranix (see
+            # External consoles for services this repo manages as code via terranix (see
             # modules/terranix.nix) but that don't run ON harmony, so they have no `virtual-host`
             # entry of their own to derive a tile from.
             {
               "External Services" = [
+                {
+                  # B2 buckets for restic backups (my.backup), from harmony-tf and tensoon-tf.
+                  Backblaze = [
+                    {
+                      abbr = "B2";
+                      href = "https://secure.backblaze.com/b2_buckets.htm";
+                      icon = "backblaze.svg";
+                    }
+                  ];
+                }
                 {
                   Cloudflare = [
                     {

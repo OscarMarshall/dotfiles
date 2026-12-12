@@ -7,6 +7,37 @@
   den.aspects.tensoon = {
     includes = with my; [
       (auto-upgrade { allowReboot = false; })
+      # Nightly restic backup of /persist to B2. The bucket is created by tensoon's own Terraform
+      # (my.terranix, below).
+      (backup {
+        applicationKeyId = "004119677af80560000000003";
+        bucket = "coppermind-tensoon";
+
+        # A read-only btrfs snapshot of @persist, not the live /persist, so state that changes
+        # mid-run (NetworkManager, app databases) is captured at one instant. The snapshot path
+        # is fixed so restic finds the previous run as its parent. Restore with
+        # `restic restore latest:/mnt/btrfs/@persist-restic --target <new /persist>`.
+        jobs.persist =
+          { pkgs, ... }:
+          let
+            btrfs = "${pkgs.btrfs-progs}/bin/btrfs";
+            snapshot = "/mnt/btrfs/@persist-restic";
+          in
+          {
+            backupCleanupCommand = "if [ -e ${snapshot} ]; then ${btrfs} subvolume delete ${snapshot}; fi";
+
+            # Deletes a snapshot left behind by a run that was killed before cleanup.
+            backupPrepareCommand = ''
+              if [ -e ${snapshot} ]; then ${btrfs} subvolume delete ${snapshot}; fi
+              ${btrfs} subvolume snapshot -r /mnt/btrfs/@persist ${snapshot}
+            '';
+
+            # Keep an idle laptop from suspending mid-upload (a closed lid still suspends: logind
+            # ignores inhibitors for the lid switch by default).
+            inhibitsSleep = true;
+            paths = [ snapshot ];
+          };
+      })
       # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
       # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
       (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
@@ -28,6 +59,11 @@
         system = "x86_64-linux";
       })
       (rescue-boot { })
+      # Manages tensoon's own B2 bucket (from my.backup); state in /var/lib/terranix, under /persist.
+      # Applied in the background on `nixos-rebuild switch` when the Terraform config changes (a
+      # failure leaves tensoon-tf-apply failed, not the switch); skipped at boot, where it would
+      # mostly fail offline.
+      (terranix { applyAtBoot = false; })
       boot
       disko
       fingerprint
