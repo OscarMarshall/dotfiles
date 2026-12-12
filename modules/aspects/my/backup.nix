@@ -235,11 +235,18 @@ in
         {
           ${passwordSecretName}.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
 
-          # An account-level B2 key (bucket/key management capabilities - NOT the narrow,
-          # bucket-scoped one below), used ONLY to authenticate the `b2` Terraform provider below.
-          # Author it by hand via Backblaze -> App Keys -> Add a New Application Key (no bucket
-          # restriction this time, so it can create one - paired with the plain
-          # `accountApplicationKeyId` above, not a second secret), then `agenix
+          # An account-level B2 key (no bucket restriction, so it can create buckets - NOT the
+          # narrow, bucket-scoped one below), used ONLY to authenticate the `b2` Terraform
+          # provider below. Every host that runs Terraform decrypts it, laptops included, so it
+          # can't delete anything: a stolen copy must not be able to wipe any host's backups. The
+          # web console can't pick capabilities, so create it with the b2 CLI (authorized with the
+          # master key):
+          #
+          #   b2 key create terraform-no-delete listBuckets,readBuckets,writeBuckets,readBucketRetentions,writeBucketRetentions,readBucketEncryption,writeBucketEncryption,readBucketReplications,readBucketNotifications,readBucketLogging
+          #
+          # Never add deleteFiles, deleteBuckets, deleteKeys, bypassGovernance (lifts the Object
+          # Lock below) or writeKeys (lets it mint a key with any capability). Pair it with the
+          # plain `accountApplicationKeyId` above, not a second secret, then `agenix
           # rekey -a`. `intermediary` because nothing reads this directly - only the generator
           # below, which exposes it under B2_APPLICATION_KEY (modules/terranix.nix derives that
           # env var straight from this secret's own name).
@@ -319,10 +326,10 @@ in
 
           # Object Lock: even a fully compromised restic application key (this host's own
           # backup-b2-application-key-<host.name> secret, above) can't delete or overwrite an
-          # object during its retention window - governance mode (not compliance) so the
-          # account-level key above
-          # could still shorten/remove it in a real emergency, rather than being locked out
-          # permanently by a misconfiguration.
+          # object during its retention window, and neither can the account-level key above (no
+          # bypassGovernance). Governance mode (not compliance) so a key created by hand from the
+          # master key with bypassGovernance could still shorten/remove it in a real emergency,
+          # rather than being locked out permanently by a misconfiguration.
           file_lock_configuration = [
             {
               default_retention = [
