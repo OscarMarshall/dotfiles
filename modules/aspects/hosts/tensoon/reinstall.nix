@@ -31,95 +31,99 @@ in
       inherit (disk.content) partitions;
       backup = config.services.restic.backups.persist;
       disk = config.disko.devices.disk.main;
-      reinstall = pkgs.writeShellApplication {
-        name = "tensoon-reinstall";
+      # Takes the restore step as an argument so checks.tensoon-reinstall can swap in one that
+      # needs neither the YubiKey nor B2.
+      mkReinstall =
+        restorePersist:
+        pkgs.writeShellApplication {
+          name = "tensoon-reinstall";
 
-        runtimeInputs = [
-          pkgs.btrfs-progs
-          pkgs.coreutils
-          pkgs.cryptsetup
-          pkgs.gptfdisk
-          # No nixos-install-tools: use the rescue image's own `nixos-install` (upstream Nix - see
-          # my.rescue-boot on why not Lix with a `/mnt` store).
-          pkgs.systemd
-          pkgs.util-linux
-          restorePersist
-        ];
+          runtimeInputs = [
+            pkgs.btrfs-progs
+            pkgs.coreutils
+            pkgs.cryptsetup
+            pkgs.gptfdisk
+            # No nixos-install-tools: use the rescue image's own `nixos-install` (upstream Nix - see
+            # my.rescue-boot on why not Lix with a `/mnt` store).
+            pkgs.systemd
+            pkgs.util-linux
+            restorePersist
+          ];
 
-        text = ''
-          disk=${lib.escapeShellArg disk.device}
-          root_part=${lib.escapeShellArg partitions.root.device}
-          swap_part=${lib.escapeShellArg partitions.swap.device}
-          root_mapper=/dev/mapper/${lib.escapeShellArg partitions.root.content.name}
+          text = ''
+            disk=${lib.escapeShellArg disk.device}
+            root_part=${lib.escapeShellArg partitions.root.device}
+            swap_part=${lib.escapeShellArg partitions.swap.device}
+            root_mapper=/dev/mapper/${lib.escapeShellArg partitions.root.content.name}
 
-          [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
-          [ -b "$disk" ] || { echo "$disk not found - is this tensoon?" >&2; exit 1; }
-          command -v nixos-install >/dev/null || { echo "nixos-install not found - run from the rescue image." >&2; exit 1; }
+            [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+            [ -b "$disk" ] || { echo "$disk not found - is this tensoon?" >&2; exit 1; }
+            command -v nixos-install >/dev/null || { echo "nixos-install not found - run from the rescue image." >&2; exit 1; }
 
-          cat <<EOF
-          This ERASES $disk ($(lsblk -dno SIZE,MODEL "$disk")) and rebuilds tensoon from
-          ${inputs.self.rev or inputs.self.dirtyRev or "an unknown revision"} plus the latest /persist backup.
+            cat <<EOF
+            This ERASES $disk ($(lsblk -dno SIZE,MODEL "$disk")) and rebuilds tensoon from
+            ${inputs.self.rev or inputs.self.dirtyRev or "an unknown revision"} plus the latest /persist backup.
 
-          You need: network (iwctl station wlan0 connect <SSID>), and the YubiKey plugged in
-          (it decrypts the backup credentials and is re-enrolled for LUKS).
-          EOF
-          read -rp "Type 'tensoon' to erase the disk: " answer
-          [ "$answer" = tensoon ] || { echo "Aborted."; exit 1; }
+            You need: network (iwctl station wlan0 connect <SSID>), and the YubiKey plugged in
+            (it decrypts the backup credentials and is re-enrolled for LUKS).
+            EOF
+            read -rp "Type 'tensoon' to erase the disk: " answer
+            [ "$answer" = tensoon ] || { echo "Aborted."; exit 1; }
 
-          umask 077
-          while :; do
-            read -rsp "New LUKS passphrase: " pass1; echo
-            read -rsp "Repeat: " pass2; echo
-            [ -n "$pass1" ] && [ "$pass1" = "$pass2" ] && break
-            echo "Empty or didn't match, try again."
-          done
-          # disk.nix's luks `passwordFile`.
-          printf '%s' "$pass1" > /tmp/luks.key
-          unset pass1 pass2
-          trap 'shred -u /tmp/luks.key 2>/dev/null || true' EXIT
+            umask 077
+            while :; do
+              read -rsp "New LUKS passphrase: " pass1; echo
+              read -rsp "Repeat: " pass2; echo
+              [ -n "$pass1" ] && [ "$pass1" = "$pass2" ] && break
+              echo "Empty or didn't match, try again."
+            done
+            # disk.nix's luks `passwordFile`.
+            printf '%s' "$pass1" > /tmp/luks.key
+            unset pass1 pass2
+            trap 'shred -u /tmp/luks.key 2>/dev/null || true' EXIT
 
-          echo "== Wiping $disk"
-          umount -R /mnt 2>/dev/null || true
-          swapoff -a || true
-          for m in /dev/mapper/crypt*; do
-            if [ -e "$m" ]; then cryptsetup close "$m"; fi
-          done
-          # disko recreates the same partitions at the same offsets and skips formatting any that
-          # still have a LUKS/swap/vfat header, so the old headers must go too. 16 MiB covers
-          # LUKS2's primary and secondary (at 16 KiB) headers.
-          for p in "$disk"-part*; do
-            if [ -b "$p" ]; then dd if=/dev/zero of="$p" bs=1M count=16 conv=fsync status=none; fi
-          done
-          wipefs -af "$disk"
-          sgdisk --zap-all "$disk"
-          udevadm settle
+            echo "== Wiping $disk"
+            umount -R /mnt 2>/dev/null || true
+            swapoff -a || true
+            for m in /dev/mapper/crypt*; do
+              if [ -e "$m" ]; then cryptsetup close "$m"; fi
+            done
+            # disko recreates the same partitions at the same offsets and skips formatting any that
+            # still have a LUKS/swap/vfat header, so the old headers must go too. 16 MiB covers
+            # LUKS2's primary and secondary (at 16 KiB) headers.
+            for p in "$disk"-part*; do
+              if [ -b "$p" ]; then dd if=/dev/zero of="$p" bs=1M count=16 conv=fsync status=none; fi
+            done
+            wipefs -af "$disk"
+            sgdisk --zap-all "$disk"
+            udevadm settle
 
-          echo "== Formatting and mounting (disk.nix)"
-          ${build.formatMount}/bin/disko-format-mount
+            echo "== Formatting and mounting (disk.nix)"
+            ${build.formatMount}/bin/disko-format-mount
 
-          # rollback-home (my.preservation) resets /home to @home-blank every boot, but only creates
-          # it itself when @home is missing too - disko just created @home, so snapshot it while empty.
-          top="$(mktemp -d)"
-          mount -o subvol=/ "$root_mapper" "$top"
-          btrfs subvolume snapshot -r "$top/@home" "$top/@home-blank"
-          umount "$top"
+            # rollback-home (my.preservation) resets /home to @home-blank every boot, but only creates
+            # it itself when @home is missing too - disko just created @home, so snapshot it while empty.
+            top="$(mktemp -d)"
+            mount -o subvol=/ "$root_mapper" "$top"
+            btrfs subvolume snapshot -r "$top/@home" "$top/@home-blank"
+            umount "$top"
 
-          echo "== Restoring /persist"
-          tensoon-restore-persist /mnt/persist
+            echo "== Restoring /persist"
+            tensoon-restore-persist /mnt/persist
 
-          echo "== Installing tensoon"
-          nixos-install --root /mnt --flake ${inputs.self}#tensoon --no-root-passwd --no-channel-copy \
-            --option accept-flake-config true
+            echo "== Installing tensoon"
+            nixos-install --root /mnt --flake ${inputs.self}#tensoon --no-root-passwd --no-channel-copy \
+              --option accept-flake-config true
 
-          echo "== Enrolling the YubiKey for LUKS (touch it when it blinks)"
-          for part in "$root_part" "$swap_part"; do
-            systemd-cryptenroll --unlock-key-file=/tmp/luks.key --fido2-device=auto "$part" \
-              || echo "WARNING: FIDO2 enrollment failed for $part; the passphrase still works." >&2
-          done
+            echo "== Enrolling the YubiKey for LUKS (touch it when it blinks)"
+            for part in "$root_part" "$swap_part"; do
+              systemd-cryptenroll --unlock-key-file=/tmp/luks.key --fido2-device=auto "$part" \
+                || echo "WARNING: FIDO2 enrollment failed for $part; the passphrase still works." >&2
+            done
 
-          echo "Done. Remove the rescue media if any, then reboot."
-        '';
-      };
+            echo "Done. Remove the rescue media if any, then reboot."
+          '';
+        };
       restorePersist = pkgs.writeShellApplication {
         name = "tensoon-restore-persist";
 
@@ -188,7 +192,8 @@ in
       environment.systemPackages = [ restorePersist ];
 
       system.build = {
-        tensoonReinstall = reinstall;
+        mkTensoonReinstall = mkReinstall;
+        tensoonReinstall = mkReinstall restorePersist;
         tensoonRestorePersist = restorePersist;
       };
     };
@@ -197,4 +202,96 @@ in
     tensoon-reinstall = build.tensoonReinstall;
     tensoon-restore-persist = build.tensoonRestorePersist;
   };
+
+  # Runs the real tensoon-reinstall twice against a VM disk that carries tensoon's by-id name: once
+  # on a blank disk, then again over that old layout with a new passphrase (a real reinstall). Only
+  # the parts that can't run in a sandbox are stand-ins: the restore (YubiKey + B2) just drops a
+  # marker into /persist, and nixos-install only records its arguments. FIDO2 enrollment fails
+  # without a key, which the script only warns about.
+  perSystem =
+    { lib, pkgs, ... }:
+    let
+      diskName = lib.removePrefix "/dev/" tensoon.disko.devices.disk.main.device;
+      fakeInstall = pkgs.writeShellScriptBin "nixos-install" ''
+        echo "$@" > /tmp/nixos-install.args
+      '';
+      fakeRestore = pkgs.writeShellScriptBin "tensoon-restore-persist" ''
+        set -eu
+        if [ -n "$(ls -A "$1")" ]; then echo "$1 is not empty" >&2; exit 1; fi
+        echo restored > "$1/restored"
+      '';
+      tensoon = config.flake.nixosConfigurations.tensoon.config;
+    in
+    {
+      checks.tensoon-reinstall = pkgs.testers.runNixOSTest {
+        name = "tensoon-reinstall";
+
+        nodes.machine = {
+          environment.systemPackages = [
+            (build.mkTensoonReinstall fakeRestore)
+            (lib.hiPrio fakeInstall) # over the VM's own nixos-install
+            pkgs.btrfs-progs
+            pkgs.cryptsetup
+          ];
+
+          services.udev.extraRules = ''
+            KERNEL=="vdb", SYMLINK+="${diskName}"
+            KERNEL=="vdb[0-9]*", SYMLINK+="${diskName}-part%n"
+          '';
+
+          # tensoon's 34 GiB swap partition plus a few GiB of root; sparse, so it costs little.
+          virtualisation = {
+            emptyDiskImages = [ 40960 ];
+            memorySize = 2048;
+          };
+        };
+
+        testScript = ''
+          def reinstall(passphrase):
+              machine.succeed(f"printf 'tensoon\\n{passphrase}\\n{passphrase}\\n' | tensoon-reinstall >&2")
+
+          def opens(part, passphrase):
+              return machine.execute(
+                  f"printf '%s' {passphrase} > /tmp/k && "
+                  f"cryptsetup open --test-passphrase --key-file /tmp/k /dev/disk/by-partlabel/disk-main-{part}"
+              )[0] == 0
+
+          machine.wait_for_unit("multi-user.target")
+          machine.succeed("udevadm settle && test -b /dev/${diskName}")
+
+          with subtest("blank disk"):
+              reinstall("first")
+              machine.succeed("test -f /mnt/persist/restored")
+
+          # Leave state behind like a used machine; the script must cope with it still mounted/open.
+          machine.succeed("echo old > /mnt/persist/old && touch /mnt/home/old /mnt/boot/old")
+
+          with subtest("over the old layout, with a new passphrase"):
+              reinstall("second")
+
+          with subtest("both LUKS containers were reformatted"):
+              for part in ["root", "swap"]:
+                  assert opens(part, "second"), f"{part}: new passphrase doesn't open it"
+                  assert not opens(part, "first"), f"{part}: old LUKS header survived"
+
+          with subtest("filesystems are fresh"):
+              machine.succeed('test "$(ls -A /mnt/persist)" = restored')
+              machine.succeed('test -z "$(ls -A /mnt/home)"')
+              machine.fail("test -e /mnt/boot/old")
+              machine.succeed("findmnt -no FSTYPE /mnt/boot | grep -qx vfat")
+              machine.succeed("blkid -o value -s TYPE /dev/mapper/cryptswap | grep -qx swap")
+
+          with subtest("@home-blank is an empty read-only snapshot"):
+              machine.succeed(
+                  "mkdir -p /tmp/top && mount -o subvol=/ /dev/mapper/cryptroot /tmp/top && "
+                  "btrfs property get -ts /tmp/top/@home-blank ro | grep -qx ro=true && "
+                  'test -z "$(ls -A /tmp/top/@home-blank)" && umount /tmp/top'
+              )
+
+          with subtest("installs tensoon from the script's own flake, and cleans up the key"):
+              machine.succeed("grep -q -- '--root /mnt --flake /nix/store/[^ ]*#tensoon' /tmp/nixos-install.args")
+              machine.fail("test -e /tmp/luks.key")
+        '';
+      };
+    };
 }
