@@ -58,7 +58,25 @@
 
         system = "x86_64-linux";
       })
-      (rescue-boot { })
+      (rescue-boot {
+        # `tensoon-reinstall [FLAKE]` in the rescue shell: fetches and runs the real script
+        # (reinstall.nix) from FLAKE (any flake reference: a fork, a branch, a local checkout on a
+        # USB stick, ...), since the rescue image has no room for its tools. The script installs
+        # from that same flake.
+        extraPackages = { pkgs, ... }: [
+          (pkgs.writeShellScriptBin "tensoon-reinstall" ''
+            if [ "$#" -gt 1 ] || [ "''${1:-}" = -h ] || [ "''${1:-}" = --help ]; then
+              echo "usage: tensoon-reinstall [FLAKE]   (default: github:OscarMarshall/dotfiles)" >&2
+              exit 2
+            fi
+            flake="''${1:-github:OscarMarshall/dotfiles}"
+            echo "Fetching tensoon-reinstall from $flake (needs network unless it's a local path:"
+            echo "  iwctl station wlan0 connect <SSID>)"
+            exec nix --extra-experimental-features 'nix-command flakes' run \
+              --option accept-flake-config true "$flake#tensoon-reinstall"
+          '')
+        ];
+      })
       # Manages tensoon's own B2 bucket (from my.backup); state in /var/lib/terranix, under /persist.
       # Applied in the background on `nixos-rebuild switch` when the Terraform config changes (a
       # failure leaves tensoon-tf-apply failed, not the switch); skipped at boot, where it would
