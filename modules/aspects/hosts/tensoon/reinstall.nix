@@ -84,6 +84,12 @@ in
           for m in /dev/mapper/crypt*; do
             if [ -e "$m" ]; then cryptsetup close "$m"; fi
           done
+          # disko recreates the same partitions at the same offsets and skips formatting any that
+          # still have a LUKS/swap/vfat header, so the old headers must go too. 16 MiB covers
+          # LUKS2's primary and secondary (at 16 KiB) headers.
+          for p in "$disk"-part*; do
+            if [ -b "$p" ]; then dd if=/dev/zero of="$p" bs=1M count=16 conv=fsync status=none; fi
+          done
           wipefs -af "$disk"
           sgdisk --zap-all "$disk"
           udevadm settle
@@ -172,7 +178,6 @@ in
           # The backup is of a read-only snapshot at a fixed path (tensoon.nix); restore that
           # directory's contents, not the path itself.
           snapshot_path=${lib.escapeShellArg (lib.head backup.paths)}
-          restic snapshots --host tensoon --path "$snapshot_path" --latest 1
           restic restore "$snapshot:$snapshot_path" --host tensoon --path "$snapshot_path" \
             --target "$target" --verify
           echo "Restored $snapshot into $target."
