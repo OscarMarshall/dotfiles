@@ -108,6 +108,10 @@
             # nextcloud.nix. Also what the module derives ROMM_BASE_URL and the secure session
             # cookie from.
             nginx.virtualHost = url;
+            # The module defaults to 8080, which headscale.nix already binds on loopback - whichever
+            # starts first wins, and at boot that was RomM, leaving headscale (the tailnet's control
+            # plane) crash-looping on "address already in use".
+            port = 8085;
           };
         };
 
