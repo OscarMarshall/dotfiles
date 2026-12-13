@@ -31,10 +31,7 @@
   #     gameVersion = "1.21.8"; # optional, with `mods`: pin Minecraft instead of tracking the
   #                             # newest release every mod supports
   #     pack = true;            # optional, with `mods`: serve a self-updating client pack at
-  #                             # https://<name>.minecraft.<domain> (see minecraft-servers/build-pack.py)
-  #     label = "Silverlight Vanilla"; # optional, with `pack`: the name players see for it (Prism
-  #                             # instance, server list); defaults to <name>
-  #   };
+  #                             # https://<name>.minecraft.<domain> (see minecraft-servers/build-pack.py)  #   };
   # `port` is kept separate (rather than read out of `server`) so DNS generation below never needs
   # a real `pkgs` at all. `modsLock` is the imported lock file `nix run .#update-minecraft-mods`
   # writes (see the host's own minecraft-servers.nix, which defines that package).
@@ -162,15 +159,19 @@
                   inherit (modsLock.${name}) gameVersion;
                   address = "${name}.minecraft.${domain}";
 
-                  # Also the zip's file name - see build-pack.py.
+                  # What players see - the Prism instance, the server list - and so also the zip's
+                  # file name (see build-pack.py): `chicken-house` on silverlight.nexus is "Chicken
+                  # House - Silverlight Nexus". A hyphen rather than e.g. `|`, which Windows forbids
+                  # in file names.
                   label =
                     let
-                      label = world.label or name;
+                      titleCase =
+                        separator: string:
+                        lib.concatMapStringsSep " " (word: lib.toUpper (lib.substring 0 1 word) + lib.substring 1 (-1) word) (
+                          lib.splitString separator string
+                        );
                     in
-                    assert lib.assertMsg (
-                      !lib.hasInfix "/" label
-                    ) "my.minecraft-servers: `${name}`'s `label` becomes a file name, so it can't contain `/`";
-                    label;
+                    "${titleCase "-" name} - ${titleCase "." domain}";
 
                   loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
                   mods = lib.mapAttrs (_: mod: { inherit (mod) sha512 side url; }) modsLock.${name}.mods;

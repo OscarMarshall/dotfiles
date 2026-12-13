@@ -68,7 +68,6 @@ let
 
     # Unpinned: follows the newest Minecraft release that every mod below has a build for.
     vanilla = {
-      label = "Silverlight Vanilla";
 
       mods = {
         appleskin = { };
