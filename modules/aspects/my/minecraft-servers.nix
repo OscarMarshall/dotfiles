@@ -161,7 +161,7 @@
 
                   # What players see - the Prism instance, the server list - and so also the zip's
                   # file name (see build-pack.py): `chicken-house` on silverlight.nexus is "Chicken
-                  # House - Silverlight Nexus". A hyphen rather than e.g. `|`, which Windows forbids
+                  # House – Silverlight Nexus". An en dash rather than e.g. `|`, which Windows forbids
                   # in file names.
                   label =
                     let
@@ -171,7 +171,7 @@
                           lib.splitString separator string
                         );
                     in
-                    "${titleCase "-" name} - ${titleCase "." domain}";
+                    "${titleCase "-" name} – ${titleCase "." domain}";
 
                   loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
                   mods = lib.mapAttrs (_: mod: { inherit (mod) sha512 side url; }) modsLock.${name}.mods;
