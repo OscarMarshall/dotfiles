@@ -1,7 +1,7 @@
 name: Refresh Terraform provider lock
 
 # Any change to which Terraform providers a `*-tf` config needs (a new `required_providers` entry,
-# or a version bump) can leave harmony-tf/.terraform.lock.hcl out of sync with the source that
+# or a version bump) can leave a `<host>-tf/.terraform.lock.hcl` out of sync with the source that
 # describes it - most commonly Renovate's terraform-provider customManager (see renovate.json),
 # which only rewrites the exact `version` pin and can't run `tofu init -upgrade` itself, but equally
 # a hand-written change that adds a provider outright (see #640, which is what prompted this job's
@@ -60,36 +60,38 @@ jobs:
           name: oscarmarshall
           extraPullNames: nix-community
 
-      # Deliberately NOT `nix run .#harmony-tf.init`/`.terraform` - both go through the same wrapped
-      # `tofu` binary, whose prefixText (modules/terranix.nix) unconditionally tries to `agenix view`
-      # secrets/generated/harmony-tf.env.age when the file exists. That file IS committed, so it's
-      # present in this checkout, but CI has no YubiKey/age identity to decrypt it with, and that
-      # step would fail. Building the generated config.tf.json directly and driving a plain
-      # `opentofu` binary bypasses the wrapper - and its secret handling - entirely; `init -upgrade`
-      # never needed provider credentials anyway (see the header comment above).
-      - name: Refresh harmony-tf lock file
+      # Deliberately NOT `nix run .#<host>-tf.init`/`.terraform` - both go through the same wrapped
+      # `tofu` binary, whose prefixText (modules/terranix.nix) sources the host's decrypted
+      # `<host>-tf.env`, which CI has no age identity for. Building the generated config.tf.json
+      # directly and driving a plain `opentofu` binary bypasses the wrapper - and its secret
+      # handling - entirely; `init -upgrade` never needed provider credentials anyway (see the
+      # header comment above).
+      #
+      # Loops over every committed `<host>-tf/.terraform.lock.hcl` (one per my.terranix host).
+      - name: Refresh every *-tf lock file
         env:
           # terraform.encryption (modules/terranix.nix, unconditional on every `*-tf` config) needs
           # this to statically evaluate at all, even for `init -upgrade` - which never reads or
           # writes state, so the actual value here is irrelevant, it just has to be non-empty.
           TF_VAR_OPEN_TOFU_STATE_PASSPHRASE: unused-init-upgrade-never-touches-state
         run: |
-          config="$(nix build .#harmony-tf.config --no-link --print-out-paths)"
-          mkdir -p harmony-tf
-          ln -sf "$config" harmony-tf/config.tf.json
-          cd harmony-tf
-          nix run nixpkgs#opentofu -- init -upgrade
+          for lock in */.terraform.lock.hcl; do
+            dir="$(dirname "$lock")"
+            config="$(nix build ".#$dir.config" --no-link --print-out-paths)"
+            ln -sf "$config" "$dir/config.tf.json"
+            (cd "$dir" && nix run nixpkgs#opentofu -- init -upgrade -backend=false)
+          done
 
-      - name: Open PR if lock file changed
+      - name: Open PR if a lock file changed
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           # Falls back to github.token if secrets.PAT isn't set - but a PR opened with the default
           # GITHUB_TOKEN doesn't fire a `pull_request` event, so Test/Format/etc wouldn't run against
           # it; set the PAT secret for that to actually happen.
           token: ${{ secrets.PAT || github.token }}
-          add-paths: harmony-tf/.terraform.lock.hcl
-          commit-message: "chore(harmony-tf): refresh provider lock file"
-          title: "chore(harmony-tf): refresh provider lock file"
-          body: Refreshes `harmony-tf/.terraform.lock.hcl` to match current provider requirements.
-          branch: refresh-harmony-tf-lock
+          add-paths: "*-tf/.terraform.lock.hcl"
+          commit-message: "chore(tf): refresh provider lock files"
+          title: "chore(tf): refresh provider lock files"
+          body: Refreshes every `*-tf/.terraform.lock.hcl` to match current provider requirements.
+          branch: refresh-tf-locks
           delete-branch: true

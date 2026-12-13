@@ -16,6 +16,11 @@
             inherit port;
             checkForUpdates = true;
             host = "127.0.0.1";
+            # autobrr has no URL that starts its OIDC login (the authorize URL is minted per `/config`
+            # call), so instead of an Authentik `launch-path` its login page sends you to Authentik on
+            # its own - the tile, and any visit, then signs you straight in. `?autoRedirect=false` on
+            # the login page still stops it if Authentik is down.
+            oidcAutoRedirect = true;
             # Must equal this vhost's own `name` below - authentik.nix sets the OAuth2
             # provider's `client_id` to `vh.name` for every `oidc`-tagged host, unconditionally.
             oidcClientId = "autobrr";

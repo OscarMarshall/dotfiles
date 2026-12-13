@@ -22,6 +22,7 @@
       # cached upstream. Not the -x86_64-v3 build: same uncached ZFS problem, for no measurable kernel gain.
       (cachyos-kernel { })
       (collabora-online { })
+      (dawarich { global = true; })
       (docs { global = true; })
       (home-assistant { global = true; })
       (immich {
@@ -64,6 +65,14 @@
         global = true;
       })
       (tautulli { })
+      # Terraform state on its own ZFS dataset, backed up offsite like the others.
+      (terranix {
+        stateDataset = {
+          backup = true;
+          name = "terranix";
+          pool = "metalminds";
+        };
+      })
       (zfs [ "metalminds" ])
       boot
       den.aspects.harmony.provides.minecraft-servers
@@ -86,7 +95,6 @@
       satisfactory-server
       ssh-server
       tailscale
-      terranix
       unpackerr
       vpn-confinement
     ];
