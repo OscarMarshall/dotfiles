@@ -38,37 +38,31 @@
       };
 
       nixos = { config, pkgs, ... }: {
-        services = {
-          # Until any account exists, Tandoor sends every anonymous visitor to `/setup/`, which
-          # creates a local superuser for whoever gets there first - on a public hostname, before
-          # the first OIDC login. Nobody needs it: accounts come from Authentik (below).
-          nginx.virtualHosts.${url}.locations."= /setup/".return = "404";
+        services.tandoor-recipes = {
+          inherit port;
+          enable = true;
+          address = "127.0.0.1";
+          database.createLocally = true;
 
-          tandoor-recipes = {
-            inherit port;
-            enable = true;
-            address = "127.0.0.1";
-            database.createLocally = true;
-
-            extraConfig = {
-              # The module defaults this to `address`, which would reject every proxied request.
-              ALLOWED_HOSTS = url;
-              # Authentik is the only way in: allauth's OIDC provider (`SOCIALACCOUNT_PROVIDERS`, in
-              # `tandoor.env` below for its client secret), no local password form or sign-up.
-              # `ENABLE_SIGNUP` is what lets an OIDC login create an account at all - Authentik's
-              # own application bindings already decide who can get that far.
-              ENABLE_SIGNUP = 1;
-              # Served by Tandoor itself rather than an nginx `alias`, so uploads need a session too.
-              GUNICORN_MEDIA = 1;
-              MEDIA_ROOT = dataDir;
-              SOCIALACCOUNT_ONLY = 1;
-              # New accounts join the first space (the household's shared one) as plain users,
-              # rather than only getting a private space of their own. There's no group -> role
-              # mapping; promote people inside Tandoor.
-              SOCIAL_DEFAULT_ACCESS = 1;
-              SOCIAL_DEFAULT_GROUP = "user";
-              SOCIAL_PROVIDERS = "allauth.socialaccount.providers.openid_connect";
-            };
+          extraConfig = {
+            # Required by `SOCIALACCOUNT_ONLY` (a Django system check - `migrate` refuses to run
+            # without it). Authentik already owns the email address, and nothing here could deliver
+            # a confirmation mail anyway.
+            ACCOUNT_EMAIL_VERIFICATION = "none";
+            # The module defaults this to `address`, which would reject every proxied request.
+            ALLOWED_HOSTS = url;
+            # Authentik is the only way in: allauth's OIDC provider (`SOCIALACCOUNT_PROVIDERS`, built
+            # in `preStart` below), no local password form or sign-up.
+            # `ENABLE_SIGNUP` is what lets an OIDC login create an account at all - Authentik's
+            # own application bindings already decide who can get that far.
+            ENABLE_SIGNUP = 1;
+            # Served by Tandoor itself rather than an nginx `alias`. Like any Tandoor install, media
+            # is public to anyone with a file's URL - which is why it's a subdirectory: everything
+            # under MEDIA_ROOT is served, and the backup's `.backup/db.sql` lives in `dataDir`.
+            GUNICORN_MEDIA = 1;
+            MEDIA_ROOT = "${dataDir}/media";
+            SOCIALACCOUNT_ONLY = 1;
+            SOCIAL_PROVIDERS = "allauth.socialaccount.providers.openid_connect";
           };
         };
 
@@ -97,16 +91,20 @@
                 }
                 | "SOCIALACCOUNT_PROVIDERS='" + tojson + "'"
               ''} > "$RUNTIME_DIRECTORY/oidc.env"
-            ${lib.optionalString (administrators != [ ]) ''
 
-              # Tandoor has no OIDC group -> superuser mapping, so promote each administrator (by
-              # Authentik username, which allauth takes from `preferred_username`) on every start.
-              # An account only exists after its first login, so a brand-new admin needs one
-              # restart.
-              ${config.services.tandoor-recipes.package}/bin/tandoor-recipes shell -c ${lib.escapeShellArg ''
-                from django.contrib.auth.models import User
-                User.objects.filter(username__in=${builtins.toJSON administrators}).update(is_staff=True, is_superuser=True)
-              ''}
+            # Until any account exists, Tandoor redirects every anonymous page - login included - to
+            # `/setup/`, which hands a local superuser to whoever gets there first. A disabled
+            # placeholder account (no password) turns both off. Then, since Tandoor has no OIDC group
+            # -> superuser mapping, promote each administrator (by Authentik username, which allauth
+            # takes from `preferred_username`). An account only exists after its first login, so a
+            # brand-new admin needs one restart.
+            ${config.services.tandoor-recipes.package}/bin/tandoor-recipes shell -c ${lib.escapeShellArg ''
+              from django.contrib.auth.models import User
+              if not User.objects.exists():
+                  placeholder = User(username="setup-disabled", is_active=False)
+                  placeholder.set_unusable_password()
+                  placeholder.save()
+              User.objects.filter(username__in=${builtins.toJSON administrators}).update(is_staff=True, is_superuser=True)
             ''}
           '';
 
@@ -142,12 +140,9 @@
         name = "tandoor";
 
         # Native OIDC (no `protected`) - forward-auth would block Tandoor's API tokens (the mobile
-        # apps, the browser bookmarklet). `email-verified`: allauth trusts the claim, and an
-        # unverified address makes it try to send a confirmation mail, which nothing here is
-        # configured to deliver.
+        # apps, the browser bookmarklet).
         oidc = {
           client-secret = "tandoor-oidc-client-secret";
-          email-verified = true;
           redirect-paths = [ "/accounts/oidc/authentik/login/callback/" ];
         };
 
