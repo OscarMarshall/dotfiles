@@ -61,7 +61,7 @@
       # Screenshots (Noctalia saves them here) and any other pictures, into harmony's Immich - which
       # is why the `persist` backup below can skip ~/Pictures.
       (immich-upload {
-        apiKey = "pass://Personal/Immich API Key/password";
+        apiKey = "pass://Personal/Immich API Key - Auto Upload/API Key";
         folder = "Pictures";
         url = "https://immich.silverlight.nexus";
       })
