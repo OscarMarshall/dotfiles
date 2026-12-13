@@ -426,7 +426,6 @@
           # `admins` - the same strings the Homepage dashboard and Authentik's library file these
           # services under, so a service moving between sections moves its access with it.
           open-groups = [
-            "Household"
             "Media"
             "Personal"
           ];

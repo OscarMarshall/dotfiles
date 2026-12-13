@@ -103,7 +103,6 @@
           # repeated rather than shared; if the two ever disagree, the Services page lists
           # something people can't open (or omits something they can).
           open-groups = [
-            "Household"
             "Media"
             "Personal"
           ];

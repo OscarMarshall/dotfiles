@@ -134,7 +134,7 @@
 
       virtual-host = {
         inherit global port url;
-        group = "Household";
+        group = "Personal";
         homepage.description = "Recipe manager & meal planner";
         host = host.name;
         icon = "tandoor-recipes.svg";
