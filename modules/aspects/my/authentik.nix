@@ -166,7 +166,7 @@
 
         # Consumed both by `authentik.env` below (so Authentik mints it as `akadmin`'s API token
         # on first boot, under the DIFFERENT env var name that bootstrap mechanism expects) and,
-        # via `settings.terraform = true;`, by harmony's shared Terraform env (as `AUTHENTIK_TOKEN`)
+        # via `settings.terraform = true;`, by Terraform (as `AUTHENTIK_TOKEN`)
         # - see the `terranix` field's comment for why a bootstrap token rather than a UI-created
         # one.
         authentik-token = {

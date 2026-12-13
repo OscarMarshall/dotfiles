@@ -373,8 +373,8 @@ in
             '';
         };
 
-        # Not `intermediary`, unlike storyteller.nix's: beszel-configure-oauth.service reads it on
-        # harmony to hand to the hub, as well as feeding Authentik's side as a Terraform variable.
+        # beszel-configure-oauth.service reads it on harmony to hand to the hub, as well as feeding
+        # Authentik's side as a Terraform variable.
         beszel-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
           settings.terraform = "variable";
