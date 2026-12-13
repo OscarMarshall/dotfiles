@@ -38,31 +38,71 @@
       };
 
       nixos = { config, pkgs, ... }: {
-        services.tandoor-recipes = {
-          inherit port;
-          enable = true;
-          address = "127.0.0.1";
-          database.createLocally = true;
+        services = {
+          # So Authentik's tile signs you straight in (`launch-path` below). Tandoor runs allauth
+          # headless-only, where no GET starts an OIDC login - only a form POST to the provider
+          # redirect endpoint, with Django's CSRF token. This page gets that token the way Tandoor's
+          # own login page does (any SPA page sets the `csrftoken` cookie), then submits the form,
+          # which answers with a redirect to Authentik. Same idea as storyteller.nix's.
+          nginx.virtualHosts.${url}.locations."= /authentik-login" = {
+            alias = pkgs.writeText "tandoor-authentik-login.html" ''
+              <!DOCTYPE html>
+              <html>
+                <head>
+                  <meta charset="utf-8">
+                  <title>Signing in to Tandoor…</title>
+                </head>
+                <body>
+                  <form id="signin" method="POST" action="/_allauth/browser/v1/auth/provider/redirect">
+                    <input type="hidden" name="provider" value="authentik">
+                    <input type="hidden" name="process" value="login">
+                    <input type="hidden" name="callback_url" value="/">
+                    <input type="hidden" name="csrfmiddlewaretoken">
+                  </form>
+                  <p>Signing in… If nothing happens, <a href="/account/login/">go to the login page</a>.</p>
+                  <script>
+                    fetch("/account/login/", { credentials: "same-origin" })
+                      .then(() => {
+                        const token = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)[1];
+                        const form = document.getElementById("signin");
+                        form.csrfmiddlewaretoken.value = token;
+                        form.submit();
+                      })
+                      .catch(() => location.replace("/account/login/"));
+                  </script>
+                </body>
+              </html>
+            '';
 
-          extraConfig = {
-            # Required by `SOCIALACCOUNT_ONLY` (a Django system check - `migrate` refuses to run
-            # without it). Authentik already owns the email address, and nothing here could deliver
-            # a confirmation mail anyway.
-            ACCOUNT_EMAIL_VERIFICATION = "none";
-            # The module defaults this to `address`, which would reject every proxied request.
-            ALLOWED_HOSTS = url;
-            # Authentik is the only way in: allauth's OIDC provider (`SOCIALACCOUNT_PROVIDERS`, built
-            # in `preStart` below), no local password form or sign-up.
-            # `ENABLE_SIGNUP` is what lets an OIDC login create an account at all - Authentik's
-            # own application bindings already decide who can get that far.
-            ENABLE_SIGNUP = 1;
-            # Served by Tandoor itself rather than an nginx `alias`. Like any Tandoor install, media
-            # is public to anyone with a file's URL - which is why it's a subdirectory: everything
-            # under MEDIA_ROOT is served, and the backup's `.backup/db.sql` lives in `dataDir`.
-            GUNICORN_MEDIA = 1;
-            MEDIA_ROOT = "${dataDir}/media";
-            SOCIALACCOUNT_ONLY = 1;
-            SOCIAL_PROVIDERS = "allauth.socialaccount.providers.openid_connect";
+            extraConfig = "default_type text/html;";
+          };
+
+          tandoor-recipes = {
+            inherit port;
+            enable = true;
+            address = "127.0.0.1";
+            database.createLocally = true;
+
+            extraConfig = {
+              # Required by `SOCIALACCOUNT_ONLY` (a Django system check - `migrate` refuses to run
+              # without it). Authentik already owns the email address, and nothing here could deliver
+              # a confirmation mail anyway.
+              ACCOUNT_EMAIL_VERIFICATION = "none";
+              # The module defaults this to `address`, which would reject every proxied request.
+              ALLOWED_HOSTS = url;
+              # Authentik is the only way in: allauth's OIDC provider (`SOCIALACCOUNT_PROVIDERS`, built
+              # in `preStart` below), no local password form or sign-up.
+              # `ENABLE_SIGNUP` is what lets an OIDC login create an account at all - Authentik's
+              # own application bindings already decide who can get that far.
+              ENABLE_SIGNUP = 1;
+              # Served by Tandoor itself rather than an nginx `alias`. Like any Tandoor install, media
+              # is public to anyone with a file's URL - which is why it's a subdirectory: everything
+              # under MEDIA_ROOT is served, and the backup's `.backup/db.sql` lives in `dataDir`.
+              GUNICORN_MEDIA = 1;
+              MEDIA_ROOT = "${dataDir}/media";
+              SOCIALACCOUNT_ONLY = 1;
+              SOCIAL_PROVIDERS = "allauth.socialaccount.providers.openid_connect";
+            };
           };
         };
 
@@ -143,6 +183,8 @@
         # apps, the browser bookmarklet).
         oidc = {
           client-secret = "tandoor-oidc-client-secret";
+          # Served by nginx (`nixos` above), not Tandoor - it starts Tandoor's Authentik login.
+          launch-path = "/authentik-login";
           redirect-paths = [ "/accounts/oidc/authentik/login/callback/" ];
         };
 
