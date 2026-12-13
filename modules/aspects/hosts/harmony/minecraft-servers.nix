@@ -23,11 +23,7 @@ let
       gameVersion = "1.21.8";
 
       mods = {
-        architectury-api = { };
         autowhitelist = { };
-        cloth-config = { };
-        fabric-api = { };
-        fabric-language-kotlin = { };
         ferrite-core = { };
         jade = { };
         lithium = { };
@@ -74,15 +70,11 @@ let
     vanilla = {
       mods = {
         appleskin = { };
-        fabric-api = { };
         ferrite-core = { };
         jade = { };
         # JEI only publishes betas for new Minecraft versions for weeks after release.
         jei.channel = "beta";
         lithium = { };
-        # Required by JEI since 31.23 (the updater only warns about missing dependencies). Beta-only on
-        # Modrinth.
-        mezzconfig.channel = "beta";
       };
 
       pack = true;
@@ -121,7 +113,11 @@ in
           worlds = lib.mapAttrs (_: world: {
             gameVersion = world.gameVersion or null;
             loader = "fabric";
-            mods = lib.mapAttrs (_: mod: { channel = mod.channel or "release"; }) world.mods;
+
+            mods = lib.mapAttrs (_: mod: {
+              channel = mod.channel or "release";
+              side = mod.side or "both";
+            }) world.mods;
           }) (lib.filterAttrs (_: world: world ? mods) worlds);
         }
       );

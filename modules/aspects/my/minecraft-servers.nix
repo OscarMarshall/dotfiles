@@ -22,7 +22,8 @@
   #                           # remaining serverProperties, symlinks, etc.) - a function since
   #                           # `pkgs` isn't available yet at the aspect's own call site (see
   #                           # harmony.nix), only once `nixos` is resolved.
-  #     mods = {            # optional: Fabric mods by Modrinth slug, resolved into `modsLock`
+  #     mods = {            # optional: Fabric mods by Modrinth slug, resolved into `modsLock` along
+  #                         # with their required dependencies (no need to list those)
   #       <slug> = { };     #   newest release build
   #       <slug>.channel = "beta"; # also accept beta (or "alpha") builds
   #       <slug>.side = "client";  # only players install it ("server": only the server; default "both")
@@ -115,12 +116,17 @@
             in
             assert lib.assertMsg
               (
-                # Compares each mod's channel too (not just the set of names), so switching a mod
-                # to e.g. `channel = "beta"` also demands a re-resolve.
-                lib.mapAttrs (_: mod: mod.channel or "release") world.mods == lib.mapAttrs (_: mod: mod.channel) locked.mods
+                # Compares each mod's channel and side too (not just the set of names), so switching
+                # a mod to e.g. `channel = "beta"` also demands a re-resolve. Only the listed mods:
+                # the dependencies the updater pulled in (`requiredBy`) are its business.
+                lib.mapAttrs (_: mod: {
+                  channel = mod.channel or "release";
+                  side = mod.side or "both";
+                }) world.mods
+                == lib.mapAttrs (_: mod: { inherit (mod) channel side; }) (lib.filterAttrs (_: mod: !(mod ? requiredBy)) locked.mods)
                 && (world.gameVersion or locked.gameVersion) == locked.gameVersion
               )
-              "my.minecraft-servers: `${name}`'s lock is out of date with its `mods` (names or channels)/`gameVersion` - run `nix run .#update-minecraft-mods`";
+              "my.minecraft-servers: `${name}`'s lock is out of date with its `mods` (names, channels or sides)/`gameVersion` - run `nix run .#update-minecraft-mods`";
             {
               # nix-minecraft's `mkTextileServer` doesn't inherit the JDK from the vanilla server
               # it wraps (`vanillaServers.<version>.java` - nix-minecraft's own pick, the newest
@@ -135,7 +141,7 @@
               symlinks = (server.symlinks or { }) // {
                 mods = pkgs.linkFarmFromDrvs "mods" (
                   lib.mapAttrsToList (_: mod: pkgs.fetchurl { inherit (mod) sha512 url; }) (
-                    lib.filterAttrs (slug: _: side world slug != "client") locked.mods
+                    lib.filterAttrs (_: mod: mod.side != "client") locked.mods
                   )
                 );
               };
@@ -154,11 +160,7 @@
                   inherit (modsLock.${name}) gameVersion;
                   address = "${name}.minecraft.${domain}";
                   loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
-
-                  mods = lib.mapAttrs (slug: mod: {
-                    inherit (mod) sha512 url;
-                    side = side world slug;
-                  }) modsLock.${name}.mods;
+                  mods = lib.mapAttrs (_: mod: { inherit (mod) sha512 side url; }) modsLock.${name}.mods;
                 };
               }
               ''
@@ -170,7 +172,6 @@
                   }
                 } $out
               '';
-          side = world: slug: world.mods.${slug}.side or "both";
         in
         {
           imports = [ (inputs.nix-minecraft.nixosModules.minecraft-servers or { }) ];
