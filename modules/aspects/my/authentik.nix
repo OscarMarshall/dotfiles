@@ -124,6 +124,19 @@
           // lib.optionalAttrs global {
             ${host.domain} = {
               enableACME = true;
+
+              # nginx.nix's site-wide HSTS header carries `includeSubdomains`. Sent from the apex,
+              # it would make browsers refuse plain HTTP on every `*.${host.domain}` for a year,
+              # tailnet names under `ts.` included. A server-level `add_header` replaces every
+              # inherited one, so the rest of nginx.nix's headers are repeated here (nixpkgs' gixy
+              # check rejects the config otherwise).
+              extraConfig = ''
+                add_header Strict-Transport-Security "max-age=31536000";
+                add_header 'Referrer-Policy' 'origin-when-cross-origin';
+                add_header X-Frame-Options DENY;
+                add_header X-Content-Type-Options nosniff;
+              '';
+
               forceSSL = true;
               globalRedirect = url;
               redirectCode = 308;
