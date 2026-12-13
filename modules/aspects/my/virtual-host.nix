@@ -21,23 +21,27 @@
 #                         For backends confined to a non-default network namespace (e.g.
 #                         VPN-Confinement), where the upstream isn't reachable on loopback.
 #   websockets          - (optional, bool) proxy WebSocket upgrades.
-#   protected           - (optional, bool) gate behind Authentik forward-auth. Like `basicAuthSecret`
-#                         below, only takes effect on the auto-generated `locations."/"` nginx.nix
-#                         builds when `port` is also set - a no-op on a `port`-less vhost that
-#                         supplies its own `locations`.
+#   protected           - (optional, bool) gate behind Authentik forward-auth, on the auto-generated
+#                         `locations."/"` nginx.nix builds. That location exists for a `port`-less
+#                         vhost too (no proxyPass, e.g. one serving a static `root`), but not for
+#                         any `locations` the service supplies itself.
+#   open                - (optional, bool) grant the Authentik application to every `user`-group
+#                         member, not just `admin`, without filing it under the open group (Media)
+#                         that otherwise implies that - e.g. the docs site, an Infra-group page every
+#                         account holder should still be able to read.
 #   basicAuthSecret     - (optional) names an age secret holding an htpasswd-format (APR1-MD5)
 #                         credentials file - gates the vhost on HTTP Basic Auth instead of
 #                         Authentik, for backends called by scripts/machines rather than browsers
 #                         (no session to carry a forward-auth cookie). Mutually exclusive with
-#                         `protected` in practice, like `oidc` above. Same `port`-only caveat as
-#                         `protected` above applies.
+#                         `protected` in practice, like `oidc` above. Only takes effect when `port`
+#                         is set.
 #   preserveCookieFlags - (optional, bool) skip nginx's blanket cookie-security rewrite, for
 #                         backends that set their own correct Set-Cookie flags.
 #   proxyTimeout        - (optional, int seconds) override nginx's default 60s
 #                         proxy_{connect,send,read}_timeout trio (from recommendedProxySettings)
 #                         for a backend whose own request handling can legitimately take longer -
-#                         e.g. one that calls out to a slow external API synchronously. Same
-#                         `port`-only caveat as `protected` above applies.
+#                         e.g. one that calls out to a slow external API synchronously. Only takes
+#                         effect when `port` is set.
 #   maxBodySize         - (optional, nginx size string e.g. "50000M") override nginx's 10m default
 #                         client_max_body_size for this vhost, for backends that accept large
 #                         uploads (photos/videos). Applies to every location, `port` or not.
