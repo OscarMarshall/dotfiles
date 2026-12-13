@@ -105,6 +105,7 @@
           open-groups = [
             "Household"
             "Media"
+            "Personal"
           ];
           # The Services page as a whole (not just an include) - it's nothing but the table plus
           # a sentence, so there's no hand-written prose worth keeping in `docs/` for it.

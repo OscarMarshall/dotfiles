@@ -315,7 +315,7 @@
 
       virtual-host = {
         inherit global;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Files, calendar & office suite";
         host = host.name;
         icon = "nextcloud.svg";

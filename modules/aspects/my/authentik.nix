@@ -428,6 +428,7 @@
           open-groups = [
             "Household"
             "Media"
+            "Personal"
           ];
           protected-hosts = lib.filter (vh: vh.protected or false) virtual-host;
           # Mirrors `env-var-for` (modules/terranix.nix) exactly - the `TF_VAR_` prefix a
