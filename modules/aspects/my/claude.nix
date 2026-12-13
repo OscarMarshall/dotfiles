@@ -384,10 +384,17 @@
 
             inputNeededNotifEnabled = true;
 
-            permissions.allow = [
-              "Bash(git:*)"
-              "Bash(nix:*)"
-            ];
+            permissions = {
+              allow = [
+                "Bash(git:*)"
+                "Bash(nix:*)"
+              ];
+
+              defaultMode = "auto";
+            };
+
+            # The push notifications above only fire while Remote Control is connected.
+            remoteControlAtStartup = true;
 
             statusLine = {
               command = "${pkgs.writeShellScript "claude-code-status-line" ''
@@ -498,6 +505,8 @@
 
               type = "command";
             };
+
+            theme = "auto";
           };
         };
       };

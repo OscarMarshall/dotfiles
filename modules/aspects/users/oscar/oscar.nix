@@ -81,7 +81,9 @@ in
         my.doc-browser
         my.ghostty
         my.halloy
+        my.moonfin
         my.orca-slicer
+        my.prism-launcher
         my.programmer-dvorak
         my.prusa-slicer
         my.steam
@@ -114,7 +116,6 @@ in
             inkscape
             mkvtoolnix
             mpv
-            prismlauncher
           ];
 
         programs = {
