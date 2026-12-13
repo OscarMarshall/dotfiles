@@ -20,10 +20,10 @@
       "cloth-config": {
         "channel": "release",
         "requiredBy": ["rei"],
-        "sha512": "924b7e9bf6da670b936c3eaf3a2ba7904a05eff4fd712acf8ee62e587770c05a225109d3c0bdf015992e870945d2086aa00e738f90b3b109e364b0105c08875a",
+        "sha512": "229c4801f8638b5ffb4db787c6a0095e2e34e0d76d6da5ee5582cae0cb496f246a4d6d017557f08bb34553cdc05910211b00e2f4ac18816338f0a7bc0c4a8947",
         "side": "both",
-        "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/cz0b1j8R/cloth-config-19.0.147-fabric.jar",
-        "version": "19.0.147+fabric"
+        "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/upGPG2WC/cloth-config-19.0.167-fabric.jar",
+        "version": "19.0.167+fabric"
       },
       "fabric-api": {
         "channel": "release",
@@ -81,13 +81,66 @@
         "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar",
         "version": "3.0.10+mc26.3"
       },
+      "badoptimizations": {
+        "channel": "release",
+        "sha512": "717e0f5c2ff2cad37a796c08e3907e47ffb0ee936570bab5999a8b24e12c44323d00281c6070c0f363ebcdebd71627549fe80cf148e803669c78626409a30dc0",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/g96Z4WVZ/versions/Yvs8Kmgr/BadOptimizations-3.0.2-26.1-4.jar",
+        "version": "3.0.2"
+      },
+      "cloth-config": {
+        "channel": "release",
+        "requiredBy": ["moreculling"],
+        "sha512": "cc6b872837c1c9080a506293cc14dfc9144fa6bc1d0c28ad4cd8ecc88449e71353f30276f7b76078cf06f29cb4b63027c0062955f2ecefc80302f694aad421fc",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/vlfDgGDj/cloth-config-fabric-26.3.172.jar",
+        "version": "26.3.172+fabric"
+      },
+      "debugify": {
+        "channel": "release",
+        "sha512": "921a2f31531990df93af4099cd7bece26886b7fc38021642ae32032e435b8686a0ee208dba4eb1ed0057e6e0b3332f990fb77778781afccfe0e52d28dfb07c26",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/QwxR6Gcd/versions/FMaS2nZn/debugify-26.3.0.0.jar",
+        "version": "26.3.0.0"
+      },
+      "distanthorizons": {
+        "channel": "release",
+        "sha512": "0028faf112b8d06ce99796805aab8a32e7cc7c1054c0c1d12e62ce6a2ca00d78c60469e1e2fc93a4fbb78210a744c3078327fe588b9f1ada32641af8b3bec225",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/IhoXrCRh/DistantHorizons-3.4.1-26.3-fabric-neoforge.jar",
+        "version": "3.4.1-26.3"
+      },
+      "entityculling": {
+        "channel": "release",
+        "sha512": "a24630490778a954c48965e5ded3fe9f095389cd5617b839bb95365cd6fdb2b0cf371df693cd9f71d1e9027fefcbd6161f748d959981ebdd4e6b66b3eeeb41e4",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/GhNW7PQ9/entityculling-fabric-1.12.3-mc26.3.jar",
+        "version": "1.12.3"
+      },
       "fabric-api": {
         "channel": "release",
-        "requiredBy": ["appleskin", "jade", "mezzconfig"],
+        "requiredBy": [
+          "appleskin",
+          "entityculling",
+          "inventory-profiles-next",
+          "jade",
+          "libipn",
+          "mezzconfig",
+          "xaeros-minimap",
+          "xaeros-world-map"
+        ],
         "sha512": "de3cf06d71059aeaf57f8e24ef32ca32316ef0d97b499998797807c30d87509868dad221d752658d50f0a4940342cd4dbe11ded3aa7a04b8c9c3c2c2c86b6772",
         "side": "both",
         "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/nhe4QKNC/fabric-api-0.169.0%2B26.3.jar",
         "version": "0.169.0+26.3"
+      },
+      "fabric-language-kotlin": {
+        "channel": "release",
+        "requiredBy": ["inventory-profiles-next", "libipn"],
+        "sha512": "abba59557a24f1a8d01d5d34106bea4ab3af5e20a3329ca09ec838247105eacdcadf8c6bbf8c94a7849623df6b28efab17dd6fbe3729a57c83af982db6e9aac7",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/5gm6MHc3/fabric-language-kotlin-1.14.4%2Bkotlin.2.5.0.jar",
+        "version": "1.14.4+kotlin.2.5.0"
       },
       "ferrite-core": {
         "channel": "release",
@@ -95,6 +148,27 @@
         "side": "both",
         "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/d5ddUdiB/ferritecore-9.0.0-fabric.jar",
         "version": "9.0.0-fabric"
+      },
+      "immediatelyfast": {
+        "channel": "release",
+        "sha512": "8e139589fd995bce3d485a34d92a07243964212f7ed2e4fc2f6de5b9a74d0f59b03252e7ce40c64e006cf3e21bed5de27b830d33ef048b286e041f6178ad8428",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/3MP9UR23/ImmediatelyFast-Fabric-1.17.1%2B26.3.jar",
+        "version": "1.17.1+26.3-fabric"
+      },
+      "inventory-profiles-next": {
+        "channel": "release",
+        "sha512": "dbd7d0eeb71108f5d784dfe7aad6f0e774893491a8b571f9886df9fbed01803abbb63c1ea88765aa08a838044885cc1aef85c5d85a94c8945120f2f973c0ecad",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/y8vT21Sb/InventoryProfilesNext-fabric-26.3-2.3.8.jar",
+        "version": "fabric-26.3-2.3.8"
+      },
+      "iris": {
+        "channel": "release",
+        "sha512": "c6c3017eec6cf816bd672389d0332f2d3f99f54131aaf2c0644d2f8adc9251e6391d0a2228905d6b0b021f1dcb84ef532969ec495b258150080cbfb405510b3b",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/fvZhQOqk/iris-fabric-1.12.3%2Bmc26.3.jar",
+        "version": "1.12.3+26.3-fabric"
       },
       "jade": {
         "channel": "release",
@@ -110,6 +184,21 @@
         "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/E9rh5OqA/jei-26.3-fabric-31.25.0.136.jar",
         "version": "31.25.0.136"
       },
+      "krypton": {
+        "channel": "release",
+        "sha512": "d1d57ebd41395b75b01f130cd9503eb8d208212424a399ff9f367f50be8fbc1c6472442b33c686e777c3148f6a609520e8fb732c755157c358cb207fd4d1123a",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/fQEb0iXm/versions/UugdIYJw/krypton-0.3.2.jar",
+        "version": "0.3.2"
+      },
+      "libipn": {
+        "channel": "release",
+        "requiredBy": ["inventory-profiles-next"],
+        "sha512": "a580af93344e21f985c34e5bfe74361767a4ba49ced96d50c917d5008d9eb32e797e0ff68c010319c6116b6859fa5fb39544f4f78dd9f7892554340d86420abd",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/aKBFonyQ/libIPN-fabric-26.3-6.9.0.jar",
+        "version": "fabric-26.3-6.9.0"
+      },
       "lithium": {
         "channel": "release",
         "sha512": "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403",
@@ -124,6 +213,41 @@
         "side": "both",
         "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/OHxIqd3B/mezz_config-26.3-fabric-0.7.3.jar",
         "version": "0.7.3"
+      },
+      "moreculling": {
+        "channel": "release",
+        "sha512": "af1671ac30eee64bed3ef5eb874e71944ad6c41a084119d8416954bfedd969cfc2a10ae5760054e2f99ff3ad0fd57751f5248b046a20c3d71e49c7edcc03ca8a",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/51shyZVL/versions/loquqFkT/moreculling-fabric-26.3-1.9.2.jar",
+        "version": "1.9.2"
+      },
+      "packet-fixer": {
+        "channel": "release",
+        "sha512": "8d3139b150ef591c62b086f553be212bc72eb4a32b0b1f8bb5cc069a9b79a85046d31b1147e5aaff23e4b69bb92c76445d41884657a7b652def25e2b73d61613",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/c7m1mi73/versions/dTKbGYbb/PacketFixer-fabric-3.3.6.jar",
+        "version": "3.3.6"
+      },
+      "sodium": {
+        "channel": "release",
+        "sha512": "d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b",
+        "side": "client",
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar",
+        "version": "mc26.3-0.9.4-fabric"
+      },
+      "xaeros-minimap": {
+        "channel": "release",
+        "sha512": "e1d2c59576032afb0dbff284d5af99d2641964430f8540e7f49dfb393cad18769546e38d6a7d5e3387cd54e81a6a4b405a0837affceb06cb9e883481f6899710",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/nlWMQvIZ/xaerominimap-fabric-26.3-26.6.3.jar",
+        "version": "fabric-26.3-26.6.3"
+      },
+      "xaeros-world-map": {
+        "channel": "release",
+        "sha512": "2ee42557b724817008e82161cc91ea103e7900301b7065ecd39d01e9c68f5726d0c7a58d7feec1170e39e4d3e0c617170c5c8232bb0c49d7c0bfae771d6a4815",
+        "side": "both",
+        "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/WcnIWnOg/xaeroworldmap-fabric-26.3-1.47.3.jar",
+        "version": "fabric-26.3-1.47.3"
       }
     }
   }

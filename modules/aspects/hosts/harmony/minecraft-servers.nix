@@ -69,13 +69,30 @@ let
     # Unpinned: follows the newest Minecraft release that every mod below has a build for.
     vanilla = {
 
+      # Every mod goes wherever Modrinth says it's supported: `side = "client"` only for the ones it
+      # marks unsupported on servers.
       mods = {
         appleskin = { };
+        badoptimizations.side = "client";
+        debugify = { };
+        # Asked for in the pack's installer, off by default: it's heavy on players' disks and CPUs.
+        distanthorizons.optional = true;
+        entityculling.side = "client";
         ferrite-core = { };
+        immediatelyfast.side = "client";
+        # Has no 26.4 build (nor does its libipn), so it can hold this world back a version.
+        inventory-profiles-next.side = "client";
+        iris.side = "client";
         jade = { };
         # JEI only publishes betas for new Minecraft versions for weeks after release.
         jei.channel = "beta";
+        krypton = { };
         lithium = { };
+        moreculling.side = "client";
+        packet-fixer = { };
+        sodium.side = "client";
+        xaeros-minimap = { };
+        xaeros-world-map = { };
       };
 
       pack = true;

@@ -27,6 +27,7 @@
   #       <slug> = { };     #   newest release build
   #       <slug>.channel = "beta"; # also accept beta (or "alpha") builds
   #       <slug>.side = "client";  # only players install it ("server": only the server; default "both")
+  #       <slug>.optional = true;  # with `pack`: players choose whether to install it (off by default)
   #     };
   #     gameVersion = "1.21.8"; # optional, with `mods`: pin Minecraft instead of tracking the
   #                             # newest release every mod supports
@@ -174,7 +175,13 @@
                     "${titleCase "-" name} – ${titleCase "." domain}";
 
                   loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
-                  mods = lib.mapAttrs (_: mod: { inherit (mod) sha512 side url; }) modsLock.${name}.mods;
+
+                  # `optional` isn't locked - it only changes the pack, not what gets resolved - and
+                  # only a listed mod can be optional, never a dependency something else needs.
+                  mods = lib.mapAttrs (slug: mod: {
+                    inherit (mod) sha512 side url;
+                    optional = world.mods.${slug}.optional or false;
+                  }) modsLock.${name}.mods;
                 };
               }
               ''
