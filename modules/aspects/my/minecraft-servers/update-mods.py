@@ -247,8 +247,32 @@ def main(spec_path, lock_path):
             print(f"{name}: {slug} removed")
 
     with open(lock_path, "w") as file:
-        json.dump(new_lock, file, indent=2, sort_keys=True)
-        file.write("\n")
+        file.write(prettier_json(new_lock) + "\n")
+
+
+def prettier_json(value):
+    """JSON laid out the way the repo's formatter (prettier, 120 columns) would, so a fresh lock passes
+    the format check as written - the scheduled workflow commits it without running `nix fmt`.
+
+    That only differs from `indent=2` for arrays (the `requiredBy` lists): prettier puts one on a single
+    line whenever that line fits.
+    """
+    lines = json.dumps(value, indent=2, sort_keys=True).split("\n")
+    out = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.endswith("["):
+            end = next(j for j in range(i + 1, len(lines)) if lines[j].lstrip().startswith("]"))
+            items = [item.strip().rstrip(",") for item in lines[i + 1 : end]]
+            one_line = line + ", ".join(items) + lines[end].lstrip()
+            if len(one_line) <= 120:
+                out.append(one_line)
+                i = end + 1
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
 
 
 if __name__ == "__main__":
