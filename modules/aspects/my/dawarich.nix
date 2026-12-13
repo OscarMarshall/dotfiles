@@ -73,18 +73,32 @@
           secretKeyBaseFile = config.age.secrets.dawarich-secret-key-base.path;
         };
 
-        systemd.services =
-          lib.genAttrs units (unit: {
+        systemd.services = lib.mkMerge [
+          (lib.genAttrs units (unit: {
             # Overlays the dataset on the module's StateDirectory inside each unit's own mount
             # namespace. (`sudo dawarich-rails …` runs outside it, so the console sees an empty
             # `storage/` - fine for user/admin fixes, not for touching files.)
             serviceConfig.BindPaths = [ "${dataDir}:/var/lib/dawarich" ];
-          })
-          // {
-            # The module's tmpfiles rule for this lands on the root disk underneath the bind mount,
-            # and the pool isn't imported when tmpfiles runs anyway - recreate it inside the dataset.
-            dawarich-init-db.preStart = "mkdir -p /var/lib/dawarich/imports/watched";
-          };
+          }))
+          {
+            dawarich-init-db = {
+              # The module's tmpfiles rule for this lands on the root disk underneath the bind
+              # mount, and the pool isn't imported when tmpfiles runs anyway - recreate it inside
+              # the dataset.
+              preStart = "mkdir -p /var/lib/dawarich/imports/watched";
+
+              # `db:seed` creates a `demo@dawarich.app` admin whose password is in Dawarich's public
+              # source. `ALLOW_EMAIL_PASSWORD_LOGIN` only holds while OIDC is on, which Dawarich
+              # decides from `OIDC_CLIENT_SECRET` being set - so if `dawarich.env` ever lost it,
+              # password login would quietly come back with that admin usable. Re-randomize its
+              # password on every start instead. Not deleted: the seed recreates it while no other
+              # user exists.
+              script = lib.mkAfter ''
+                rails runner 'User.find_by(email: "demo@dawarich.app")&.update!(password: SecureRandom.hex(32))'
+              '';
+            };
+          }
+        ];
       };
 
       secrets = { secrets, ... }: {
