@@ -32,6 +32,8 @@
   #                             # newest release every mod supports
   #     pack = true;            # optional, with `mods`: serve a self-updating client pack at
   #                             # https://<name>.minecraft.<domain> (see minecraft-servers/build-pack.py)
+  #     label = "Silverlight Vanilla"; # optional, with `pack`: the name players see for it (Prism
+  #                             # instance, server list); defaults to <name>
   #   };
   # `port` is kept separate (rather than read out of `server`) so DNS generation below never needs
   # a real `pkgs` at all. `modsLock` is the imported lock file `nix run .#update-minecraft-mods`
@@ -159,6 +161,17 @@
                   inherit name;
                   inherit (modsLock.${name}) gameVersion;
                   address = "${name}.minecraft.${domain}";
+
+                  # Also the zip's file name - see build-pack.py.
+                  label =
+                    let
+                      label = world.label or name;
+                    in
+                    assert lib.assertMsg (
+                      !lib.hasInfix "/" label
+                    ) "my.minecraft-servers: `${name}`'s `label` becomes a file name, so it can't contain `/`";
+                    label;
+
                   loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
                   mods = lib.mapAttrs (_: mod: { inherit (mod) sha512 side url; }) modsLock.${name}.mods;
                 };
