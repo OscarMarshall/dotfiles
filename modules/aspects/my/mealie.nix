@@ -111,7 +111,7 @@
 
       virtual-host = {
         inherit global port url;
-        group = "Media";
+        group = "Household";
         homepage.description = "Recipe manager & meal planner";
         host = host.name;
         icon = "mealie.svg";

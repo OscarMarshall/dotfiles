@@ -97,12 +97,15 @@
             }
             { "Getting help" = "help.md"; }
           ];
-          # Same string authentik.nix's own `open-group` binds - the one `virtual-host` group whose
+          # Same strings authentik.nix's own `open-groups` binds - the `virtual-host` groups whose
           # applications every `user`-group member (not just `admin`) is granted. That binding is
           # a `let` inside authentik.nix's `terranix` field, unreachable from here, so it's
           # repeated rather than shared; if the two ever disagree, the Services page lists
           # something people can't open (or omits something they can).
-          open-group = "Media";
+          open-groups = [
+            "Household"
+            "Media"
+          ];
           # The Services page as a whole (not just an include) - it's nothing but the table plus
           # a sentence, so there's no hand-written prose worth keeping in `docs/` for it.
           services-page = ''
@@ -112,12 +115,18 @@
             for a "server"; follow the guide link for step-by-step instructions.
 
             ${table [ "Service" "What it's for" "Address" "Guide" ] (
-              map (vh: [
-                "**${vh.label or vh.name}**"
-                vh.homepage.description or ""
-                "<https://${hostname-of vh}>"
-                (lib.optionalString (guide-for vh != null) "[Guide](${guide-for vh})")
-              ]) (lib.sortOn (vh: lib.toLower (vh.label or vh.name)) (lib.filter (vh: vh.group or null == open-group) virtual-host))
+              map
+                (vh: [
+                  "**${vh.label or vh.name}**"
+                  vh.homepage.description or ""
+                  "<https://${hostname-of vh}>"
+                  (lib.optionalString (guide-for vh != null) "[Guide](${guide-for vh})")
+                ])
+                (
+                  lib.sortOn (vh: lib.toLower (vh.label or vh.name)) (
+                    lib.filter (vh: lib.elem (vh.group or null) open-groups) virtual-host
+                  )
+                )
             )}
 
             Plex is the one exception to signing in with your account here — it uses your own
