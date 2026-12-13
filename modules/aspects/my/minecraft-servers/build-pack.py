@@ -133,7 +133,10 @@ def main(spec_path, bootstrap_path, out):
         ]:
             archive.writestr(zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0)), data)
 
-    zip_url = html.escape(f"{url}/instance.zip")
+    zip_url = f"{url}/instance.zip"
+    # Prism (11.0+) registers this scheme: it asks to confirm, downloads the zip and opens its usual
+    # import dialog. Older versions ignore the link, hence the paste-the-URL fallback.
+    prism_link = "prismlauncher://import?url=" + urllib.parse.quote(zip_url, safe="")
     write(
         f"{out}/index.html",
         f"""<!doctype html>
@@ -145,8 +148,12 @@ def main(spec_path, bootstrap_path, out):
 <h1>{html.escape(name)}</h1>
 <p>Minecraft {html.escape(spec["gameVersion"])} with Fabric. To play with the right version and mods, kept up to date for you:</p>
 <ol>
-  <li>Install <a href="https://prismlauncher.org">Prism Launcher</a> and sign in with your Microsoft account.</li>
-  <li>Click <b>Add Instance</b> &rarr; <b>Import</b>, paste <code>{zip_url}</code>, and click <b>OK</b>.</li>
+  <li>Install <a href="https://prismlauncher.org">Prism Launcher</a> (11.0 or newer) and sign in with your Microsoft account.</li>
+  <li>
+    <a href="{html.escape(prism_link)}" style="display: inline-block; margin: 0.25rem 0; padding: 0.5rem 1rem; border-radius: 0.375rem; background: #1b5e20; color: #fff; text-decoration: none; font-weight: 600">Open in Prism Launcher</a>,
+    then click <b>Yes</b> and <b>OK</b>.
+    <br><small>If nothing happens: in Prism, click <b>Add Instance</b> &rarr; <b>Import</b>, paste <code>{html.escape(zip_url)}</code>, and click <b>OK</b>.</small>
+  </li>
   <li>Launch it. It updates its mods each time it starts, and asks before moving to a new Minecraft version.</li>
 </ol>
 <p>The server is already in the multiplayer list.</p>
