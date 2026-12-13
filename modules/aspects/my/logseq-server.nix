@@ -212,6 +212,27 @@
             slug = client-id;
           };
 
+          # This provider's authorization flow: a consent screen on EVERY sign-in. With the
+          # implicit-consent flow the other providers use, opening a device link someone else
+          # started (`/application/o/device?code=...`) while logged in would silently hand THEIR
+          # copy of Logseq your tokens ("device code phishing"). Authentik's own explicit-consent
+          # flow doesn't stop that either: its consent stage is `expiring`, so after the first
+          # approval it skips the screen for weeks. This mirrors that flow's blueprint
+          # (`default-provider-authorization-explicit-consent`), with `always_require`.
+          authentik_flow.logseq-authorization = {
+            authentication = "require_authenticated";
+            designation = "authorization";
+            name = "logseq-authorization";
+            slug = "logseq-authorization";
+            title = "Allow Logseq";
+          };
+
+          authentik_flow_stage_binding.logseq-consent = {
+            order = 0;
+            stage = "\${authentik_stage_consent.logseq.id}";
+            target = "\${authentik_flow.logseq-authorization.uuid}";
+          };
+
           # Admins only - with no binding at all, any Authentik account (including one a Discord
           # login just enrolled) could sign in and store graphs here.
           authentik_policy_binding.logseq-admin = {
@@ -264,7 +285,7 @@
                 url = origin;
               }) origins;
 
-            authorization_flow = "\${data.authentik_flow.default-authorization-flow.id}";
+            authorization_flow = "\${authentik_flow.logseq-authorization.uuid}";
             client_id = client-id;
             client_type = "public";
 
@@ -281,6 +302,11 @@
             # exists, which harmony always has). Without one, tokens are HS256-signed with the
             # client secret, which the servers' RS256 check rejects.
             signing_key = "\${data.authentik_certificate_key_pair.signing.id}";
+          };
+
+          authentik_stage_consent.logseq = {
+            mode = "always_require";
+            name = "logseq-consent";
           };
         };
       };
