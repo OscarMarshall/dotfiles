@@ -1,4 +1,9 @@
-# Repository Overview
+# AGENTS.md
+
+Guidance for AI coding agents (Claude Code, Copilot, Codex, etc.) working in this repository. `CLAUDE.md` is a symlink
+to this file.
+
+## Repository Overview
 
 This is a personal NixOS configuration repository for multiple systems. It manages system configuration, services, and
 user environments using Nix flakes, Den/Dendritic, and Home Manager.
@@ -25,7 +30,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
   - **`aspects/`**: Den aspects organized by category
-    - **`defaults.nix`**: Default includes for all hosts/users (routes, home-manager, user creation, etc.)
+    - **`defaults.nix`**: Default includes for all hosts/users (routes, home-manager, user creation, etc.); forwards
+      `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager` config
+      from a host's aspects onto its users
     - **`hosts/`**: Host-specific aspects (one directory per host)
       - **`harmony/`**: harmony.nix, hardware-configuration.nix
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
@@ -171,7 +178,8 @@ the system type:
 ### NixOS Systems (harmony, melaan, tensoon)
 
 1. **Testing configuration**: `sudo nixos-rebuild test --flake .#<system>`
-2. **Building configuration**: `nixos-rebuild build --flake .#<system>`
+2. **Building configuration**: `nixos-rebuild build --flake .#<system>`, or without `nixos-rebuild`:
+   `nix build .#nixosConfigurations.<system>.config.system.build.toplevel`
 3. **Switching configuration**: `sudo nixos-rebuild switch --flake .#<system>`
 
 ### Updating Dependencies
@@ -199,7 +207,9 @@ Note: Build/switch commands typically require appropriate permissions and are ru
 - **Metadata**: `nix flake metadata` shows input information
 - **Build check (NixOS)**: `nixos-rebuild build --flake .#<host>` builds a NixOS configuration
 - **Build check (Home)**: `home-manager build --flake .#<home>` builds a home configuration
-- **Formatting**: `nix fmt` formats Nix code (configured via treefmt-nix)
+- **Formatting**: `nix fmt` formats everything (configured via treefmt-nix): nixfmt (strict, 120-column) for Nix files;
+  prettier (120-column, prose-wrap always) for everything else. Enforced by pre-commit hooks (installed automatically in
+  the dev shell via `nix develop`)
 
 CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 
@@ -250,7 +260,9 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 - **Aspect definition**: `den.aspects.<name> = { includes = [...]; os = {...}; nixos = {...}; homeManager = {...}; }`
 - **`user.description`**: Set `user.description = "Full Name"` in user aspects instead of repeating in `os`/`nixos` user
   configs
-- **Parametric aspects**: `my.<name> = params: { ... }` for configurable aspects
+- **Parametric aspects**: `my.<name> = params: { ... }` for configurable aspects, used as
+  `includes = [ (my.<name> { param = value; }) ];`. Use `{ host, lib, ... }:` as the aspect function signature when you
+  need conditional logic based on host properties (`host.graphical`, etc.)
 - **Host routing**: Use `<host>.provides.<user>` and `<user>.provides.<host>` for bidirectional config
 - **Conditional config**: Use `lib.optionals (host.<flag> or false) [ ... ]` / `lib.mkIf` for conditional config
 - **Taking parameters**: Use `den.lib.take.exactly` or `den.lib.take.atLeast` to extract specific context parameters
@@ -347,7 +359,7 @@ Each `my.*` aspect is a self-contained module that can be included by hosts or u
 
 ### Available Capabilities
 
-- **`nix` is available**: The Copilot environment has `nix` pre-installed. You can use it to:
+- **`nix`**: When `nix` is available in your environment, you can use it to:
   - Evaluate flake outputs: `nix flake show`, `nix flake metadata`
   - Check configuration syntax and evaluate expressions: `nix eval`
   - Build derivations to validate configuration: `nix build .#<output>`
@@ -424,7 +436,8 @@ agenix edit secrets/<name>.age
 **Adding a new template/generated secret:**
 
 1. Define a `generator` block in the relevant `secrets.<name>` entry (see existing aspects for examples).
-2. **Human step**: Run `agenix generate` to produce the template secret in `secrets/generated/`.
+2. Run `agenix generate && git add secrets/generated/` to produce the template secret in `secrets/generated/`.
+   Generators that read primitive secrets need the YubiKey, so this is usually a human step.
 
 **Rekeying after adding a host or changing secrets (human only):**
 
@@ -582,9 +595,8 @@ secrets, mint the Headscale preauth key, or observe a real CI run using the buil
 ## Documentation Update Policy
 
 Whenever making changes that affect documented behaviour (secrets architecture, adding hosts/users/services, changing
-build/deploy steps, modifying the aspect system), **always update both `README.md` and
-`.github/copilot-instructions.md`** in the same commit or PR. This ensures the documentation stays accurate for both
-human readers and AI agents working on this repository.
+build/deploy steps, modifying the aspect system), **always update both `README.md` and `AGENTS.md`** in the same commit
+or PR. This ensures the documentation stays accurate for both human readers and AI agents working on this repository.
 
 If a user's request contradicts existing documented conventions, update the documentation to reflect the new direction
 in the same change — documentation should always match the actual conventions in use, not prior ones.
