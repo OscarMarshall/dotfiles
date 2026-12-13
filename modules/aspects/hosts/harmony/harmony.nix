@@ -60,6 +60,14 @@
       (sonarr { administrators = [ "oscar" ]; })
       (storyteller { global = true; })
       (tautulli { })
+      # Terraform state on its own ZFS dataset, backed up offsite like the others.
+      (terranix {
+        stateDataset = {
+          backup = true;
+          name = "terranix";
+          pool = "metalminds";
+        };
+      })
       (zfs [ "metalminds" ])
       boot
       den.aspects.harmony.provides.minecraft-servers
@@ -82,7 +90,6 @@
       satisfactory-server
       ssh-server
       tailscale
-      terranix
       unpackerr
       vpn-confinement
     ];

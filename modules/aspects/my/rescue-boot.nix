@@ -26,6 +26,10 @@
 { inputs, ... }: {
   my.rescue-boot =
     {
+      # `{ config, pkgs }: [ ... ]` - host-built packages to add (e.g. a reinstall launcher). The
+      # initrd is close to `maxInitrdMiB` already, so keep these tiny: fetch big tools at runtime
+      # with `nix run` instead (see modules/aspects/hosts/tensoon/reinstall.nix).
+      extraPackages ? (_: [ ]),
       firmware ? [
         "iwlwifi-*"
         "intel/iwlwifi"
@@ -42,6 +46,7 @@
           build = rescue.config.system.build;
           bzImage = "${build.kernel}/${rescue.config.system.boot.loader.kernelFile}";
           espRescueDir = "${config.boot.loader.efi.efiSysMountPoint}/efi/rescue";
+          hostExtraPackages = extraPackages { inherit config pkgs; };
           # Fail the build (and CI) instead of overflowing the ESP.
           initrd = pkgs.runCommand "rescue-initrd" { } ''
             size=$(stat -L -c %s ${build.netbootRamdisk}/initrd)
@@ -84,17 +89,20 @@
                     man.enable = false;
                   };
 
-                  environment.systemPackages = with pkgs; [
-                    cryptsetup
-                    dosfstools
-                    efibootmgr
-                    gitMinimal
-                    gptfdisk
-                    nixos-install-tools
-                    pciutils
-                    rsync
-                    usbutils
-                  ];
+                  environment.systemPackages =
+                    with pkgs;
+                    [
+                      cryptsetup
+                      dosfstools
+                      efibootmgr
+                      gitMinimal
+                      gptfdisk
+                      nixos-install-tools
+                      pciutils
+                      rsync
+                      usbutils
+                    ]
+                    ++ hostExtraPackages;
 
                   # Only what's needed for networking and a working console (see `firmware` above).
                   hardware = {
@@ -147,6 +155,9 @@
 
                   services = {
                     getty.autologinUser = "root";
+                    # For the YubiKey (age-plugin-yubikey): it's the agenix master identity, so it
+                    # decrypts this repo's secrets - e.g. backup credentials during a reinstall.
+                    pcscd.enable = true;
                     # Replaces the Perl user/group activation script.
                     userborn.enable = true;
                   };
