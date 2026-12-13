@@ -25,9 +25,12 @@
   #     mods = {            # optional: Fabric mods by Modrinth slug, resolved into `modsLock`
   #       <slug> = { };     #   newest release build
   #       <slug>.channel = "beta"; # also accept beta (or "alpha") builds
+  #       <slug>.side = "client";  # only players install it ("server": only the server; default "both")
   #     };
   #     gameVersion = "1.21.8"; # optional, with `mods`: pin Minecraft instead of tracking the
   #                             # newest release every mod supports
+  #     pack = true;            # optional, with `mods`: serve a self-updating client pack at
+  #                             # https://<name>.minecraft.<domain> (see minecraft-servers/build-pack.py)
   #   };
   # `port` is kept separate (rather than read out of `server`) so DNS generation below never needs
   # a real `pkgs` at all. `modsLock` is the imported lock file `nix run .#update-minecraft-mods`
@@ -131,35 +134,85 @@
 
               symlinks = (server.symlinks or { }) // {
                 mods = pkgs.linkFarmFromDrvs "mods" (
-                  lib.mapAttrsToList (_: mod: pkgs.fetchurl { inherit (mod) sha512 url; }) locked.mods
+                  lib.mapAttrsToList (_: mod: pkgs.fetchurl { inherit (mod) sha512 url; }) (
+                    lib.filterAttrs (slug: _: side world slug != "client") locked.mods
+                  )
                 );
               };
             };
+          # Built from the same lock as the server, and with the Fabric Loader the server actually
+          # runs, so a player's game and the world can't disagree on a version.
+          pack =
+            name: world:
+            pkgs.runCommand "minecraft-pack-${name}"
+              {
+                nativeBuildInputs = [ pkgs.python3 ];
+                passAsFile = [ "spec" ];
+
+                spec = builtins.toJSON {
+                  inherit name;
+                  inherit (modsLock.${name}) gameVersion;
+                  address = "${name}.minecraft.${domain}";
+                  loaderVersion = config.services.minecraft-servers.servers.${name}.package.passthru.loader.loaderVersion;
+
+                  mods = lib.mapAttrs (slug: mod: {
+                    inherit (mod) sha512 url;
+                    side = side world slug;
+                  }) modsLock.${name}.mods;
+                };
+              }
+              ''
+                mkdir $out
+                python3 ${./minecraft-servers/build-pack.py} "$specPath" ${
+                  pkgs.fetchurl {
+                    hash = "sha256-qPuyTcYEJ46X9GiOgtPZGjGLmO/AjV2/y8vKtkQ9EWw=";
+                    url = "https://github.com/packwiz/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar";
+                  }
+                } $out
+              '';
+          side = world: slug: world.mods.${slug}.side or "both";
         in
         {
           imports = [ (inputs.nix-minecraft.nixosModules.minecraft-servers or { }) ];
           nixpkgs.overlays = [ (inputs.nix-minecraft.overlay or { }) ];
 
-          services.minecraft-servers = {
-            enable = true;
-            dataDir = "/metalminds/minecraft-worlds";
-            environmentFile = config.age.secrets."minecraft-servers.env".path;
-            eula = true;
-            openFirewall = true;
+          services = {
+            minecraft-servers = {
+              enable = true;
+              dataDir = "/metalminds/minecraft-worlds";
+              environmentFile = config.age.secrets."minecraft-servers.env".path;
+              eula = true;
+              openFirewall = true;
 
-            servers = lib.mapAttrs (
+              servers = lib.mapAttrs (
+                name: world:
+                let
+                  server = world.server pkgs;
+                in
+                server
+                // lib.optionalAttrs (world ? mods) (lockedServer name world server)
+                // {
+                  serverProperties = (server.serverProperties or { }) // {
+                    server-port = world.port;
+                  };
+                }
+              ) worlds;
+            };
+
+            # Static files on the world's own hostname - it already has an A record (`terranix`
+            # below) pointing here, and nginx.nix supplies the ACME/TLS defaults. Set directly rather
+            # than through the `virtual-host` quirk, which would also add a Homepage tile and an
+            # Authentik application; the pack has to stay public anyway, since packwiz-installer
+            # can't sign in.
+            nginx.virtualHosts = lib.mapAttrs' (
               name: world:
-              let
-                server = world.server pkgs;
-              in
-              server
-              // lib.optionalAttrs (world ? mods) (lockedServer name world server)
-              // {
-                serverProperties = (server.serverProperties or { }) // {
-                  server-port = world.port;
-                };
+              assert lib.assertMsg (world ? mods) "my.minecraft-servers: `${name}` has `pack` but no `mods`";
+              lib.nameValuePair "${name}.minecraft.${domain}" {
+                enableACME = true;
+                forceSSL = true;
+                root = pack name world;
               }
-            ) worlds;
+            ) (lib.filterAttrs (_: world: world.pack or false) worlds);
           };
 
           users.users = lib.genAttrs administrators (user: {

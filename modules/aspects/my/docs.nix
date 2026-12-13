@@ -59,11 +59,20 @@
               if worlds == { } then
                 "There are no Minecraft worlds running right now."
               else
-                table [ "World" "Address" ] (
-                  lib.mapAttrsToList (world: _: [
-                    world
-                    "`${world}.minecraft.${host.domain}`"
-                  ]) worlds
+                # A world with a client pack (`pack = true;` in my.minecraft-servers) is the one
+                # whose address also has an nginx vhost - that's where its Prism instance lives.
+                table [ "World" "Address" "Prism Launcher instance" ] (
+                  lib.mapAttrsToList (
+                    world: _:
+                    let
+                      address = "${world}.minecraft.${host.domain}";
+                    in
+                    [
+                      world
+                      "`${address}`"
+                      (if config.services.nginx.virtualHosts ? ${address} then "<https://${address}>" else "—")
+                    ]
+                  ) worlds
                 );
           };
           # Every hand-written page under `docs/guides/` is named after the `virtual-host.name` it

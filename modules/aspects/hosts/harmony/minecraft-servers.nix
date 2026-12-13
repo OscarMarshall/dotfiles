@@ -85,6 +85,7 @@ let
         mezzconfig.channel = "beta";
       };
 
+      pack = true;
       port = 25565;
 
       server = pkgs: {
