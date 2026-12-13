@@ -4,7 +4,9 @@
     "mods": {
       "architectury-api": {
         "channel": "release",
-        "requiredBy": ["rei"],
+        "requiredBy": [
+          "rei"
+        ],
         "sha512": "7965ed7140c9f50cfcf8cf9b415de90497ae44ea4fb6dfe21704c6eba4210d0a34a4a0b0b6baf8b3e9d3b1cb70d0df79ef1ba93d04b5557f09a754959ac9c8b0",
         "side": "both",
         "title": "Architectury API",
@@ -21,7 +23,9 @@
       },
       "cloth-config": {
         "channel": "release",
-        "requiredBy": ["rei"],
+        "requiredBy": [
+          "rei"
+        ],
         "sha512": "229c4801f8638b5ffb4db787c6a0095e2e34e0d76d6da5ee5582cae0cb496f246a4d6d017557f08bb34553cdc05910211b00e2f4ac18816338f0a7bc0c4a8947",
         "side": "both",
         "title": "Cloth Config API",
@@ -30,7 +34,11 @@
       },
       "fabric-api": {
         "channel": "release",
-        "requiredBy": ["architectury-api", "autowhitelist", "rei"],
+        "requiredBy": [
+          "architectury-api",
+          "autowhitelist",
+          "rei"
+        ],
         "sha512": "eb1a6b5fc9912c68409493f10f43c3b61adda1d789ede9c83b16d0a95a2eb96bd630472866e163960479eb1b4d1196d09ade5aadc9da62624e800640c706c4a9",
         "side": "both",
         "title": "Fabric API",
@@ -39,7 +47,9 @@
       },
       "fabric-language-kotlin": {
         "channel": "release",
-        "requiredBy": ["autowhitelist"],
+        "requiredBy": [
+          "autowhitelist"
+        ],
         "sha512": "abba59557a24f1a8d01d5d34106bea4ab3af5e20a3329ca09ec838247105eacdcadf8c6bbf8c94a7849623df6b28efab17dd6fbe3729a57c83af982db6e9aac7",
         "side": "both",
         "title": "Fabric Language Kotlin",
@@ -102,14 +112,16 @@
       "chunky": {
         "channel": "release",
         "sha512": "63d783de4a623302d058c246a9e4c73ad4272554283d97a2f6e3c0c9e6d65cf680f01922120846f4a0a5ef1d2650e43e26292c33d225651e0dc8c66f42a5a44e",
-        "side": "both",
+        "side": "server",
         "title": "Chunky",
         "url": "https://cdn.modrinth.com/data/fALzjamp/versions/4TTPJJVn/Chunky-Fabric-1.5.116.jar",
         "version": "1.5.116"
       },
       "cloth-config": {
         "channel": "release",
-        "requiredBy": ["moreculling"],
+        "requiredBy": [
+          "moreculling"
+        ],
         "sha512": "cc6b872837c1c9080a506293cc14dfc9144fa6bc1d0c28ad4cd8ecc88449e71353f30276f7b76078cf06f29cb4b63027c0062955f2ecefc80302f694aad421fc",
         "side": "client",
         "title": "Cloth Config API",
@@ -166,15 +178,19 @@
           "yacl",
           "zoomify"
         ],
-        "sha512": "de3cf06d71059aeaf57f8e24ef32ca32316ef0d97b499998797807c30d87509868dad221d752658d50f0a4940342cd4dbe11ded3aa7a04b8c9c3c2c2c86b6772",
+        "sha512": "a6ac1670aedadd2abd16c50f96f9df762c4ad91755beadebac0e7f7b4fe000ddcb36b166825e10ba1b4049ec2547facc15320d03c7d8303768a7f2cf3af83f6f",
         "side": "both",
         "title": "Fabric API",
-        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/nhe4QKNC/fabric-api-0.169.0%2B26.3.jar",
-        "version": "0.169.0+26.3"
+        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/wlxCP3za/fabric-api-0.169.4%2B26.3.jar",
+        "version": "0.169.4+26.3"
       },
       "fabric-language-kotlin": {
         "channel": "release",
-        "requiredBy": ["inventory-profiles-next", "libipn", "zoomify"],
+        "requiredBy": [
+          "inventory-profiles-next",
+          "libipn",
+          "zoomify"
+        ],
         "sha512": "abba59557a24f1a8d01d5d34106bea4ab3af5e20a3329ca09ec838247105eacdcadf8c6bbf8c94a7849623df6b28efab17dd6fbe3729a57c83af982db6e9aac7",
         "side": "client",
         "title": "Fabric Language Kotlin",
@@ -247,7 +263,9 @@
       },
       "libipn": {
         "channel": "release",
-        "requiredBy": ["inventory-profiles-next"],
+        "requiredBy": [
+          "inventory-profiles-next"
+        ],
         "sha512": "a580af93344e21f985c34e5bfe74361767a4ba49ced96d50c917d5008d9eb32e797e0ff68c010319c6116b6859fa5fb39544f4f78dd9f7892554340d86420abd",
         "side": "client",
         "title": "libIPN",
@@ -264,7 +282,9 @@
       },
       "mezzconfig": {
         "channel": "beta",
-        "requiredBy": ["jei"],
+        "requiredBy": [
+          "jei"
+        ],
         "sha512": "8438dcb7cd94af54b6ff20fb68da0157e8e8eae860a2d38e11fcd96a2ffa61af722f219af00bb78c53520ced919499b11698f40c915c7b09ff45f6d207695f96",
         "side": "both",
         "title": "MezzConfig",
@@ -305,7 +325,9 @@
       },
       "placeholder-api": {
         "channel": "release",
-        "requiredBy": ["modmenu"],
+        "requiredBy": [
+          "modmenu"
+        ],
         "sha512": "eb2bb31e51068aad2581b7864ea7b11b1209ba1c2b27551cd5837d9b312b818b73bb47c06374b46b99b73401c62c6b6c115f702c55aed6afd467ad8ad6448de4",
         "side": "client",
         "title": "Text Placeholder API",
@@ -339,7 +361,7 @@
       "spark": {
         "channel": "release",
         "sha512": "fbef8982187aa4d94f1a06a80839f4ce6ee0a332bfe19caa78ccc4131e775f8b1ce94364eacec01e0f4106ba1043bbc5879a37f75e7da89a9d63ee16b87572bc",
-        "side": "both",
+        "side": "server",
         "title": "spark",
         "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/9no1HuPN/spark-1.10.199-fabric.jar",
         "version": "1.10.199-fabric"
@@ -362,7 +384,9 @@
       },
       "yacl": {
         "channel": "release",
-        "requiredBy": ["zoomify"],
+        "requiredBy": [
+          "zoomify"
+        ],
         "sha512": "1972859c87846bccbb40cd5c13ca82ffd4542d403b22cac49c073ce8dceebbf7e0b100cb2531170fa1c00b887d0559603bc253321e80e54488a40772bb2eef2d",
         "side": "client",
         "title": "YetAnotherConfigLib (YACL)",

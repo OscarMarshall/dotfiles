@@ -75,20 +75,10 @@ let
       mods = {
         appleskin.optional.description = "Shows how much hunger and saturation food restores, on the hotbar.";
         badoptimizations.side = "client";
-
-        chunky.optional = {
-          default = false;
-          description = "Pre-generates terrain ahead of exploring. Only useful in single-player worlds.";
-        };
-
+        # Admin tools: pre-generating terrain (for Distant Horizons' far-off views, too) and profiling.
+        chunky.side = "server";
         debugify = { };
-
-        distanthorizons.optional = {
-          # Heavy on players' disks and CPUs, so it's opt-in.
-          default = false;
-          description = "Renders far-off terrain in simplified detail, for a much longer view distance. Demanding on CPU and disk.";
-        };
-
+        distanthorizons.optional.description = "Renders far-off terrain in simplified detail, for a much longer view distance. Demanding on CPU and disk.";
         dynamic-fps.side = "client";
         entityculling.side = "client";
         ferrite-core = { };
@@ -148,11 +138,7 @@ let
           side = "client";
         };
 
-        spark.optional = {
-          default = false;
-          description = "Performance profiler, for tracking down lag. Only needed when diagnosing problems.";
-        };
-
+        spark.side = "server";
         xaeros-minimap.optional.description = "A minimap in the corner of your screen, with waypoints.";
         xaeros-world-map.optional.description = "A full-screen map of everywhere you've explored.";
 
