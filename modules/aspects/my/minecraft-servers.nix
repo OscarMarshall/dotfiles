@@ -27,7 +27,10 @@
   #       <slug> = { };     #   newest release build
   #       <slug>.channel = "beta"; # also accept beta (or "alpha") builds
   #       <slug>.side = "client";  # only players install it ("server": only the server; default "both")
-  #       <slug>.optional = true;  # with `pack`: players choose whether to install it (off by default)
+  #       <slug>.optional = {   # with `pack`: players choose whether to install it, in the pack's
+  #         description = "...";  #   installer, which shows this next to the mod's name
+  #         default = false;      #   optional, default true: whether it starts ticked
+  #       };
   #     };
   #     gameVersion = "1.21.8"; # optional, with `mods`: pin Minecraft instead of tracking the
   #                             # newest release every mod supports
@@ -179,8 +182,25 @@
                   # `optional` isn't locked - it only changes the pack, not what gets resolved - and
                   # only a listed mod can be optional, never a dependency something else needs.
                   mods = lib.mapAttrs (slug: mod: {
-                    inherit (mod) sha512 side url;
-                    optional = world.mods.${slug}.optional or false;
+                    inherit (mod)
+                      sha512
+                      side
+                      title
+                      url
+                      ;
+
+                    optional =
+                      let
+                        # Dependencies aren't listed, so they're never optional.
+                        listed = world.mods.${slug} or { };
+                      in
+                      if listed ? optional then
+                        {
+                          inherit (listed.optional) description;
+                          default = listed.optional.default or true;
+                        }
+                      else
+                        null;
                   }) modsLock.${name}.mods;
                 };
               }

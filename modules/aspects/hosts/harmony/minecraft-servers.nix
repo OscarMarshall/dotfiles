@@ -70,29 +70,96 @@ let
     vanilla = {
 
       # Every mod goes wherever Modrinth says it's supported: `side = "client"` only for the ones it
-      # marks unsupported on servers.
+      # marks unsupported on servers. Players can opt out of anything that isn't an optimization or a
+      # bug fix (`optional` - only the pack asks; the server always runs its share).
       mods = {
-        appleskin = { };
+        appleskin.optional.description = "Shows how much hunger and saturation food restores, on the hotbar.";
         badoptimizations.side = "client";
+
+        chunky.optional = {
+          default = false;
+          description = "Pre-generates terrain ahead of exploring. Only useful in single-player worlds.";
+        };
+
         debugify = { };
-        # Asked for in the pack's installer, off by default: it's heavy on players' disks and CPUs.
-        distanthorizons.optional = true;
+
+        distanthorizons.optional = {
+          # Heavy on players' disks and CPUs, so it's opt-in.
+          default = false;
+          description = "Renders far-off terrain in simplified detail, for a much longer view distance. Demanding on CPU and disk.";
+        };
+
+        dynamic-fps.side = "client";
         entityculling.side = "client";
         ferrite-core = { };
         immediatelyfast.side = "client";
+
         # Has no 26.4 build (nor does its libipn), so it can hold this world back a version.
-        inventory-profiles-next.side = "client";
-        iris.side = "client";
-        jade = { };
-        # JEI only publishes betas for new Minecraft versions for weeks after release.
-        jei.channel = "beta";
+        inventory-profiles-next = {
+          optional.description = "Inventory sorting, auto-refilling hotbar stacks, and saved gear profiles.";
+          side = "client";
+        };
+
+        iris = {
+          optional.description = "Shader pack support. Does nothing until you pick a shader pack in Video Settings.";
+          side = "client";
+        };
+
+        jade.optional.description = "Shows what you're looking at - block, mob, or machine contents - in a tooltip.";
+
+        jei = {
+          # JEI only publishes betas for new Minecraft versions for weeks after release.
+          channel = "beta";
+          optional.description = "Browse every item and look up its crafting recipes and uses.";
+        };
+
         krypton = { };
+
+        lambdynamiclights = {
+          optional.description = "Torches and other light sources light up the area around you while held.";
+          side = "client";
+        };
+
         lithium = { };
+
+        modmenu = {
+          optional.description = "Lists your mods and opens their settings from the title and pause screens.";
+          side = "client";
+        };
+
         moreculling.side = "client";
+
+        mouse-tweaks = {
+          optional.description = "Faster inventory handling: drag to split or move stacks, scroll to move items.";
+          side = "client";
+        };
+
         packet-fixer = { };
+
+        reeses-sodium-options = {
+          optional.description = "A cleaner, searchable layout for the Video Settings screen.";
+          side = "client";
+        };
+
         sodium.side = "client";
-        xaeros-minimap = { };
-        xaeros-world-map = { };
+
+        sodium-extra = {
+          optional.description = "Extra video settings: per-particle and animation toggles, fog, an FPS counter, and more.";
+          side = "client";
+        };
+
+        spark.optional = {
+          default = false;
+          description = "Performance profiler, for tracking down lag. Only needed when diagnosing problems.";
+        };
+
+        xaeros-minimap.optional.description = "A minimap in the corner of your screen, with waypoints.";
+        xaeros-world-map.optional.description = "A full-screen map of everywhere you've explored.";
+
+        zoomify = {
+          optional.description = "A key to zoom in, like a spyglass.";
+          side = "client";
+        };
       };
 
       pack = true;
