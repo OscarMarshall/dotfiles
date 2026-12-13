@@ -99,7 +99,6 @@
 
       secrets = {
         jellyfin-api-key = {
-          intermediary = true;
           rekeyFile = ../../../secrets/jellyfin-api-key.age;
 
           settings = {
@@ -116,18 +115,14 @@
         # free (see seerr.nix's own `seerr-oidc-client-secret` for the same pattern).
         jellyfin-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
         # Fed into the `moonbase` `jellyfin_plugin_configuration`'s `SeerrWebhookSecret` below - the
         # shared secret Seerr must present (as a query param) when it calls Moonbase's own webhook.
-        # `intermediary`: only ever consumed as a Terraform `variable` inside this same file, unlike
-        # `jellyfin-api-key` above (also read by homepage.nix) or `seerr-oidc-client-secret`
-        # (seerr.nix, also `LoadCredential`ed into its own systemd unit).
+        # Only ever consumed as a Terraform `variable` inside this same file.
         moonfin-seerr-webhook-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = "variable";
         };
       };

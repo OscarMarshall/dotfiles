@@ -386,7 +386,6 @@ in
         # this same admin account (my.terranix below), so one secret now serves both consumers.
         beszel-password = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = true;
         };
 

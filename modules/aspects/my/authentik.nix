@@ -156,7 +156,6 @@
         # under the cap while still well past any reasonable brute-force floor.
         authentik-mailgun-smtp-password = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 21";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
@@ -172,7 +171,6 @@
         # one.
         authentik-token = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = true;
         };
 
@@ -200,7 +198,6 @@
         # (not `= true;`) because it's only ever consumed as a Terraform `variable`, never by a
         # NixOS service directly - see modules/terranix.nix's header comment on the two modes.
         discord-client-secret = {
-          intermediary = true;
           rekeyFile = ../../../secrets/discord-client-secret.age;
           settings.terraform = "variable";
         };

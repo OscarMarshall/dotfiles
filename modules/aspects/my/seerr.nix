@@ -193,7 +193,6 @@ in
         # through the UI post-setup.
         seerr-api-key = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 16";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
