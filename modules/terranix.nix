@@ -33,11 +33,10 @@
 #                                        its own `terranix` field and references
 #                                        `"\${var.<env-var-for name>}"`.
 #
-# Every such secret, across every aspect on a host, is collected below into that host's own
-# `"${host.name}-tf.env"` generated secret (create/update it like any other generated secret:
-# `agenix generate -a && agenix rekey -a`) - `terraformWrapper.prefixText` decrypts and sources it
-# automatically before every `nix run .#<hostname>-tf*` invocation, so there's no manual per-secret
-# `source <(agenix -d ...)` step to remember (or to add to) when a new aspect starts contributing a
+# Every such secret is deployed to the host like any other (so it can't be `intermediary` - an
+# assertion below enforces that), and `load-terraform-secrets` reads each one's own
+# `/run/agenix/<name>` into its env var before every `nix run .#<hostname>-tf*` and every
+# `<hostname>-tf-apply` run. Nothing else to regenerate or rekey when an aspect starts contributing a
 # credential.
 #
 # `settings.terraform = "variable"` secrets can end up in Terraform's STATE file in plaintext once
@@ -55,6 +54,26 @@
 let
   # kebab-case -> SCREAMING_SNAKE_CASE, e.g. `cloudflare-api-token` -> `CLOUDFLARE_API_TOKEN`.
   env-var-for = secret: lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] secret);
+  # Shell that exports every `settings.terraform`-flagged secret in `age-secrets` (a host's NixOS
+  # `config.age.secrets`) from its decrypted file. Fails loudly on an unreadable one - not
+  # deployed yet, or not running as root - instead of letting a provider fail later on a missing
+  # credential. `$(< file)` drops trailing newlines, which is what every provider wants anyway.
+  load-terraform-secrets = age-secrets: ''
+    load_terraform_secret() {
+      if [ ! -r "$2" ]; then
+        echo "Cannot read $2 (for $1) - not deployed to this host yet, or not running as root?" >&2
+        exit 1
+      fi
+      export "$1=$(< "$2")"
+    }
+    ${lib.concatStrings (
+      lib.mapAttrsToList (
+        name: sec: "load_terraform_secret ${terraform-env-var-for name sec} ${lib.escapeShellArg sec.path}
+"
+      ) (terraform-secrets-of age-secrets)
+    )}'';
+  # Hoisted for the same reason - the wrapper reads each host's own `age.secrets` from here.
+  nixos-configurations = config.flake.nixosConfigurations;
   # The actual env var a `settings.terraform`-flagged secret surfaces as, per the two modes
   # documented above.
   terraform-env-var-for =
@@ -64,11 +83,8 @@ let
   # `null`. Returns `null` for anything not opted in, `true`/`"variable"` (or whatever else
   # `settings.terraform` was set to) otherwise.
   terraform-mode-of = sec: sec.settings.terraform or null;
-  # Collects every `settings.terraform`-flagged secret, across every aspect on a host, into that
-  # host's own `"${host.name}-tf.env"` generated secret - lives outside any single aspect (like
-  # virtual-host.nix/port-forward.nix's consumers) since it's shared plumbing, not owned by any one
-  # service. `os` (not `nixos`) so this works identically whichever platform a future
-  # terraform-contributing host runs.
+  # The per-host Terraform plumbing (state, secrets, apply service) - lives outside any single
+  # aspect since it's shared, not owned by any one service.
   terraform-secrets-aspect =
     { applyAtBoot, stateDataset }:
     { host, ... }:
@@ -97,7 +113,12 @@ let
     in
     lib.optionalAttrs (stateDataset != null) { dataset = stateDataset; }
     // {
-      nixos = { pkgs, ... }: {
+      nixos = { config, pkgs, ... }: {
+        assertions = lib.mapAttrsToList (name: sec: {
+          assertion = !sec.intermediary;
+          message = "age.secrets.${name} has settings.terraform set, so Terraform reads it from ${sec.path} - drop `intermediary = true` so it's deployed there.";
+        }) (terraform-secrets-of config.age.secrets);
+
         systemd = {
           services =
             lib.optionalAttrs (stateDataset != null) {
@@ -207,32 +228,9 @@ let
                       ln -sf ${terraform-config-json} "$workdir/config.tf.json"
                       ln -sf ${lock-file} "$workdir/.terraform.lock.hcl"
                       cd "$workdir"
-                      # `source`d directly (like the wrapper's own prefixText) rather than loaded via
-                      # systemd's `EnvironmentFile=` - this file's values are `printf %q`-quoted for a
-                      # real shell to `source`, and systemd's own EnvironmentFile parser isn't guaranteed
-                      # to agree with bash's `%q` output for every possible value (e.g. its ANSI-C
-                      # `$'...'` form for unusual bytes) - sourcing it with the same shell that wrote it
-                      # avoids relying on two parsers agreeing.
-                      #
-                      # Fails fast with an explicit message instead of silently continuing, unlike the
-                      # wrapper's own (interactively-run, human-watched) prefixText:
-                      # `open-tofu-state-passphrase` is unconditionally `settings.terraform =
-                      # "variable"`-flagged (see its own comment), so this file is in practice always
-                      # both present and readable by the time this unit runs (agenix activation
-                      # decrypts it synchronously during system activation, well before any triggered
-                      # unit's ExecStart starts) - if it's NOT readable, that's a real, unexpected
-                      # problem (not a normal transient state), and letting the script fall through into
-                      # `tofu init`/`plan` would just fail later with a confusing "missing credentials"
-                      # error instead of pointing at the actual cause.
-                      decrypted_env_file="/run/agenix/${tf-package-name}.env"
-                      if [ ! -r "$decrypted_env_file" ]; then
-                        echo "Cannot read $decrypted_env_file - secrets not decrypted yet?" >&2
-                        exit 1
-                      fi
-                      set -a
-                      # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
-                      source "$decrypted_env_file"
-                      set +a
+                      # agenix activation decrypts these synchronously, before any triggered unit
+                      # starts - an unreadable one here is a real problem, not a transient state.
+                      ${load-terraform-secrets config.age.secrets}
                       ${pkgs.opentofu}/bin/tofu init -input=false -lockfile=readonly
 
                       # One full plan -> destroy-check -> apply cycle. Return codes: 0 success, 1 a
@@ -352,60 +350,12 @@ let
         ];
       };
 
-      secrets =
-        {
-          config,
-          lib,
-          secrets,
-          ...
-        }:
-        let
-          terraform-secrets = lib.filterAttrs (_: sec: terraform-mode-of sec != null) config.age.secrets;
-        in
-        {
-          # This key's PRESENCE must be unconditional, even though `terraform-secrets` (its VALUE
-          # depends on it) is empty exactly when only `open-tofu-state-passphrase` above is
-          # flagged - making it conditional on `terraform-secrets != { }` would mean
-          # `config.age.secrets`'s own key set depends on whether THIS module contributes this SAME
-          # key, which depends on scanning `config.age.secrets`'s key set - "infinite recursion
-          # encountered". A value may safely depend on the fully-merged `config.age.secrets` (lazy
-          # evaluation handles that fine); a key's PRESENCE may not.
-          "${host.name}-tf.env".generator = {
-            dependencies = lib.mapAttrs (name: _: secrets.${name}) terraform-secrets;
-
-            script =
-              {
-                lib,
-                decrypt,
-                deps,
-                ...
-              }:
-              lib.concatMapStrings (name: ''
-                # %q (not a plain "%s") shell-quotes the decrypted value before it lands in the
-                # generated env file - this file gets `source`d (see terraformWrapper.prefixText
-                # below), so an unescaped value containing `$`, backticks, `\`, or `"` would be
-                # reinterpreted by the shell instead of reproduced literally.
-                #
-                # Decrypted into a variable and checked first: a failed decrypt inside the printf's
-                # own `$(...)` (e.g. a YubiKey touch that timed out) just yields "", silently
-                # writing an empty credential that only surfaces later as a provider auth error.
-                value="$(${decrypt} ${lib.escapeShellArg deps.${name}.file})" || exit 1
-                if [ -z "$value" ]; then
-                  echo ${lib.escapeShellArg "decrypting ${name} gave an empty value"} >&2
-                  exit 1
-                fi
-                printf '${terraform-env-var-for name terraform-secrets.${name}}=%q\n' "$value"
-              '') (lib.attrNames terraform-secrets);
-          };
-
-          # Always present (not left to opt in) - it backs `terraform.encryption` below, which every
-          # `<host>-tf` gets unconditionally (see that field's own comment for why).
-          open-tofu-state-passphrase = {
-            generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
-            intermediary = true;
-            settings.terraform = "variable";
-          };
-        };
+      # Always present (not left to opt in) - it backs `terraform.encryption` below, which every
+      # `<host>-tf` gets unconditionally (see that field's own comment for why).
+      secrets.open-tofu-state-passphrase = {
+        generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 32";
+        settings.terraform = "variable";
+      };
 
       # Encrypts every `<host>-tf` state/plan at rest (OpenTofu's built-in state encryption, stable
       # since 1.8 - pinned opentofu is 1.12.3) - added repo-wide here, not per-aspect, since ANY
@@ -461,6 +411,7 @@ let
         variable.OPEN_TOFU_STATE_PASSPHRASE.sensitive = true;
       };
     };
+  terraform-secrets-of = lib.filterAttrs (_: sec: terraform-mode-of sec != null);
   # Read from the file's own top-level `config` (closed over here, not re-requested) for the same
   # reason dns.nix's `perSystem` does the same for `config.flake.nixosConfigurations`: `config` is
   # ALSO the name flake-parts binds to each per-system module's own (different) result, so if
@@ -544,21 +495,14 @@ in
           terraformWrapper = {
             package = pkgs.opentofu;
 
-            # Reads the ALREADY-decrypted copy at `/run/agenix/<name>` rather than decrypting the
-            # raw secret itself - standard NixOS agenix activation puts every `age.secrets` entry
+            # Reads the ALREADY-decrypted copies at `/run/agenix/<name>` rather than decrypting the
+            # raw secrets itself - standard NixOS agenix activation puts every `age.secrets` entry
             # there automatically, using the host's OWN SSH key (`age.identityPaths`, e.g.
             # /etc/ssh/ssh_host_ed25519_key), same as every other secret the host already decrypts
-            # unattended at boot. This only works ON the host the secret belongs to (e.g.
-            # `nix run .#harmony-tf` run on harmony itself, never off-host) - state now lives on
-            # that host's own ZFS dataset too (see `state-dir`/`backend.local.path` above),
-            # so there's no longer a reason to support running this anywhere else.
-            #
-            # `-r`, not `-f`: `open-tofu-state-passphrase` is unconditionally
-            # `settings.terraform = "variable"`-flagged (see its own comment), so this file is in
-            # practice always generated for every host - the real gap this guards is the file
-            # existing but not yet being READABLE (e.g. run before this host's own agenix
-            # activation has decrypted it), where `-f` would pass and `source` would fail with a
-            # confusing permission error instead of cleanly skipping.
+            # unattended at boot. This only works ON the host the secrets belong to (e.g.
+            # `nix run .#harmony-tf` run on harmony itself, never off-host) - state lives on that
+            # host too (see `state-dir`/`backend.local.path` above), so there's no reason to support
+            # running this anywhere else.
             prefixText = ''
               # Jellyfin's own API isn't concurrency-safe for plugin-management calls - confirmed
               # live: two plugin installs running in the same parallel plan/apply raced Jellyfin's
@@ -590,13 +534,7 @@ in
               export TF_PLUGIN_CACHE_DIR="/var/cache/${key}"
               mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
-              decrypted_env_file="/run/agenix/${host-name}-tf.env"
-              if [ -r "$decrypted_env_file" ]; then
-                set -a
-                # shellcheck disable=SC1090 # dynamic path is intentional - see decrypted_env_file above
-                source "$decrypted_env_file"
-                set +a
-              fi
+              ${load-terraform-secrets nixos-configurations.${host-name}.config.age.secrets}
             '';
           };
 
@@ -609,7 +547,7 @@ in
           # (nothing worth keeping lives here - state is at `backend.local.path`), and distinct from
           # the apply service's own `RuntimeDirectory` (`/run/<host>-tf`), which systemd wipes out
           # from under anything else using it. Root-only, like everything else this touches (the
-          # 0400 `/run/agenix/<host>-tf.env`, the root-owned state dir, the shared plugin cache
+          # 0400 `/run/agenix/*` secrets, the root-owned state dir, the shared plugin cache
           # below) - a non-root run stops right at terranix's own `mkdir -p` of this, before
           # `prefixText` gets a chance to, instead of failing confusingly mid-plan as it used to.
           workdir = "/run/${key}-cli";
