@@ -1,5 +1,4 @@
-# Uploads a folder in the user's home (e.g. Pictures, where Noctalia saves screenshots) to Immich
-# every 15 minutes with the official CLI, so it lands in the Immich library - which harmony backs
+# Uploads a folder in the user's home (e.g. Pictures) to Immich every 15 minutes with the official CLI, so it lands in the Immich library - which harmony backs
 # up - and the host's own backup can skip it. `immich upload` hashes local files and asks the
 # server which it already has, so each run only uploads new ones; it never deletes anything, and
 # skips hidden folders (e.g. .Trash-1000).
@@ -21,6 +20,9 @@
       folder,
       # Immich's public URL; the CLI discovers the API endpoint from it.
       url,
+      # Optional glob, relative to any depth of `folder`, for files to leave alone (e.g.
+      # "Screenshots/**"); the CLI takes only one, matched as `**/<ignore>`.
+      ignore ? null,
     }:
     {
       homeManager =
@@ -42,16 +44,22 @@
                   "PROTON_PASS_LINUX_KEYRING=${config.home.sessionVariables.PROTON_PASS_LINUX_KEYRING}"
                 ];
 
-                ExecStart = lib.escapeShellArgs [
-                  (lib.getExe' config.services.proton-pass-agent.package "pass-cli")
-                  "run"
-                  "--"
-                  (lib.getExe' pkgs.immich-cli "immich")
-                  "upload"
-                  "--recursive"
-                  "--no-progress"
-                  directory
-                ];
+                ExecStart = lib.escapeShellArgs (
+                  [
+                    (lib.getExe' config.services.proton-pass-agent.package "pass-cli")
+                    "run"
+                    "--"
+                    (lib.getExe' pkgs.immich-cli "immich")
+                    "upload"
+                    "--recursive"
+                    "--no-progress"
+                  ]
+                  ++ lib.optionals (ignore != null) [
+                    "--ignore"
+                    ignore
+                  ]
+                  ++ [ directory ]
+                );
 
                 Type = "oneshot";
               };
