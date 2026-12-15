@@ -30,9 +30,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
   - **`aspects/`**: Den aspects organized by category
-    - **`defaults.nix`**: Default includes for all hosts/users (routes, home-manager, user creation, etc.); forwards
-      `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager` config
-      from a host's aspects onto its users
+    - **`defaults.nix`**: Default includes for all hosts/users (host-user routing, home-manager, user creation, etc.);
+      forwards `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager`
+      config from a host's aspects onto its users
     - **`hosts/`**: Host-specific aspects (one directory per host)
       - **`harmony/`**: harmony.nix, hardware-configuration.nix
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
