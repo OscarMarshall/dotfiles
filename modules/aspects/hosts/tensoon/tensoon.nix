@@ -33,7 +33,7 @@
             '';
 
             # Still preserved locally, just not worth backing up (or restoring on a reinstall):
-            # - Pictures: uploaded to Immich (my.immich-upload below, backed up from harmony); the
+            # - Pictures: uploaded to Immich (my.immich-upload, in users/oscar/tensoon.nix; backed up from harmony); the
             #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg). Screenshots, in
             #   Pictures/Screenshots, are neither uploaded nor backed up - they stay local only.
             # - Downloads, and old journal logs.
@@ -62,14 +62,6 @@
       # BORE scheduler (desktop responsiveness under load), LTO, built for x86-64-v3 (AVX2/FMA/BMI2); covered by the
       # binary cache. Plain latest/latest-lto use EEVDF, not BORE.
       (cachyos-kernel { variant = "bore-lto-x86_64-v3"; })
-      # Pictures into harmony's Immich - which is why the `persist` backup above can skip
-      # ~/Pictures - except the screenshots Noctalia saves to Pictures/Screenshots.
-      (immich-upload {
-        apiKey = "pass://Personal/Immich API Key - Auto Upload/API Key";
-        folder = "Pictures";
-        ignore = "Screenshots/**";
-        url = "https://immich.silverlight.nexus";
-      })
       # 24/32 of harmony's threads - see the same comment in melaan.nix.
       (remote-builder {
         # MagicDNS name - see the same comment in melaan.nix.
