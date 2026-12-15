@@ -10,9 +10,5 @@
       ignore = "Screenshots/**";
       url = "https://immich.silverlight.nexus";
     })
-    # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
-    # `persist` backup can skip it. The folder pairing is a one-time step in the client (see
-    # my/nextcloud-client.nix): local ~/Documents <-> remote /Documents.
-    my.nextcloud-client
   ];
 }

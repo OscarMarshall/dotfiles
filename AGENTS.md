@@ -38,8 +38,7 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
       - **`tensoon/`**: tensoon.nix, hardware-configuration.nix, disk.nix (disko layout)
     - **`users/`**: User-specific aspects (one directory per user)
-      - **`oscar/`**: oscar.nix, zen-browser.nix, tensoon.nix (oscar's tensoon-only config, e.g. immich-upload,
-        nextcloud-client)
+      - **`oscar/`**: oscar.nix, zen-browser.nix, tensoon.nix (oscar's tensoon-only config, e.g. immich-upload)
       - **`adelline/`**: adelline.nix
     - **`my/`**: Reusable aspects in the `my` namespace
       - Core: boot.nix, locale.nix, nix.nix, fonts.nix

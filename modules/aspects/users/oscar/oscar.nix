@@ -82,6 +82,10 @@ in
         my.ghostty
         my.halloy
         my.moonfin
+        # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
+        # `persist` backup can skip it. The folder pairing is a one-time step in the client on each
+        # machine (see my/nextcloud-client.nix): local ~/Documents <-> remote /Documents.
+        my.nextcloud-client
         my.orca-slicer
         my.prism-launcher
         my.programmer-dvorak
