@@ -75,9 +75,11 @@ in
       ]
       ++ lib.optionals (scope.graphical or false) [
         # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
-        # `persist` backup can skip it. Logging in is a one-time step on each machine (see
+        # `persist` backup can skip it. Fully set up at login, password included (see
         # my/nextcloud-client.nix).
         (my.nextcloud-client {
+          # One app password for every machine - see my/nextcloud-client.nix.
+          appPassword = "pass://Personal/Nextcloud App Password/password";
           folder = "Documents";
           remoteFolder = "/Documents";
           url = "https://nextcloud.harmony.silverlight.nexus";
