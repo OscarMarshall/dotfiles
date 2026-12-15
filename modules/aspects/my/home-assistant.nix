@@ -156,9 +156,9 @@ in
               install -m600 "$CREDENTIALS_DIRECTORY/secrets.yaml" "${config.services.home-assistant.configDir}/secrets.yaml"
             '';
 
-            # Upstream's module already orders this `after` postgresql.target once `recorder.db_url`
-            # is a postgresql:// URL, but doesn't require it. The target (not just the service)
-            # also covers `postgresql-setup`, which creates the role and database above.
+            # Upstream's module always orders this `after` postgresql.target, but doesn't require
+            # it. The target (not just the service) also covers `postgresql-setup`, which creates
+            # the role and database above.
             requires = [ "postgresql.target" ];
             serviceConfig.LoadCredential = "secrets.yaml:${config.age.secrets.home-assistant-secrets.path}";
           };
