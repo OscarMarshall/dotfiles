@@ -10,7 +10,7 @@
 #   client, so drop this aspect to stop syncing for good.
 # - It refuses a non-empty local folder, so on a machine where `folder` already has files, move
 #   them out, rerun it (below) or log out and back in, then move them back in to be uploaded. It
-#   doesn't create the remote folder either.
+#   doesn't create the remote folder either - the password service below does.
 # - Never while the client runs (an ExecCondition skips it then): it would forward these options to
 #   the running instance, which then quits on "already exists". So to rerun it after fixing a
 #   non-empty folder: `systemctl --user stop nextcloud-client`, then
@@ -36,7 +36,8 @@
     {
       # Relative to the user's home.
       folder,
-      # Path on the server, e.g. "/Documents". Must already exist there.
+      # Path on the server, e.g. "/Documents" (one level; created if missing when `appPassword` is
+      # set).
       remoteFolder,
       # e.g. "https://nextcloud.example.com".
       url,
@@ -59,34 +60,58 @@
           # prefix of the matching account in nextcloud.cfg.
           syncPassword = pkgs.writeShellScript "nextcloud-client-sync-password" ''
             set -euo pipefail
+            cfg=${lib.escapeShellArg "${config.xdg.configHome}/Nextcloud/nextcloud.cfg"}
             # Exact string comparison, not a regex: `<n>\url=<url>`, with or without a trailing /.
-            id=$(${lib.getExe pkgs.gawk} -v want=${lib.escapeShellArg (lib.removeSuffix "/" url)} '
+            id=$([ -f "$cfg" ] && ${lib.getExe pkgs.gawk} -v want=${lib.escapeShellArg (lib.removeSuffix "/" url)} '
               {
                 i = index($0, "\\url=")
                 n = substr($0, 1, i - 1)
                 v = substr($0, i + 5)
                 if (i > 1 && n ~ /^[0-9]+$/ && (v == want || v == want "/")) { print n; exit }
               }
-            ' ${lib.escapeShellArg "${config.xdg.configHome}/Nextcloud/nextcloud.cfg"})
+            ' "$cfg" || true)
             if [ -z "$id" ]; then
               echo "no ${url} account in nextcloud.cfg yet" >&2
               exit 1
             fi
             key=${lib.escapeShellArg "${userId}:${lib.removeSuffix "/" url}/:"}"$id"
+            restart=
 
             # `|| true`: no entry yet is just a mismatch.
             current=$(${secret-tool} lookup user "$key" server Nextcloud type plaintext || true)
-            if [ "$current" = "$NEXTCLOUD_APP_PASSWORD" ]; then
-              exit 0
+            if [ "$current" != "$NEXTCLOUD_APP_PASSWORD" ]; then
+              printf '%s' "$NEXTCLOUD_APP_PASSWORD" | ${secret-tool} store \
+                --label=${lib.escapeShellArg "Nextcloud ${userId}@${url}"} \
+                user "$key" server Nextcloud type plaintext
+              echo "Updated the app password in the keyring"
+              restart=1
             fi
 
-            printf '%s' "$NEXTCLOUD_APP_PASSWORD" | ${secret-tool} store \
-              --label=${lib.escapeShellArg "Nextcloud ${userId}@${url}"} \
-              user "$key" server Nextcloud type plaintext
-            echo "Updated the app password in the keyring"
-            # A no-op at login (the client isn't up yet). --no-block: this unit is ordered before
-            # the client, so waiting for its restart job here would deadlock.
-            ${lib.getExe' pkgs.systemd "systemctl"} --user try-restart --no-block nextcloud-client.service
+            # The client's own setup doesn't create the remote folder, and syncs nothing (404s) until
+            # it exists. MKCOL: 201 = created, 405 = already there. The credentials go to curl as a
+            # config file on stdin (printf is a builtin), never in an argv.
+            pw=''${NEXTCLOUD_APP_PASSWORD//\\/\\\\}
+            pw=''${pw//\"/\\\"}
+            status=$(printf 'user = "%s:%s"\n' ${lib.escapeShellArg userId} "$pw" |
+              ${lib.getExe pkgs.curl} -sS -K - -X MKCOL -o /dev/null -w '%{http_code}' \
+                ${lib.escapeShellArg "${lib.removeSuffix "/" url}/remote.php/dav/files/${userId}${remoteFolder}"})
+            case "$status" in
+              201)
+                echo "Created ${remoteFolder} on the server"
+                restart=1
+                ;;
+              405) ;;
+              *)
+                echo "Creating ${remoteFolder} on the server failed: HTTP $status" >&2
+                exit 1
+                ;;
+            esac
+
+            if [ -n "$restart" ]; then
+              # A no-op at login (the client isn't up yet). --no-block: this unit is ordered before
+              # the client, so waiting for its restart job here would deadlock.
+              ${lib.getExe' pkgs.systemd "systemctl"} --user try-restart --no-block nextcloud-client.service
+            fi
           '';
         in
         lib.mkMerge [
