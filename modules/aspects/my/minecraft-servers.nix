@@ -159,7 +159,6 @@
                 passAsFile = [ "spec" ];
 
                 spec = builtins.toJSON {
-                  inherit name;
                   inherit (modsLock.${name}) gameVersion;
                   address = "${name}.minecraft.${domain}";
 

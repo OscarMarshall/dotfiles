@@ -22,7 +22,8 @@ is pulled in too, transitively, and locked with `requiredBy` (the mods that need
 how Nix tells it apart from a listed mod. A dependency takes the most permissive channel of the mods
 that need it as its limit, preferring the most stable build within it (JEI's beta-only mezzconfig
 comes along on JEI's `beta`, but Fabric API stays `release` while it has one), and their side: `client` or
-`server` only if every one of them is, `both` otherwise. Dependencies Modrinth marks `embedded` are
+`server` only if every one of them is, `both` otherwise. A listed mod keeps its own side, and it is
+an error for that side to miss a mod that needs it. Dependencies Modrinth marks `embedded` are
 already inside the jar, `optional` ones are left to be listed by hand, and ones with no build at all
 for the world's loader are another loader's (a version published for several lists all of theirs).
 
@@ -157,6 +158,12 @@ def resolve(modrinth, mods, game_version):
                     loosest_channel([channel for _, channel, _ in needers]),
                     combined_side({side for _, _, side in needers}),
                     sorted(needer for needer, _, _ in needers),
+                )
+            elif combined_side({new_wanted[slug][1]} | {side for _, _, side in needers}) != new_wanted[slug][1]:
+                # A listed mod keeps the side it's listed with, so it must reach every mod needing it.
+                sys.exit(
+                    f"{slug} is listed with side {new_wanted[slug][1]!r}, but"
+                    f" {', '.join(f'{needer} ({side})' for needer, _, side in needers)} requires it"
                 )
         if new_wanted == wanted:
             return picks, missing
