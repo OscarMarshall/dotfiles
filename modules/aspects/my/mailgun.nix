@@ -26,7 +26,6 @@
 {
   my.mailgun = { host, ... }: {
     secrets.mailgun-api-key = {
-      intermediary = true;
       rekeyFile = ../../../secrets/mailgun-api-key.age;
       settings.terraform = true;
     };

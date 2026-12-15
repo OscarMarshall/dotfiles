@@ -22,6 +22,7 @@
       # cached upstream. Not the -x86_64-v3 build: same uncached ZFS problem, for no measurable kernel gain.
       (cachyos-kernel { })
       (collabora-online { })
+      (dawarich { global = true; })
       (docs { global = true; })
       (home-assistant { global = true; })
       (immich {
