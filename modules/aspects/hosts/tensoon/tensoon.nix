@@ -36,6 +36,8 @@
             # - Pictures: uploaded to Immich (my.immich-upload above, backed up from harmony); the
             #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg).
             # - Downloads, and old journal logs.
+            # - Per-mount trash folders (`.Trash-<uid>`, e.g. ~/Pictures/.Trash-1000) at any depth:
+            #   a pattern without a leading `/` matches anywhere.
             # - Steam's client runtime and caches, which it re-downloads (~4 GiB) - except config
             #   (logins, library folders, controller configs) and userdata (settings, local
             #   saves). The `!` re-includes only work because `Steam/*` excludes the children,
@@ -47,6 +49,7 @@
               "${snapshot}/home/oscar/Downloads"
               "${snapshot}/home/oscar/Pictures"
               "${snapshot}/var/log/journal"
+              ".Trash-*"
             ];
 
             # Keep an idle laptop from suspending mid-upload (a closed lid still suspends: logind
