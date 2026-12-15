@@ -83,11 +83,9 @@
       };
 
       secrets = { secrets, ... }: {
-        # `intermediary` like romm.nix's: the host only reads it through `mealie.env` below; on its
-        # own it just feeds Authentik's side via a Terraform `variable`.
+        # Read by Mealie through `mealie.env` below, and by Terraform for Authentik's side.
         mealie-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = "variable";
         };
 

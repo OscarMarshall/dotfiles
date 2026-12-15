@@ -395,16 +395,16 @@ generated `config.tf.json`. The bare `nix run .#<host>-tf` (no suffix) **applies
 
 **The `nix run .#<host>-tf*` commands only work when run as root on the host itself** (e.g.
 `sudo nix run .#harmony-tf.plan` on harmony, never from a dev laptop or CI) - the wrapper's working directory
-(`/run/<host>-tf-cli`), plugin cache, state and decrypted secrets env file are all root-owned. Both Terraform state and
-the decrypted secrets env file are host-local now, not repo- or YubiKey-backed -
+(`/run/<host>-tf-cli`), plugin cache, state and decrypted secrets are all root-owned. Both Terraform state and the
+decrypted secrets are host-local, not repo- or YubiKey-backed -
 
 - **State**: lives on the host's own ZFS dataset (`backend.local.path` in `modules/terranix.nix`), not committed to git.
   Moving it requires a one-time `tofu init -migrate-state`, done by hand.
 - **Secrets**: a `settings.terraform`-flagged secret (see that convention documented at the top of
-  `modules/terranix.nix`) is collected into `<host>-tf.env`, decrypted unattended to `/run/agenix/<host>-tf.env` by the
-  host's own agenix activation (same as any other secret on that host) - no YubiKey needed there. AI agents running
-  these commands only have this available when working directly on the host (e.g. over SSH); running them from a repo
-  checkout elsewhere will silently skip secrets and then fail on missing provider credentials.
+  `modules/terranix.nix`) is deployed to `/run/agenix/<name>` by the host's own agenix activation like any other secret
+  (so it can't be `intermediary` - an assertion enforces that), and the wrapper and apply service read each one into its
+  env var - no YubiKey needed there. AI agents running these commands only have this available when working directly on
+  the host (e.g. over SSH); anywhere else the wrapper stops at the first secret it can't read.
 
 **Automated apply**: `harmony-tf-apply.service` (a systemd oneshot, `wantedBy multi-user.target` + `restartTriggers` on
 the generated config and lock file) plans and applies automatically whenever a `nixos-rebuild switch` changes anything

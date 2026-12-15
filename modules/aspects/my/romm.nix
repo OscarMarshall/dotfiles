@@ -136,11 +136,9 @@
       };
 
       secrets = { secrets, ... }: {
-        # `intermediary` like storyteller.nix's: the host only ever reads it through `romm.env`
-        # below; on its own it just feeds Authentik's side via a Terraform `variable`.
+        # Read by RomM through `romm.env` below, and by Terraform for Authentik's side.
         romm-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = "variable";
         };
 

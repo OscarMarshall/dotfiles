@@ -156,7 +156,6 @@
         # under the cap while still well past any reasonable brute-force floor.
         authentik-mailgun-smtp-password = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -base64 21";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
@@ -167,12 +166,11 @@
 
         # Consumed both by `authentik.env` below (so Authentik mints it as `akadmin`'s API token
         # on first boot, under the DIFFERENT env var name that bootstrap mechanism expects) and,
-        # via `settings.terraform = true;`, by harmony's shared Terraform env (as `AUTHENTIK_TOKEN`)
+        # via `settings.terraform = true;`, by Terraform (as `AUTHENTIK_TOKEN`)
         # - see the `terranix` field's comment for why a bootstrap token rather than a UI-created
         # one.
         authentik-token = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = true;
         };
 
@@ -200,7 +198,6 @@
         # (not `= true;`) because it's only ever consumed as a Terraform `variable`, never by a
         # NixOS service directly - see modules/terranix.nix's header comment on the two modes.
         discord-client-secret = {
-          intermediary = true;
           rekeyFile = ../../../secrets/discord-client-secret.age;
           settings.terraform = "variable";
         };
