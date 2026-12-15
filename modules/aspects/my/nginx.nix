@@ -116,7 +116,10 @@
                     # is `url` staying host-scoped, with `global-url` merely an alias alongside it.
                     serverAliases = lib.optionals (vh.global or false && url != global-url) [ global-url ];
                   }
-                  // lib.optionalAttrs (vh ? port) {
+                  # A `protected` vhost with no `port` (e.g. docs.nix's static site, served off its own
+                  # `root`) still gets the `"/"` location - just without a proxyPass - so the
+                  # forward-auth config below has somewhere to attach.
+                  // lib.optionalAttrs (vh ? port || vh.protected or false) {
                     locations = {
                       "/" = {
                         extraConfig =
@@ -170,7 +173,7 @@
                         # exact location. Omitting the URI makes nginx forward $request_uri verbatim,
                         # which every location here is "/" (matches the whole path) so this is a
                         # no-op for every other backend already relying on the old behavior.
-                        proxyPass = "http://${vh.upstreamHost or "127.0.0.1"}:${toString vh.port}";
+                        proxyPass = lib.mkIf (vh ? port) "http://${vh.upstreamHost or "127.0.0.1"}:${toString vh.port}";
                         # recommendedProxySettings clears the Connection header (`proxy_set_header
                         # Connection "";`), which breaks WebSocket upgrades. Backends that use them
                         # (e.g. Immich's real-time updates) opt in via `websockets = true;` on their
