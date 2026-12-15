@@ -74,6 +74,16 @@ in
         userAspect
       ]
       ++ lib.optionals (scope.graphical or false) [
+        # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
+        # `persist` backup can skip it. Logging in is a one-time step on each machine (see
+        # my/nextcloud-client.nix).
+        (my.nextcloud-client {
+          folder = "Documents";
+          remoteFolder = "/Documents";
+          url = "https://nextcloud.harmony.silverlight.nexus";
+          # harmony's user_oidc maps this from the Authentik username (my/nextcloud.nix).
+          userId = "oscar";
+        })
         den.aspects.oscar.provides.zen-browser
         my.catppuccin
         my.chart-manager
@@ -82,10 +92,6 @@ in
         my.ghostty
         my.halloy
         my.moonfin
-        # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
-        # `persist` backup can skip it. The folder pairing is a one-time step in the client on each
-        # machine (see my/nextcloud-client.nix): local ~/Documents <-> remote /Documents.
-        my.nextcloud-client
         my.orca-slicer
         my.prism-launcher
         my.programmer-dvorak

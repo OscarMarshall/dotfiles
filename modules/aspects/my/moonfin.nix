@@ -87,6 +87,15 @@
               install -Dm444 assets/icons/moonfin.png $out/share/icons/hicolor/512x512/apps/org.moonfin.linux.png
             '';
 
+            # Native Linux builds keep the offline-downloads database at ~/Documents/Moonfin/DB,
+            # while the downloads themselves already go to the app's own data folder. The Flatpak
+            # branch keeps the database there too (preserved below), and copies an existing
+            # ~/Documents one over on first launch - after which ~/Documents/Moonfin can go.
+            postPatch = ''
+              substituteInPlace lib/data/database/offline_database_location.dart \
+                --replace-fail "if (!PlatformDetection.isFlatpak) {" "if (false) {"
+            '';
+
             # `version: 3.0.0+30000156` -> "3.0.0".
             version = lib.head (builtins.match ".*\nversion: ([^+\n]+).*" (builtins.readFile "${src}/pubspec.yaml"));
 
