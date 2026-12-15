@@ -1,5 +1,6 @@
-# Uploads a folder in the user's home (e.g. Pictures) to Immich every 15 minutes with the official CLI, so it lands in the Immich library - which harmony backs
-# up - and the host's own backup can skip it. `immich upload` hashes local files and asks the
+# Uploads a folder in the user's home (e.g. Pictures) to Immich every 15 minutes with the official
+# CLI, so it lands in the Immich library - which harmony backs up - and the host's own backup can
+# skip it. `immich upload` hashes local files and asks the
 # server which it already has, so each run only uploads new ones; it never deletes anything, and
 # skips hidden folders (e.g. .Trash-1000).
 #
