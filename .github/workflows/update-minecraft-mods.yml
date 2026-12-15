@@ -49,6 +49,9 @@ jobs:
         run: |
           set -o pipefail
           nix run .#update-minecraft-mods | tee "$RUNNER_TEMP/changes.txt"
+          # The updater writes plain `json.dump` output; format it the way the format check expects
+          # (prettier puts short `requiredBy` lists on one line), so the PR passes from its first commit.
+          nix fmt
 
       # Only a lock that actually builds gets a PR: fetching every jar checks each sha512, and
       # building each server checks the locked game version exists in nix-minecraft. This is also
