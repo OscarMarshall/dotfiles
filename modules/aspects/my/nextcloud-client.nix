@@ -9,10 +9,12 @@
 #   hence the `-` on ExecStart. It also re-adds the account at next login if it's removed in the
 #   client, so drop this aspect to stop syncing for good.
 # - It refuses a non-empty local folder, so on a machine where `folder` already has files, move
-#   them out, `systemctl --user start nextcloud-client-setup` (or log out and back in), then move
-#   them back in to be uploaded. It doesn't create the remote folder either.
-# - Never while the client runs: it would forward these options to the running instance, which
-#   then quits on "already exists". Hence login-only, unlike the password below.
+#   them out, rerun it (below) or log out and back in, then move them back in to be uploaded. It
+#   doesn't create the remote folder either.
+# - Never while the client runs (an ExecCondition skips it then): it would forward these options to
+#   the running instance, which then quits on "already exists". So to rerun it after fixing a
+#   non-empty folder: `systemctl --user stop nextcloud-client`, then
+#   `systemctl --user start nextcloud-client-setup nextcloud-client`.
 #
 # `nextcloud-client-password` (with `appPassword`) keeps the keyring entry the client reads its
 # login from equal to that app password in Proton Pass - at login, and every 15 minutes - so Pass
@@ -98,6 +100,10 @@
               Install.WantedBy = [ "graphical-session.target" ];
 
               Service = {
+                # Never while the client runs - see the top of this file. Also covers a Home Manager
+                # switch that changes this unit, and the password service pulling it in.
+                ExecCondition = "${lib.getExe' pkgs.bash "bash"} -c '! ${lib.getExe' pkgs.systemd "systemctl"} --user --quiet is-active nextcloud-client.service'";
+
                 ExecStart =
                   "-"
                   + lib.escapeShellArgs [
@@ -160,6 +166,10 @@
                   Before = [ "nextcloud-client.service" ];
                   Description = "Sync the Nextcloud app password from Proton Pass into the keyring";
                   PartOf = [ "graphical-session.target" ];
+                  # Ordering only binds jobs queued together, and a Home Manager switch starts new
+                  # units one at a time - without this, the first run raced the setup and found no
+                  # account. On the timer it's a no-op: the setup skips itself while the client runs.
+                  Wants = [ "nextcloud-client-setup.service" ];
                 };
               };
 
