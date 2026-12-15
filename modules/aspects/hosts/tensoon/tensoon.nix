@@ -33,7 +33,7 @@
             '';
 
             # Still preserved locally, just not worth backing up (or restoring on a reinstall):
-            # - Pictures: uploaded to Immich (my.immich-upload, in users/oscar/tensoon.nix; backed up from harmony); the
+            # - Pictures: uploaded to Immich (my.immich-upload, in users/oscar/oscar.nix; backed up from harmony); the
             #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg). Screenshots, in
             #   Pictures/Screenshots, are neither uploaded nor backed up - they stay local only.
             # - Documents: synced to harmony's Nextcloud (my.nextcloud-client, in

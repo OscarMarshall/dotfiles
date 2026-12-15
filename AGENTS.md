@@ -38,7 +38,7 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
       - **`tensoon/`**: tensoon.nix, hardware-configuration.nix, disk.nix (disko layout)
     - **`users/`**: User-specific aspects (one directory per user)
-      - **`oscar/`**: oscar.nix, zen-browser.nix, tensoon.nix (oscar's tensoon-only config, e.g. immich-upload)
+      - **`oscar/`**: oscar.nix, zen-browser.nix
       - **`adelline/`**: adelline.nix
     - **`my/`**: Reusable aspects in the `my` namespace
       - Core: boot.nix, locale.nix, nix.nix, fonts.nix
@@ -125,9 +125,9 @@ included in `defaults.nix`):
 - `oscar.provides.harmony` provides user config specific to a host
 - `harmony.provides.oscar` provides host config specific to a user
 
-Example: `den.aspects.oscar.provides.tensoon` (`users/oscar/tensoon.nix`) holds Oscar's tensoon-only settings. Prefer it
-over a host-level include for config that is really the user's (their own secrets, files or accounts): a host's
-`homeManager` config is projected onto every user of that host.
+Example: `den.aspects.oscar.provides.tensoon` would hold Oscar's tensoon-only settings. Prefer it over a host-level
+include for config that is really the user's (their own secrets, files or accounts): a host's `homeManager` config is
+projected onto every user of that host.
 
 ### Host Flags
 

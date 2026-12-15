@@ -147,7 +147,7 @@ in
             };
 
             # Not straight into ~/Pictures (Noctalia's default), which my.immich-upload sends to Immich
-            # on tensoon - its `ignore` skips this subfolder. Noctalia creates it on first save.
+            # - its `ignore` skips this subfolder. Noctalia creates it on first save.
             screenshot.directory = "~/Pictures/Screenshots";
 
             # Session panel: only these four buttons (replaces Noctalia's default set). Lock-and-suspend
