@@ -30,9 +30,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
   - **`aspects/`**: Den aspects organized by category
-    - **`defaults.nix`**: Default includes for all hosts/users (routes, home-manager, user creation, etc.); forwards
-      `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager` config
-      from a host's aspects onto its users
+    - **`defaults.nix`**: Default includes for all hosts/users (host-user routing, home-manager, user creation, etc.);
+      forwards `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager`
+      config from a host's aspects onto its users
     - **`hosts/`**: Host-specific aspects (one directory per host)
       - **`harmony/`**: harmony.nix, hardware-configuration.nix
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
@@ -45,9 +45,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - Services: nginx.nix, minecraft-servers.nix, paperless.nix, plex.nix, jellyfin.nix, prowlarr.nix,
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix
       - Containers: profilarr.nix
-      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, umbriel.nix (wlroots/SceneFX compositor),
-        noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
-      - Utilities: auto-upgrade.nix, auto-login.nix, host-flag.nix, routes.nix
+      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
+        umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
+      - Utilities: auto-upgrade.nix, auto-login.nix
       - Applications: emacs/, git.nix, gpg.nix, ssh-client.nix, ssh-server.nix
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via
         `programs.mcp`)
@@ -119,12 +119,15 @@ configuration and can accept parameters (e.g., `qbittorrent { administrators = [
 
 ### Aspect Routing
 
-The `my.routes` aspect (included in defaults) enables bidirectional aspect dependencies:
+Den routes `provides.<name>` keys between users and hosts (the user-to-host half via `den.batteries.mutual-provider`,
+included in `defaults.nix`):
 
 - `oscar.provides.harmony` provides user config specific to a host
 - `harmony.provides.oscar` provides host config specific to a user
 
-Example: `den.aspects.oscar.provides.harmony` could contain Oscar's harmony-specific settings.
+Example: `den.aspects.oscar.provides.tensoon` would hold Oscar's tensoon-only settings. Prefer it over a host-level
+include for config that is really the user's (their own secrets, files or accounts): a host's `homeManager` config is
+projected onto every user of that host.
 
 ### Host Flags
 

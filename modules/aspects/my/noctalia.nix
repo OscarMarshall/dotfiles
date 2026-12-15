@@ -52,7 +52,7 @@ in
       })
     ];
 
-    homeManager = { config, pkgs, ... }: {
+    homeManager = { pkgs, ... }: {
       programs.noctalia = {
         enable = true;
         package = noctaliaPackage pkgs;
@@ -63,9 +63,9 @@ in
         # editor geometry, and wallpaper.last (Noctalia's own recently-used history - fine to lose
         # on tensoon's per-boot state wipe).
         #
-        # wallpaper.default/.monitors below point at ~/Pictures/wallpaper.jpg - an ordinary file the
-        # user drops in by hand, not something Home Manager manages, so there's no /nix/store path
-        # to rot under GC.
+        # wallpaper.default/.monitors below point at noctalia-wallpaper.jpg in this repo (its store
+        # path is referenced by the Home Manager generation, so it lives as long as that does) -
+        # not ~/Pictures, which isn't backed up (tensoon.nix's `persist` job excludes it).
         settings = {
           # Bar layout: audio visualiser + media on the left, date/weather/notifications in the
           # centre; right side is keyboard-layout + caffeine + system indicators (the clipboard,
@@ -146,6 +146,10 @@ in
               "English (programmer Dvorak)" = "DV";
             };
 
+            # Not straight into ~/Pictures (Noctalia's default), which my.immich-upload sends to Immich
+            # - its `ignore` skips this subfolder. Noctalia creates it on first save.
+            screenshot.directory = "~/Pictures/Screenshots";
+
             # Session panel: only these four buttons (replaces Noctalia's default set). Lock-and-suspend
             # locks first, then runs power.suspend (plain S3; hibernation is disabled, see tensoon.nix).
             # Variants: the everyday action is primary, logout is
@@ -206,8 +210,8 @@ in
           # The only monitor tensoon's laptop panel identifies as. `default` is what a fresh
           # settings.toml (see comment above) starts from after every reboot's tmpfs wipe.
           wallpaper = {
-            default.path = "${config.home.homeDirectory}/Pictures/wallpaper.jpg";
-            monitors.eDP-1.path = "${config.home.homeDirectory}/Pictures/wallpaper.jpg";
+            default.path = "${./noctalia-wallpaper.jpg}";
+            monitors.eDP-1.path = "${./noctalia-wallpaper.jpg}";
           };
 
           weather.unit = "imperial";
