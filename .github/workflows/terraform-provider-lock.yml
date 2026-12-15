@@ -61,8 +61,8 @@ jobs:
           extraPullNames: nix-community
 
       # Deliberately NOT `nix run .#<host>-tf.init`/`.terraform` - both go through the same wrapped
-      # `tofu` binary, whose prefixText (modules/terranix.nix) sources the host's decrypted
-      # `<host>-tf.env`, which CI has no age identity for. Building the generated config.tf.json
+      # `tofu` binary, whose prefixText (modules/terranix.nix) reads the host's decrypted
+      # `/run/agenix/*` secrets, which CI doesn't have. Building the generated config.tf.json
       # directly and driving a plain `opentofu` binary bypasses the wrapper - and its secret
       # handling - entirely; `init -upgrade` never needed provider credentials anyway (see the
       # header comment above).

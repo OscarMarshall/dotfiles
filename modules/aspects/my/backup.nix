@@ -46,8 +46,7 @@ in
       # bucket - see the per-host-bucket discussion this aspect was built from), so its secret
       # name - and therefore its `rekeyFile` - has to be too. Without `-${host.name}`, a second
       # host including this aspect would rekey the exact same `secrets/backup-b2-*.age` file
-      # harmony uses, silently handing it a key that has no access to ITS bucket. Same fix
-      # terranix.nix already applies to `"${host.name}-tf.env"`, for the same reason.
+      # harmony uses, silently handing it a key that has no access to ITS bucket.
       #
       # `b2-application-key` (below, no per-host suffix) deliberately does NOT get this treatment
       # - it authenticates Terraform against the ONE Backblaze account every host shares, so
@@ -247,15 +246,13 @@ in
           # Never add deleteFiles, deleteBuckets, deleteKeys, bypassGovernance (lifts the Object
           # Lock below) or writeKeys (lets it mint a key with any capability). Pair it with the
           # plain `accountApplicationKeyId` above, not a second secret, then `agenix
-          # rekey -a`. `intermediary` because nothing reads this directly - only the generator
-          # below, which exposes it under B2_APPLICATION_KEY (modules/terranix.nix derives that
+          # rekey -a`. Terraform reads it as B2_APPLICATION_KEY (modules/terranix.nix derives that
           # env var straight from this secret's own name).
           #
           # Deliberately shared across every host that includes this aspect (no `-${host.name}`
           # suffix) - see this file's header comment for why that's correct here, unlike
           # `backupKeySecretName` below.
           b2-application-key = {
-            intermediary = true;
             rekeyFile = ../../../secrets/b2-application-key.age;
             settings.terraform = true;
           };
@@ -302,8 +299,7 @@ in
                   deps,
                   ...
                 }:
-                # Decrypted into a variable and checked first, like terranix.nix's `<host>-tf.env`
-                # generator: a failed decrypt inside printf's own `$(...)` (e.g. a YubiKey touch that
+                # Decrypted into a variable and checked first: a failed decrypt inside printf's own `$(...)` (e.g. a YubiKey touch that
                 # timed out) yields "", and agenix generate never revisits the empty key it saved.
                 ''
                   key="$(${decrypt} ${lib.escapeShellArg deps.${backupKeySecretName}.file})" || exit 1

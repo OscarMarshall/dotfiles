@@ -245,11 +245,8 @@ in
           };
         };
 
-      # `settings.terraform = "variable";` (not just any secret) - it now feeds a Terraform
-      # `variable` (modules/terranix.nix's two modes) as well as Immich's own `environmentFile`-
-      # style secret consumption below, so it's NOT `intermediary` - unlike a secret that ONLY ever
-      # feeds a Terraform `variable`, this one is ALSO read directly by `services.immich` below via
-      # its own decrypted file, so it has to be materialized as a real host secret.
+      # Feeds a Terraform `variable` (modules/terranix.nix's two modes) and is also read directly by
+      # `services.immich` below.
       secrets.immich-oidc-client-secret = {
         generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
         settings.terraform = "variable";

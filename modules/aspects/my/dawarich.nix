@@ -104,11 +104,9 @@
       secrets = { secrets, ... }: {
         dawarich-archive-encryption-key.generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 64";
 
-        # `intermediary` like romm.nix's: the host reads it only through `dawarich.env`; on its own
-        # it feeds Authentik's side via a Terraform `variable`.
+        # Read by Dawarich through `dawarich.env`, and by Terraform for Authentik's side.
         dawarich-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
-          intermediary = true;
           settings.terraform = "variable";
         };
 

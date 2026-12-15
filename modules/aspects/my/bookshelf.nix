@@ -202,7 +202,6 @@ let
       secrets = { secrets, ... }: {
         ${apiKeySecret} = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 16";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
