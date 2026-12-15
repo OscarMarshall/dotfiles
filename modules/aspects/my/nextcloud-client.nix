@@ -16,7 +16,7 @@
 #   non-empty folder: `systemctl --user stop nextcloud-client`, then
 #   `systemctl --user start nextcloud-client-setup nextcloud-client`.
 #
-# `nextcloud-client-password` (with `appPassword`) keeps the keyring entry the client reads its
+# `nextcloud-client-password` keeps the keyring entry the client reads its
 # login from equal to that app password in Proton Pass - at login, and every 15 minutes - so Pass
 # is the source of truth. The client only reads the keyring at startup (a 401 later makes it ask
 # for a browser login instead), so when the entry changes it also restarts the client. Rotating:
@@ -34,18 +34,16 @@
 { lib, ... }: {
   my.nextcloud-client =
     {
+      # `pass://<vault>/<item>/<field>` reference to a Nextcloud app password.
+      appPassword,
       # Relative to the user's home.
       folder,
-      # Path on the server, e.g. "/Documents" (one level; created if missing when `appPassword` is
-      # set).
+      # Path on the server, e.g. "/Documents" (one level; created if missing).
       remoteFolder,
       # e.g. "https://nextcloud.example.com".
       url,
       # The Nextcloud user ID (not the display name).
       userId,
-      # Optional `pass://<vault>/<item>/<field>` reference to a Nextcloud app password; without it,
-      # log in from the tray icon once per machine.
-      appPassword ? null,
     }:
     { user, ... }: {
       homeManager =
@@ -75,7 +73,6 @@
               exit 1
             fi
             key=${lib.escapeShellArg "${userId}:${lib.removeSuffix "/" url}/:"}"$id"
-            restart=
 
             # `|| true`: no entry yet is just a mismatch.
             current=$(${secret-tool} lookup user "$key" server Nextcloud type plaintext || true)
@@ -84,22 +81,24 @@
                 --label=${lib.escapeShellArg "Nextcloud ${userId}@${url}"} \
                 user "$key" server Nextcloud type plaintext
               echo "Updated the app password in the keyring"
-              restart=1
+              # Right away, before anything below can fail: a later run finds the keyring already
+              # matching and wouldn't restart. A no-op at login (the client isn't up yet).
+              # --no-block: this unit is ordered before the client, so waiting for its restart job
+              # here would deadlock.
+              ${lib.getExe' pkgs.systemd "systemctl"} --user try-restart --no-block nextcloud-client.service
             fi
 
             # The client's own setup doesn't create the remote folder, and syncs nothing (404s) until
-            # it exists. MKCOL: 201 = created, 405 = already there. The credentials go to curl as a
-            # config file on stdin (printf is a builtin), never in an argv.
+            # it exists (then retrying by itself every ~20s). MKCOL: 201 = created, 405 = already
+            # there. The credentials go to curl as a config file on stdin (printf is a builtin), never
+            # in an argv.
             pw=''${NEXTCLOUD_APP_PASSWORD//\\/\\\\}
             pw=''${pw//\"/\\\"}
             status=$(printf 'user = "%s:%s"\n' ${lib.escapeShellArg userId} "$pw" |
               ${lib.getExe pkgs.curl} -sS -K - -X MKCOL -o /dev/null -w '%{http_code}' \
                 ${lib.escapeShellArg "${lib.removeSuffix "/" url}/remote.php/dav/files/${userId}${remoteFolder}"})
             case "$status" in
-              201)
-                echo "Created ${remoteFolder} on the server"
-                restart=1
-                ;;
+              201) echo "Created ${remoteFolder} on the server" ;;
               405) ;;
               *)
                 echo "Creating ${remoteFolder} on the server failed: HTTP $status" >&2
@@ -107,63 +106,17 @@
                 ;;
             esac
 
-            if [ -n "$restart" ]; then
-              # A no-op at login (the client isn't up yet). --no-block: this unit is ordered before
-              # the client, so waiting for its restart job here would deadlock.
-              ${lib.getExe' pkgs.systemd "systemctl"} --user try-restart --no-block nextcloud-client.service
-            fi
           '';
         in
-        lib.mkMerge [
-          {
-            services.nextcloud-client = {
-              enable = true;
-              startInBackground = true;
-            };
+        {
+          services.nextcloud-client = {
+            enable = true;
+            startInBackground = true;
+          };
 
-            systemd.user.services.nextcloud-client-setup = {
-              Install.WantedBy = [ "graphical-session.target" ];
-
-              Service = {
-                # Never while the client runs - see the top of this file. Also covers a Home Manager
-                # switch that changes this unit, and the password service pulling it in.
-                ExecCondition = "${lib.getExe' pkgs.bash "bash"} -c '! ${lib.getExe' pkgs.systemd "systemctl"} --user --quiet is-active nextcloud-client.service'";
-
-                ExecStart =
-                  "-"
-                  + lib.escapeShellArgs [
-                    (lib.getExe' cfg.package "nextcloud")
-                    # Without it, a session with no tray yet makes the client open its main window -
-                    # which doesn't exist in setup mode, so it segfaults right after saving the
-                    # account, before adding the folder pairing.
-                    "--background"
-                    "--serverurl"
-                    url
-                    "--userid"
-                    userId
-                    "--localdirpath"
-                    "${config.home.homeDirectory}/${folder}"
-                    "--remotedirpath"
-                    remoteFolder
-                    "--isvfsenabled"
-                    "0"
-                  ];
-
-                Type = "oneshot";
-              };
-
-              Unit = {
-                After = [ "graphical-session-pre.target" ];
-                Before = [ "nextcloud-client.service" ];
-                Description = "Add the Nextcloud account and ~/${folder} sync pairing if missing";
-                PartOf = [ "graphical-session.target" ];
-              };
-            };
-          }
-
-          (lib.mkIf (appPassword != null) {
-            systemd.user = {
-              services.nextcloud-client-password = {
+          systemd.user = {
+            services = {
+              nextcloud-client-password = {
                 Install.WantedBy = [ "graphical-session.target" ];
 
                 Service = {
@@ -198,19 +151,58 @@
                 };
               };
 
-              timers.nextcloud-client-password = {
-                Install.WantedBy = [ "timers.target" ];
+              nextcloud-client-setup = {
+                Install.WantedBy = [ "graphical-session.target" ];
 
-                Timer = {
-                  OnCalendar = "*:0/15";
-                  Persistent = true;
+                Service = {
+                  # Never while the client runs - see the top of this file. Also covers a Home Manager
+                  # switch that changes this unit, and the password service pulling it in.
+                  ExecCondition = "${lib.getExe' pkgs.bash "bash"} -c '! ${lib.getExe' pkgs.systemd "systemctl"} --user --quiet is-active nextcloud-client.service'";
+
+                  ExecStart =
+                    "-"
+                    + lib.escapeShellArgs [
+                      (lib.getExe' cfg.package "nextcloud")
+                      # Without it, a session with no tray yet makes the client open its main window -
+                      # which doesn't exist in setup mode, so it segfaults right after saving the
+                      # account, before adding the folder pairing.
+                      "--background"
+                      "--serverurl"
+                      url
+                      "--userid"
+                      userId
+                      "--localdirpath"
+                      "${config.home.homeDirectory}/${folder}"
+                      "--remotedirpath"
+                      remoteFolder
+                      "--isvfsenabled"
+                      "0"
+                    ];
+
+                  Type = "oneshot";
                 };
 
-                Unit.Description = "Sync the Nextcloud app password from Proton Pass every 15 minutes";
+                Unit = {
+                  After = [ "graphical-session-pre.target" ];
+                  Before = [ "nextcloud-client.service" ];
+                  Description = "Add the Nextcloud account and ~/${folder} sync pairing if missing";
+                  PartOf = [ "graphical-session.target" ];
+                };
               };
             };
-          })
-        ];
+
+            timers.nextcloud-client-password = {
+              Install.WantedBy = [ "timers.target" ];
+
+              Timer = {
+                OnCalendar = "*:0/15";
+                Persistent = true;
+              };
+
+              Unit.Description = "Sync the Nextcloud app password from Proton Pass every 15 minutes";
+            };
+          };
+        };
 
       # Account and folder pairings. Each synced folder keeps its own sync journal
       # (`.sync_*.db`) inside itself, so the folder itself must be preserved too. `preserve`
