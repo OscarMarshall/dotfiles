@@ -266,8 +266,7 @@
         # created under, via the `terranix` field below). Generated, not external - unlike the old
         # Proton token this replaces, nothing has to be copied out of a dashboard by hand.
         # `settings.terraform = "variable"` feeds `mailgun_domain_credential.nextcloud.password`
-        # below; NOT `intermediary`, since the Postfix generator above also reads it directly - same
-        # dual-use reasoning as `nextcloud-oidc-client-secret` above. 21 bytes, not the usual 32 -
+        # below, and the Postfix generator above also reads it directly. 21 bytes, not the usual 32 -
         # Mailgun's credential API caps passwords at 32 characters, and base64 of 21 bytes lands
         # exactly on 28 with no padding (21 is divisible by 3); see authentik.nix's identical secret
         # for how this was actually discovered (Mailgun's API rejecting a 44-character one outright).
@@ -277,8 +276,7 @@
         };
 
         # `settings.terraform = "variable";` feeds a Terraform `variable` (modules/terranix.nix's
-        # two modes); also read directly below (LoadCredential) to configure user_oidc via occ,
-        # so it's NOT `intermediary` - it has to be materialized as a real host secret too.
+        # two modes); also read directly below (LoadCredential) to configure user_oidc via occ.
         nextcloud-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
           settings.terraform = "variable";

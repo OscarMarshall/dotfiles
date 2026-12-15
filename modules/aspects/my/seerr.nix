@@ -193,13 +193,11 @@ in
         # through the UI post-setup.
         seerr-api-key = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 16";
-          intermediary = true;
           settings.terraform = "variable";
         };
 
         # `settings.terraform = "variable";` feeds a Terraform `variable` (modules/terranix.nix's
-        # two modes); also read directly above (LoadCredential) by `configureOidc`, so it's NOT
-        # `intermediary` - it has to be materialized as a real host secret too.
+        # two modes); also read directly above (LoadCredential) by `configureOidc`.
         seerr-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
           settings.terraform = "variable";

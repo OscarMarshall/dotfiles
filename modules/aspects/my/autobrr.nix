@@ -58,7 +58,7 @@
 
       # Same shape as immich-oidc-client-secret/seerr-oidc-client-secret: dual-use, fed to
       # Authentik as a Terraform `variable` (authentik.nix's `oidc`-tagged
-      # `authentik_provider_oauth2`) AND read by autobrr itself above, so not `intermediary`.
+      # `authentik_provider_oauth2`) AND read by autobrr itself above.
       secrets.autobrr-oidc-client-secret = {
         generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
         settings.terraform = "variable";

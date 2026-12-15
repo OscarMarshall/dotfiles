@@ -223,8 +223,7 @@
           };
         };
 
-      # NOT `intermediary`: headscale reads it on the host (client_secret_path above) as well as
-      # feeding Authentik's side through Terraform, like immich.nix's equivalent.
+      # Read by headscale (client_secret_path above) and by Terraform for Authentik's side.
       secrets.headscale-oidc-client-secret = {
         generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
         owner = "headscale";

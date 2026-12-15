@@ -145,7 +145,7 @@ in
 
         # Unlike the two above, this one this repo CAN generate - same shape as
         # immich-oidc-client-secret/nextcloud-oidc-client-secret/seerr-oidc-client-secret.
-        # `settings.terraform = "variable";` (not `intermediary`) because it's dual-use: fed to
+        # Dual-use: fed to
         # Authentik as a Terraform `variable` (authentik.nix's `oidc`-tagged
         # `authentik_provider_oauth2`), AND read directly by the generator below.
         home-assistant-oidc-client-secret = {
