@@ -67,18 +67,84 @@
     # can no longer delete its records out of a zone that's gone. `self.lastModified` (the flake's
     # last commit time) stands in for "now", since pure evaluation has no clock; with Renovate
     # committing near-daily it lags the real date by a day or two at most.
-    nixos = { lib, ... }: {
-      warnings = lib.optional (host ? legacy-domain && self.lastModified >= host.legacy-domain.warn-from) ''
-        ${host.legacy-domain.name} is not set to auto-renew and is due to lapse soon. Retire it first:
-          1. Delete `legacy-domain` from ${host.name} in modules/den.nix.
-          2. `nixos-rebuild switch` ${host.name} (nginx drops its redirect vhosts).
-          3. On ${host.name}, `sudo nix run .#${host.name}-tf` and approve the destroys - the old domain's
-             DNS records. ${host.name}-tf-apply.service won't do this itself: it refuses any plan that
-             deletes something. Do it while the old zone still exists.
-          4. Remove ${host.name}'s old certs: `sudo rm -r /var/lib/acme/*.${host.legacy-domain.name}`.
-          5. Delete the ${host.legacy-domain.name} site in the Cloudflare dashboard.
-      '';
-    };
+    nixos =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        # Waits (up to 5 minutes, then lets lego try anyway) until each "<zone> <name>" pair it's
+        # given resolves at the zone's own nameservers. Asked directly, without recursion: a
+        # caching resolver would hold on to the "no such name" answer for the zone's negative TTL
+        # (30 minutes on Cloudflare), long after the record appears. `dig +short` prints its
+        # errors on stdout behind `;;`, hence the `grep -v`.
+        wait-for-dns = pkgs.writeShellScript "acme-wait-for-dns" ''
+          set -u
+          deadline=$((SECONDS + 300))
+          while [ $# -gt 0 ]; do
+            zone=$1 name=$2
+            shift 2
+            until
+              ns=$(${pkgs.dnsutils}/bin/dig +short NS "$zone" | grep -v '^;' | head -n1)
+              [ -n "$ns" ] && ${pkgs.dnsutils}/bin/dig +norecurse +short "@$ns" "$name" A | grep -qv '^;'
+            do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "$name still doesn't resolve at $zone's nameservers - ordering anyway" >&2
+                exit 0
+              fi
+              echo "Waiting for $name to resolve at $zone's nameservers..."
+              sleep 5
+            done
+          done
+        '';
+        zoneOf = name: lib.findFirst (zone: name == zone || lib.hasSuffix ".${zone}" name) null zones;
+        zones = [ host.domain ] ++ lib.optional (host ? legacy-domain) host.legacy-domain.name;
+      in
+      {
+        # A switch that adds a hostname outside the `*.<host>` wildcard (a new `global` alias, the
+        # apex) introduces its vhost - and so its ACME cert - in the same switch as the Terraform
+        # change that creates its DNS record. The cert's HTTP-01 order runs at once, while
+        # `<host>-tf-apply` is still planning, so Let's Encrypt finds no record, the oneshot
+        # order unit fails, and with it the whole switch (and nh withholds the boot entry).
+        # Confirmed live on 2026-12-13: the apex's order failed at 04:28:03, its record was created
+        # at 04:28:34.
+        #
+        # An `after` on `<host>-tf-apply` can't fix this. That unit is `Type = "exec"` on purpose
+        # (modules/terranix.nix), so `after` only waits for it to start, and switch-to-configuration
+        # queues units one at a time - a new cert's `acme-*` unit can start before tf-apply's job
+        # even exists. So each order waits for the thing HTTP-01 actually needs, its names
+        # resolving. On a renewal they already do, and this costs two DNS queries.
+        systemd.services = lib.mapAttrs' (
+          cert: certConfig:
+          lib.nameValuePair "acme-order-renew-${cert}" {
+            serviceConfig.ExecStartPre = [
+              (lib.escapeShellArgs (
+                [ wait-for-dns ]
+                ++ lib.concatMap (
+                  name:
+                  lib.optionals (zoneOf name != null) [
+                    (zoneOf name)
+                    name
+                  ]
+                ) ([ certConfig.domain ] ++ certConfig.extraDomainNames)
+              ))
+            ];
+          }
+        ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs);
+
+        warnings = lib.optional (host ? legacy-domain && self.lastModified >= host.legacy-domain.warn-from) ''
+          ${host.legacy-domain.name} is not set to auto-renew and is due to lapse soon. Retire it first:
+            1. Delete `legacy-domain` from ${host.name} in modules/den.nix.
+            2. `nixos-rebuild switch` ${host.name} (nginx drops its redirect vhosts).
+            3. On ${host.name}, `sudo nix run .#${host.name}-tf` and approve the destroys - the old domain's
+               DNS records. ${host.name}-tf-apply.service won't do this itself: it refuses any plan that
+               deletes something. Do it while the old zone still exists.
+            4. Remove ${host.name}'s old certs: `sudo rm -r /var/lib/acme/*.${host.legacy-domain.name}`.
+            5. Delete the ${host.legacy-domain.name} site in the Cloudflare dashboard.
+        '';
+      };
 
     secrets.cloudflare-api-token = {
       rekeyFile = ../../../secrets/cloudflare-api-token.age;
