@@ -36,6 +36,8 @@
             # - Pictures: uploaded to Immich (my.immich-upload, in users/oscar/tensoon.nix; backed up from harmony); the
             #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg). Screenshots, in
             #   Pictures/Screenshots, are neither uploaded nor backed up - they stay local only.
+            # - Documents: synced to harmony's Nextcloud (my.nextcloud-client, in
+            #   users/oscar/tensoon.nix; backed up from harmony).
             # - Downloads, and old journal logs.
             # - Per-mount trash folders (`.Trash-<uid>`, e.g. ~/Pictures/.Trash-1000) at any depth:
             #   a pattern without a leading `/` matches anywhere.
@@ -47,6 +49,7 @@
               "${snapshot}/home/oscar/.local/share/Steam/*"
               "!${snapshot}/home/oscar/.local/share/Steam/config"
               "!${snapshot}/home/oscar/.local/share/Steam/userdata"
+              "${snapshot}/home/oscar/Documents"
               "${snapshot}/home/oscar/Downloads"
               "${snapshot}/home/oscar/Pictures"
               "${snapshot}/var/log/journal"

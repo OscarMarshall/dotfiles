@@ -38,15 +38,16 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
       - **`tensoon/`**: tensoon.nix, hardware-configuration.nix, disk.nix (disko layout)
     - **`users/`**: User-specific aspects (one directory per user)
-      - **`oscar/`**: oscar.nix, zen-browser.nix, tensoon.nix (oscar's tensoon-only config, e.g. immich-upload)
+      - **`oscar/`**: oscar.nix, zen-browser.nix, tensoon.nix (oscar's tensoon-only config, e.g. immich-upload,
+        nextcloud-client)
       - **`adelline/`**: adelline.nix
     - **`my/`**: Reusable aspects in the `my` namespace
       - Core: boot.nix, locale.nix, nix.nix, fonts.nix
       - Services: nginx.nix, minecraft-servers.nix, paperless.nix, plex.nix, jellyfin.nix, prowlarr.nix,
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix
       - Containers: profilarr.nix
-      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, umbriel.nix (wlroots/SceneFX compositor),
-        noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
+      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
+        umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
       - Utilities: auto-upgrade.nix, auto-login.nix
       - Applications: emacs/, git.nix, gpg.nix, ssh-client.nix, ssh-server.nix
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via
