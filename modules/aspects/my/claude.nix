@@ -274,7 +274,7 @@
           export GITHUB_PERSONAL_ACCESS_TOKEN="$token"
           exec ${lib.getExe pkgs.github-mcp-server} stdio
         '';
-        # The one fixed reference: the GitHub MCP server starts on its own, with no Claude to look the
+        # Fixed reference: the GitHub MCP server starts on its own, with no Claude to look the
         # token up. OpenCode's GitHub MCP server reads the same item.
         githubTokenRef = "pass://${agentVault}/GitHub MCP Server/API Key";
         passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
