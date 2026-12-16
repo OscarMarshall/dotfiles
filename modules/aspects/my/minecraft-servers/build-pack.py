@@ -17,7 +17,7 @@ OUT_DIR gets:
     launch: it installs/removes mods to match, and when `[versions]` moves it offers to rewrite the
     instance's mmc-pack.json too, so Minecraft and Fabric version bumps follow the server as well.
   <label>.zip - a Prism instance to import once (Add Instance -> Import -> paste the URL). It already
-    has the right versions, packwiz-installer-bootstrap.jar, the pre-launch command that runs it, and
+    has the right versions, ZGC, packwiz-installer-bootstrap.jar, the pre-launch command that runs it, and
     the server in the multiplayer list. Named after `label` because Prism names an imported instance
     after the zip's file name, overriding the name inside it.
   index.html - a landing page saying the above to whoever opens the address in a browser.
@@ -130,6 +130,10 @@ def main(spec_path, bootstrap_path, out):
         "ConfigVersion=1.2\n"
         "InstanceType=OneSix\n"
         f"name={ini_string(label)}\n"
+        # ZGC rather than the default G1, whose pauses stutter with Distant Horizons (it warns in
+        # game). Generational, the better mode, is ZGC's only one on Java 23+ (26.x needs 25).
+        "OverrideJavaArgs=true\n"
+        "JvmArgs=-XX:+UseZGC\n"
         "OverrideCommands=true\n"
         f"PreLaunchCommand={ini_string(f'\"$INST_JAVA\" -jar packwiz-installer-bootstrap.jar {url}/pack.toml')}\n"
     )
