@@ -779,11 +779,11 @@
     "moonfin-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1797061624,
-        "narHash": "sha256-qH0s3ihkPoNw3IfZruKCCnF52fpvCf9aJqjAmxVIPTo=",
+        "lastModified": 1797152776,
+        "narHash": "sha256-CQcGMFsEXSKvMvOIWnMbZkivtZKwtYm3cSNgp1d7pLk=",
         "owner": "Moonfin-Client",
         "repo": "Moonfin-Core",
-        "rev": "6d991284a688648d976f6e8e80e985a9c61adca3",
+        "rev": "6f2ec3d09b2df5be36624dcf8cfb40162e66d9fd",
         "type": "github"
       },
       "original": {
