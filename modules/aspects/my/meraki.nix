@@ -46,10 +46,15 @@
       lib.optionalAttrs (host ? lan-ip) {
         # Migration off the deprecated cisco-open/meraki provider, whose
         # `meraki_networks_appliance_firewall_port_forwarding_rules` managed this same rule list:
-        # `removed` (below) drops the old resource from state WITHOUT touching the router (a
-        # "forget", not a "delete", so harmony-tf-apply's no-destroy guard lets it through), and
-        # `import` adopts the live rule list under the new type, so nothing is ever deleted and
-        # recreated. Both are no-ops once applied; delete them after harmony-tf-apply has run once.
+        # `import` adopts the live rule list under the new type, so nothing is deleted and recreated.
+        # The old resource can't be dropped with a `removed` block - even a forget makes OpenTofu
+        # install, configure (with its old MERAKI_DASHBOARD_API_KEY) and refresh cisco-open/meraki.
+        # So BEFORE switching harmony to this config, drop it by hand while the old provider still
+        # works (on harmony, from main): `sudo nix run .#harmony-tf.init` then `sudo nix run
+        # .#harmony-tf.terraform -- state rm
+        # meraki_networks_appliance_firewall_port_forwarding_rules.harmony`. Otherwise
+        # harmony-tf-apply fails at `tofu init` (router untouched). Delete this `import` once
+        # harmony-tf-apply has run.
         import = [
           {
             id = host.meraki-network-id;
@@ -60,13 +65,6 @@
         # Credentials aren't set here - the provider reads api_key from MERAKI_API_KEY, so nothing
         # sensitive lands in this config or in Terraform state.
         provider.meraki = { };
-
-        removed = [
-          {
-            from = "meraki_networks_appliance_firewall_port_forwarding_rules.${host.name}";
-            lifecycle.destroy = false;
-          }
-        ];
 
         resource.meraki_appliance_port_forwarding_rules.${host.name} = {
           network_id = host.meraki-network-id;
