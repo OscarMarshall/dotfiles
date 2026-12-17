@@ -8,7 +8,7 @@
 # One-time manual setup, after Jellyfin's own first-run wizard has created an admin account:
 # Dashboard -> API Keys -> "+" to mint one, then `agenix edit secrets/jellyfin-api-key.age` (needs
 # the YubiKey) to store it, and `agenix rekey -a` to make it available to harmony. `settings.terraform
-# = "variable";` below (not `= true;`, unlike the Cloudflare/Meraki providers in dns.nix/meraki.nix)
+# = "variable";` below (not `= true;`, unlike the Cloudflare provider in dns.nix)
 # because seerr.nix's own `seerr_jellyfin_settings` resource ALSO needs this same key as a plain
 # resource attribute value (Seerr's own connection to Jellyfin, a different thing than this file's
 # `jellyfin` provider's auth) - same reasoning as radarr.nix's own `radarr-api-key` comment. Fed to
