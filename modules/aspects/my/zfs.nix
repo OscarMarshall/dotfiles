@@ -13,7 +13,8 @@
 #                 via my.backup (backup.nix) - `true` for defaults, or a function (same deferred-
 #                 value pattern as minecraft-servers.nix's `worlds.<name>.server`) returning restic
 #                 job option overrides (e.g. `backupPrepareCommand`) for datasets that need
-#                 pkgs- or config-derived values.
+#                 pkgs- or config-derived values. It may also return `restoreCommand`, and
+#                 `restoreUnits`, for `restore-<name>` - see backup.nix's `restoreScript`.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -

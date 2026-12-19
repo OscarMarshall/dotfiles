@@ -76,7 +76,18 @@ in
             ) "my.backup: a `jobs` entry has the same name as a backed-up dataset";
             datasetJobs // lib.mapAttrs (_: j: if lib.isFunction j then j { inherit config pkgs; } else j) jobs;
           datasetJobs = lib.listToAttrs (
-            map (d: lib.nameValuePair d.name ({ paths = [ "/${d.pool}/${d.name}" ]; } // optsFor d)) targets
+            map (
+              d:
+              lib.nameValuePair d.name (
+                {
+                  paths = [ "/${d.pool}/${d.name}" ];
+                }
+                // removeAttrs (optsFor d) [
+                  "restoreCommand"
+                  "restoreUnits"
+                ]
+              )
+            ) targets
           );
           jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
           # `backup` is either `true` (defaults below, untouched) or a `{ config, pkgs, ... }: {...}` function
@@ -84,6 +95,81 @@ in
           # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
           # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
           optsFor = d: if lib.isFunction d.backup then d.backup { inherit config pkgs; } else { };
+          # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
+          # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
+          # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`);
+          # `restore-<dataset> @<zfs-snapshot>` instead rolls back to the ZFS snapshot an earlier
+          # restore took, which is the undo.
+          #
+          # Before restoring, it runs the dataset's own `backupPrepareCommand` (best effort - the
+          # thing being restored may be what's broken) and snapshots the dataset, so that undo
+          # snapshot also holds a dump of any database that lives outside the dataset. Then it
+          # stops `restoreUnits` (default: the dataset's `units`), restores the files in place,
+          # runs `restoreCommand` (loads the dumps back - the inverse of `backupPrepareCommand`),
+          # runs `backupCleanupCommand` and starts again only the units that were running.
+          #
+          # Restores over the live files without deleting extra ones (no `--delete`): an excluded
+          # path, like romm.nix's ROM `library/`, is missing from every snapshot and would go too.
+          restoreScript =
+            d:
+            let
+              hook = name: text: pkgs.writeShellScript "${d.name}-${name}" text;
+              opts = optsFor d;
+              path = "/${d.pool}/${d.name}";
+              # `restoreCommand` stops at its first failure, leaving the units stopped for a look.
+              runHook =
+                name:
+                lib.optionalString (opts ? ${name})
+                  "${hook name (lib.optionalString (name == "restoreCommand") "set -euo pipefail\n" + opts.${name})}\n";
+              units = map (unit: "${unit}.service") (opts.restoreUnits or d.units or [ ]);
+            in
+            pkgs.writeShellApplication {
+              name = "restore-${d.name}";
+
+              runtimeInputs = [
+                config.boot.zfs.package
+                config.systemd.package
+                pkgs.coreutils
+              ];
+
+              text = ''
+                if [ "$(id -u)" != 0 ]; then
+                  echo "restore-${d.name}: run as root" >&2
+                  exit 1
+                fi
+                snapshot=''${1:-latest}
+                read -rp ${lib.escapeShellArg "Overwrite ${path} (and anything restored from it) with "}"$snapshot? [y/N] " answer
+                [ "$answer" = y ] || exit 1
+
+                if [[ $snapshot != @* ]]; then
+                  ${lib.optionalString (opts ? backupPrepareCommand) ''
+                    ${hook "backupPrepareCommand" opts.backupPrepareCommand} \
+                      || echo "restore-${d.name}: couldn't capture the current state, continuing" >&2
+                  ''}
+                  undo=@pre-restore-$(date -u +%Y%m%dT%H%M%SZ)
+                  zfs snapshot ${lib.escapeShellArg "${d.pool}/${d.name}"}"$undo"
+                fi
+
+                units=(${lib.escapeShellArgs units})
+                running=()
+                for unit in "''${units[@]}"; do
+                  if systemctl is-active -q "$unit"; then running+=("$unit"); fi
+                done
+                if [ ''${#units[@]} -gt 0 ]; then systemctl stop "''${units[@]}"; fi
+
+                if [[ $snapshot == @* ]]; then
+                  zfs rollback -r ${lib.escapeShellArg "${d.pool}/${d.name}"}"$snapshot"
+                else
+                  restic-${d.name} restore "$snapshot" --path ${lib.escapeShellArg path} --target /
+                fi
+                ${runHook "restoreCommand"}${runHook "backupCleanupCommand"}
+                if [ ''${#running[@]} -gt 0 ]; then systemctl start "''${running[@]}"; fi
+
+                if [ -n "''${undo:-}" ]; then
+                  echo "Restored. To undo: restore-${d.name} $undo"
+                fi
+              '';
+            };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
           targets = lib.filter (d: (d.backup or false) != false) dataset;
         in
@@ -91,6 +177,8 @@ in
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
         # not gated on this.
         lib.optionalAttrs (applicationKeyId != null) {
+          environment.systemPackages = map restoreScript targets;
+
           services.restic.backups =
             lib.mapAttrs (
               _: opts:

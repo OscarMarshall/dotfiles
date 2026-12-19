@@ -40,6 +40,14 @@
             "${dataDir}/cache"
             "${dataDir}/library"
           ];
+
+          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
+          # database first, so nothing newer than the dump (a later migration's tables) survives.
+          restoreCommand = ''
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force romm
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O romm romm
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d romm < ${dataDir}/.backup/db.sql
+          '';
         };
 
         group = "romm";

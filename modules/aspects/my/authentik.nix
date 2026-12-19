@@ -33,6 +33,19 @@
             umask 077
             ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump authentik > /metalminds/authentik/db.sql
           '';
+
+          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
+          # database first, so nothing newer than the dump (a later migration's tables) survives.
+          restoreCommand = ''
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force authentik
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O authentik authentik
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d authentik < /metalminds/authentik/db.sql
+          '';
+
+          restoreUnits = [
+            "authentik"
+            "authentik-worker"
+          ];
         };
 
         name = "authentik";

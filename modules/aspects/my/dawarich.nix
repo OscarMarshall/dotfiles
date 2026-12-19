@@ -35,6 +35,14 @@
             mkdir -p ${dataDir}/.backup
             ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump dawarich > ${dataDir}/.backup/db.sql
           '';
+
+          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
+          # database first, so nothing newer than the dump (a later migration's tables) survives.
+          restoreCommand = ''
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force dawarich
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O dawarich dawarich
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d dawarich < ${dataDir}/.backup/db.sql
+          '';
         };
 
         group = "dawarich";

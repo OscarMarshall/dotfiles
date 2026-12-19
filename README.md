@@ -239,6 +239,21 @@ order is: wire in `my.backup` with just `bucket` set, `sudo nix run .#<hostname>
 set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic jobs are scheduled at all — see
 `backup.nix`'s own comments for why that matters.
 
+### Restoring
+
+Every backed-up dataset gets a `restore-<dataset>` command on its host (run as root):
+
+```bash
+sudo restore-<dataset>              # the latest snapshot of that dataset
+sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
+sudo restore-<dataset> @<zfs-snap>  # undo: back to the ZFS snapshot a restore took first
+```
+
+It first captures the current state (the dataset's own backup step, then a ZFS snapshot), stops the dataset's services,
+restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
+whatever was running. Datasets declare `restoreCommand`, and `restoreUnits` if the services to stop aren't the dataset's
+`units`, next to their `backupPrepareCommand`.
+
 ## Updating
 
 GitHub automation:

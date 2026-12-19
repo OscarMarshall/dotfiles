@@ -34,6 +34,14 @@ in
             mkdir -p /metalminds/pictures/.backup
             ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump immich > /metalminds/pictures/.backup/db.sql
           '';
+
+          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
+          # database first, so nothing newer than the dump (a later migration's tables) survives.
+          restoreCommand = ''
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force immich
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O immich immich
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d immich < /metalminds/pictures/.backup/db.sql
+          '';
         };
 
         group = "immich";
