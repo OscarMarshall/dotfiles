@@ -49,6 +49,9 @@ jobs:
         run: |
           set -o pipefail
           nix run .#update-minecraft-mods | tee "$RUNNER_TEMP/changes.txt"
+          # The updater writes plain `json.dump` output; format it the way the format check expects
+          # (prettier puts short `requiredBy` lists on one line), so the PR passes from its first commit.
+          nix fmt
 
       # Only a lock that actually builds gets a PR: fetching every jar checks each sha512, and
       # building each server checks the locked game version exists in nix-minecraft. This is also
@@ -91,7 +94,7 @@ jobs:
 
       - name: Open PR
         if: steps.check.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # See terraform-provider-lock.yml for why the PAT (Test only runs on PRs it opens).
           token: ${{ secrets.PAT || github.token }}

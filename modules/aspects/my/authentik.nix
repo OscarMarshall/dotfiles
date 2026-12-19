@@ -414,7 +414,7 @@
                 order = index;
                 target = "\${authentik_application.${app-key}.uuid}";
               }
-            ) ([ "admin" ] ++ lib.optional (lib.elem (vh.group or null) open-groups) "user");
+            ) ([ "admin" ] ++ lib.optional (lib.elem (vh.group or null) open-groups || vh.open or false) "user");
           # Discord: create an OAuth2 app at https://discord.com/developers/applications, copy its
           # Client ID below (not secret - it's public in every OAuth redirect), put the Client
           # Secret in the `discord-client-secret` age file (one-time `agenix edit
