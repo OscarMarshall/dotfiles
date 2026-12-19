@@ -20,6 +20,8 @@
     {
       dataset = [
         {
+          # Readalouds generated from `books` - regenerable, so not snapshotted either.
+          autoSnapshot = false;
           name = "storyteller";
           pool = "metalminds";
           units = [ "podman-storyteller" ];

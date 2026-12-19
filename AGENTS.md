@@ -269,6 +269,13 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 ### Configuration Patterns
 
 - **File paths**: Use `/metalminds/` prefix for the ZFS storage pool on harmony
+- **ZFS auto-snapshots**: every dataset gets them by default; opt out with `autoSnapshot = false;` on its `dataset`
+  record, only for large datasets of downloadable, non-personal data (videos, music, books...). zfs.nix's
+  `zfs-auto-snapshot-properties` service sets `com.sun:auto-snapshot=true` (zfstools only snapshots datasets with it)
+  and `zfs inherit`s it away on opted-out datasets, at boot and whenever its script changes - so never set it by hand on
+  harmony. Opting out doesn't delete existing snapshots (zfstools stops pruning them), so destroy those by hand. It's
+  deliberately not in the `zfs-dataset-*` services: consumers require those, so changing them restarts every service on
+  the dataset
 - **Primitive secret paths**: Use relative paths pointing to `secrets/`: `../../../secrets/filename.age` (adjust for
   depth). These are encrypted to the YubiKey. Add `intermediary = true` only if the secret is exclusively used by
   generators.

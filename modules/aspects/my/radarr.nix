@@ -14,6 +14,7 @@ in
       # it once created, and `units` orders the `radarr.service` unit after that (avoids it starting
       # before this exists/is mounted - see zfs.nix's own comment on why that's a real risk).
       dataset = {
+        autoSnapshot = false;
         group = "radarr";
         guestAccess = true;
         name = "movies";
