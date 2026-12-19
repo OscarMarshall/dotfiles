@@ -252,7 +252,7 @@ Every backed-up dataset gets a `restore-<dataset>` command on its host (run as r
 ```bash
 sudo restore-<dataset>              # the latest snapshot of that dataset
 sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
-sudo restore-<dataset> @<zfs-snap>  # undo: back to the ZFS snapshot a restore took first
+sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
 
 It checks the snapshot exists and no backup is running, pauses the nightly backups, captures the current state (the
@@ -260,6 +260,9 @@ dataset's own backup step, then a ZFS snapshot, whose undo command it prints rig
 restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
 whatever was running. `postgres` datasets get their `restoreCommand` for free; others declare it, and `restoreUnits` if
 the services to stop aren't the dataset's `units`, next to their `backupPrepareCommand`.
+
+`--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
+auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.
 
 ## Updating
 

@@ -465,18 +465,21 @@ alike): it starts `restic-backups-<job>.service` (the nightly timer's own unit, 
 its journal while it runs, and exits non-zero if the backup fails. Ctrl-C stops only the watching.
 
 **Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
-(`restore-<dataset> [snapshot-id]`, default the dataset's latest; `restore-<dataset> @<zfs-snapshot>` undoes an earlier
-restore, and deletes every ZFS snapshot of the dataset taken since). Before stopping anything it checks the snapshot
-exists and that neither this dataset's backup nor `maintenance` is running, then pauses `restic-backups-daily.timer`
-until it exits. It runs the dataset's `backupPrepareCommand` (best effort), takes a ZFS snapshot and runs
-`backupCleanupCommand` (so copies the restic snapshot lacks can't survive and be loaded as if restored), stops
-`restoreUnits` (default: the dataset's `units`; a bare name means `.service`, a suffixed one like `nextcloud-cron.timer`
-is kept), restores in place with `restic restore --path <dataset> --target /` (never `--delete` - excluded paths aren't
-in any snapshot), runs `restoreCommand` then `backupCleanupCommand`, and restarts only the units that were running. A
-dataset whose `backupPrepareCommand` copies state in (a database dump, a SQLite copy) must declare the `restoreCommand`
-that puts it back; `postgres` datasets get theirs generated (drop, recreate and load the database, so tables from later
-migrations don't survive). Both fields are stripped before the options reach restic. Agents can build the scripts
-(`nix build` on `environment.systemPackages`, which runs shellcheck) but not run one: that needs root on the host.
+(`restore-<dataset> [snapshot-id]`, default the dataset's latest; `restore-<dataset> --undo` rolls back to the newest
+`@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one too, so a
+second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes `@pre-restore-*`
+snapshots older than `undoDays` (31, matching restic's `--keep-within`): zfs-auto-snapshot only prunes its own
+`zfs-auto-snap_*` names. Before stopping anything it checks the snapshot exists and that neither this dataset's backup
+nor `maintenance` is running, then pauses `restic-backups-daily.timer` until it exits. It runs the dataset's
+`backupPrepareCommand` (best effort), takes a ZFS snapshot and runs `backupCleanupCommand` (so copies the restic
+snapshot lacks can't survive and be loaded as if restored), stops `restoreUnits` (default: the dataset's `units`; a bare
+name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores in place with
+`restic restore --path <dataset> --target /` (never `--delete` - excluded paths aren't in any snapshot), runs
+`restoreCommand` then `backupCleanupCommand`, and restarts only the units that were running. A dataset whose
+`backupPrepareCommand` copies state in (a database dump, a SQLite copy) must declare the `restoreCommand` that puts it
+back; `postgres` datasets get theirs generated (drop, recreate and load the database, so tables from later migrations
+don't survive). Both fields are stripped before the options reach restic. Agents can build the scripts (`nix build` on
+`environment.systemPackages`, which runs shellcheck) but not run one: that needs root on the host.
 
 ### Working with Minecraft Mods
 

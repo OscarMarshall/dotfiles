@@ -179,9 +179,10 @@ in
             };
           # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
           # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
-          # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`);
-          # `restore-<dataset> @<zfs-snapshot>` instead rolls back to the ZFS snapshot an earlier
-          # restore took, which is the undo.
+          # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`).
+          # `restore-<dataset> --undo` rolls back to the ZFS snapshot the latest restore took first,
+          # then deletes it, so a second `--undo` takes back the restore before that one.
+          # `restore-snapshots-prune` (below) deletes those snapshots after `undoDays`.
           #
           # It checks the snapshot exists and no backup of this repository is running, then pauses
           # the nightly backups. Before restoring, it runs the dataset's own `backupPrepareCommand`
@@ -222,6 +223,7 @@ in
                 config.boot.zfs.package
                 config.systemd.package
                 pkgs.coreutils
+                pkgs.gnugrep
               ];
 
               text = ''
@@ -229,13 +231,27 @@ in
                   echo "restore-${d.name}: run as root" >&2
                   exit 1
                 fi
-                snapshot=''${1:-latest}
+                case ''${1:-latest} in
+                  --undo) undo=true ;;
+                  -*)
+                    echo "usage: restore-${d.name} [restic-snapshot-id | --undo]" >&2
+                    exit 1
+                    ;;
+                  *)
+                    undo=false
+                    snapshot=''${1:-latest}
+                    ;;
+                esac
 
                 # Everything that can fail on a typo or a busy repository fails here, before
                 # anything is stopped or changed.
-                if [[ $snapshot == @* ]]; then
-                  zfs list -H -t snapshot ${dataset}"$snapshot" >/dev/null
-                  prompt="Roll ${path} back to $snapshot, deleting every snapshot of it taken since?"
+                if $undo; then
+                  target=$(zfs list -H -o name -s creation -t snapshot -d 1 ${dataset} | grep @pre-restore- | tail -n 1 || true)
+                  if [ -z "$target" ]; then
+                    echo "restore-${d.name}: no restore to undo (none in the last ${toString undoDays} days)" >&2
+                    exit 1
+                  fi
+                  prompt="Roll ${path} back to $target, from before its latest restore, deleting every snapshot of it taken since?"
                 else
                   restic-${d.name} snapshots --path ${lib.escapeShellArg path} "$snapshot" >/dev/null
                   prompt="Overwrite ${path} (and anything restored from it) with $snapshot?"
@@ -254,14 +270,13 @@ in
                 systemctl stop restic-backups-daily.timer
                 trap 'systemctl start restic-backups-daily.timer' EXIT
 
-                if [[ $snapshot != @* ]]; then
+                if ! $undo; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
                     ${hook "backupPrepareCommand" opts.backupPrepareCommand} \
                       || echo "restore-${d.name}: couldn't capture the current state, continuing" >&2
                   ''}
-                  undo=@pre-restore-$(date -u +%Y%m%dT%H%M%SZ)
-                  zfs snapshot ${dataset}"$undo"
-                  echo "Saved the current state. To undo this restore, even a failed one: restore-${d.name} $undo"
+                  zfs snapshot ${dataset}@pre-restore-"$(date -u +%Y%m%dT%H%M%SZ)"
+                  echo "Saved the current state. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore-${d.name} --undo"
                   # The snapshot holds those copies now. Left in place, any the restic snapshot
                   # lacks would survive the restore and be loaded back as if they came from it.
                   ${runHook "backupCleanupCommand"}
@@ -274,19 +289,24 @@ in
                 done
                 if [ ''${#units[@]} -gt 0 ]; then systemctl stop "''${units[@]}"; fi
 
-                if [[ $snapshot == @* ]]; then
-                  zfs rollback -r ${dataset}"$snapshot"
+                if $undo; then
+                  zfs rollback -r "$target"
                 else
                   restic-${d.name} restore "$snapshot" --path ${lib.escapeShellArg path} --target /
                 fi
                 ${runHook "restoreCommand"}${runHook "backupCleanupCommand"}
+                # Only once its state is back in place: a failed undo keeps it, to try again.
+                if $undo; then zfs destroy "$target"; fi
                 if [ ''${#running[@]} -gt 0 ]; then systemctl start "''${running[@]}"; fi
 
-                echo "Restored."
+                if $undo; then echo "Undone."; else echo "Restored."; fi
               '';
             };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
           targets = lib.filter (d: d ? postgres || (d.backup or false) != false) dataset;
+          # How long `restore-<dataset> --undo` works: the undo snapshots are pruned after this
+          # many days - the same window `pruneOpts` keeps every restic snapshot for, below.
+          undoDays = 31;
         in
         # No restic jobs at all until `applicationKeyId` is real - see this file's header
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
@@ -417,6 +437,29 @@ in
                 };
 
                 restic-backups-maintenance.after = jobServices;
+
+                # The undo snapshots `restore-<dataset>` takes (above) aren't named like
+                # zfs-auto-snapshot's own, so nothing else ever deletes them, and one pins every
+                # block the dataset had then.
+                restore-snapshots-prune = {
+                  description = "Delete restore-<dataset> undo snapshots older than ${toString undoDays} days";
+                  path = [ config.boot.zfs.package ];
+
+                  script = ''
+                    cutoff=$(( $(date +%s) - ${toString undoDays} * 24 * 60 * 60 ))
+                    for dataset in ${lib.escapeShellArgs (map (d: "${d.pool}/${d.name}") targets)}; do
+                      zfs list -H -p -o name,creation -t snapshot -d 1 "$dataset" |
+                        while read -r name created; do
+                          if [[ $name == *@pre-restore-* ]] && [ "$created" -lt "$cutoff" ]; then
+                            zfs destroy "$name"
+                          fi
+                        done
+                    done
+                  '';
+
+                  serviceConfig.Type = "oneshot";
+                  startAt = "daily";
+                };
               };
 
             timers.restic-backups-daily = {
