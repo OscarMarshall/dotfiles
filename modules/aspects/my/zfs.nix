@@ -14,6 +14,11 @@
 #                 value pattern as minecraft-servers.nix's `worlds.<name>.server`) returning restic
 #                 job option overrides (e.g. `backupPrepareCommand`) for datasets that need
 #                 pkgs- or config-derived values.
+#   autoSnapshot - (optional, bool, default false) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
+#                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
+#                 snapshots datasets with that property `true`. Without it, any value set by hand is
+#                 removed (`zfs inherit`; the pool sets none), so this record is the one place it's
+#                 decided.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -
@@ -99,6 +104,12 @@
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                  ${
+                    if d.autoSnapshot or false then
+                      "${zfs}/bin/zfs set com.sun:auto-snapshot=true"
+                    else
+                      "${zfs}/bin/zfs inherit com.sun:auto-snapshot"
+                  } ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
                 + lib.optionalString (d ? user) ''
                   ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}

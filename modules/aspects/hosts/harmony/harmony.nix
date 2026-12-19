@@ -107,6 +107,7 @@
       map
         (name: {
           inherit name;
+          autoSnapshot = true;
           guestAccess = true;
           pool = "metalminds";
           samba = true;

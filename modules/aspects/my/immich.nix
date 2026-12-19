@@ -18,6 +18,8 @@ in
       # containers after that (avoids either starting before this exists/is mounted - see zfs.nix's
       # own comment on why that's a real risk).
       dataset = {
+        autoSnapshot = true;
+
         # Immich's blobs live in this dataset but its Postgres DB (services.immich.database,
         # default-enabled, database name "immich") doesn't - a files-only backup would lose all
         # metadata/albums/faces without it, so dump it into the dataset right before every backup

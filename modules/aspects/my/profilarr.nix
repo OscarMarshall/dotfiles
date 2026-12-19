@@ -9,6 +9,7 @@
     in
     {
       dataset = {
+        autoSnapshot = true;
         name = "profilarr";
         pool = "metalminds";
         units = [ "podman-profilarr" ];
