@@ -194,7 +194,7 @@
         # Comes from Discord's own developer dashboard, so - unlike the generated secrets above -
         # this uses `rekeyFile` and needs a one-time `agenix edit` (see the `terranix` field's
         # comment for where the value comes from), same as
-        # `cloudflare-api-token`/`meraki-dashboard-api-key`. `settings.terraform = "variable";`
+        # `cloudflare-api-token`. `settings.terraform = "variable";`
         # (not `= true;`) because it's only ever consumed as a Terraform `variable`, never by a
         # NixOS service directly - see modules/terranix.nix's header comment on the two modes.
         discord-client-secret = {
