@@ -203,7 +203,7 @@
             # storyteller-platform doesn't cut stable releases, so there's nothing more specific to
             # pin to. Re-resolve via the GitLab registry API if bumping:
             #   curl -s "https://gitlab.com/api/v4/projects/67994333/registry/repositories/8429296/tags/latest"
-            image = "registry.gitlab.com/storyteller-platform/storyteller:latest@sha256:470311d6f2a1a447f6563e6f8b9711f4586ecc487184c513ac48cead8c6c1f50";
+            image = "registry.gitlab.com/storyteller-platform/storyteller:latest@sha256:664bede324528b619bfe2439084ec7965ee317468f845dfdd5ee020a583eab0f";
 
             ports =
               let
