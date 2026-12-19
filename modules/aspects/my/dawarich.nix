@@ -23,23 +23,13 @@
     {
       # Dawarich's ActiveStorage files (uploaded imports, generated exports, raw-data archives) and
       # the `imports/watched` drop folder. The location history itself is in Postgres (outside the
-      # dataset), so it's dumped in before each backup - same shape as romm.nix's.
+      # dataset), so `postgres` dumps it in for the offsite backup (backup.nix).
       dataset = {
         inherit units;
-
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump dawarich > ${dataDir}/.backup/db.sql
-          '';
-        };
-
         group = "dawarich";
         name = "dawarich";
         pool = "metalminds";
+        postgres = "dawarich";
         user = "dawarich";
       };
 
@@ -132,7 +122,7 @@
 
       virtual-host = {
         inherit global url;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Location history & timeline";
         host = host.name;
         icon = "dawarich.svg";

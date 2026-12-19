@@ -10,24 +10,18 @@
     {
       dataset = {
         # Nextcloud's files live in this dataset but its Postgres DB (database.createLocally
-        # below) doesn't - a files-only backup would be unrestorable without it, so dump it into
-        # the dataset right before every backup run and remove the dump again after.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/nextcloud/.backup/db.sql";
-
-          # `umask 077` first: the redirect below is opened by THIS shell (root, restic's default
-          # job user), not by the sudo'd pg_dump, so without it the dump - a full copy of every
-          # Nextcloud user's data - would land at the service's inherited (likely 022) umask,
-          # readable by anyone on the box for as long as it exists.
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p /metalminds/nextcloud/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump nextcloud > /metalminds/nextcloud/.backup/db.sql
-          '';
-        };
+        # below) doesn't - a files-only backup would be unrestorable without it, so `postgres` dumps
+        # it in for the offsite backup (backup.nix).
+        # The timer too, or it starts the cron job again mid-restore.
+        backup.restoreUnits = [
+          "phpfpm-nextcloud"
+          "nextcloud-cron"
+          "nextcloud-cron.timer"
+        ];
 
         name = "nextcloud";
         pool = "metalminds";
+        postgres = "nextcloud";
         # `nextcloud-setup` is the one upstream's own NixOS module orders every other
         # nextcloud-*/phpfpm-nextcloud unit after already, so ordering just this one after the
         # dataset covers the rest transitively.
@@ -313,7 +307,7 @@
 
       virtual-host = {
         inherit global;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Files, calendar & office suite";
         host = host.name;
         icon = "nextcloud.svg";
