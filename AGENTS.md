@@ -301,6 +301,11 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   - Build derivations to validate configuration: `nix build .#<output>`
   - Run flake apps: `nix run .#<app>` (note: `nix run .#write-flake` regenerates flake.nix)
   - The `oscarmarshall` and `nix-community` Cachix caches are configured for read-only access
+- **`gh` and GitHub git operations**: Use the **GH CLI** item in the "Claude Code" Proton Pass vault
+  (`pass://Claude Code/GH CLI/API Key`) for every `gh` command, and for git commands that talk to GitHub (git signs in
+  through `gh`). `claude-pass gh …` and `claude-pass git -C <repo> …` use this token (`my.claude`'s wrapper). Don't use
+  the GitHub MCP Server token for `gh`. It lacks the Workflows permission, so GitHub refuses pushes that touch
+  `.github/workflows/`.
 
 ### Limitations
 
