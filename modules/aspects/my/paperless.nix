@@ -23,8 +23,6 @@
       # dataset transitively covers the rest - same reasoning as nextcloud.nix's own single
       # `nextcloud-setup` entry.
       dataset = {
-        autoSnapshot = true;
-
         # Paperless's documents/thumbnails live in this dataset but its Postgres DB
         # (database.createLocally below, database name "paperless") doesn't - a files-only backup
         # would lose all tags/correspondents/search index without it, so dump it into the dataset

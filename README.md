@@ -215,10 +215,11 @@ auto-applied; it fails the service instead, surfaced through the same Netdata â†
 
 ## Local Snapshots (ZFS)
 
-harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of the datasets whose `dataset`
-declaration sets `autoSnapshot = true;`. Every other declared dataset gets none, and a value set by hand with
-`zfs set com.sun:auto-snapshot` is reset at the next boot, or when any dataset's `autoSnapshot` changes. Past versions
-of a file can be copied straight out of `/metalminds/<dataset>/.zfs/snapshot/<snapshot>/`.
+harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
+large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
+sets `autoSnapshot = false;`. A value set by hand with `zfs set com.sun:auto-snapshot` is reset at the next boot, or
+when any dataset's `autoSnapshot` changes. Past versions of a file can be copied straight out of
+`/metalminds/<dataset>/.zfs/snapshot/<snapshot>/`.
 
 ## Offsite Backups (Restic/Backblaze B2)
 

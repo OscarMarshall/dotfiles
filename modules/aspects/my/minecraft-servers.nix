@@ -58,8 +58,6 @@
       ];
 
       dataset = {
-        autoSnapshot = true;
-
         # ZFS COW means restic won't catch a torn write mid-save, but an in-progress autosave
         # could still land a half-written region file in a backup - so quiesce every ENABLED
         # world (`create-think-bigger` is currently `enable = false;`, crash-looping, see its own

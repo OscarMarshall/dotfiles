@@ -14,11 +14,15 @@
 #                 value pattern as minecraft-servers.nix's `worlds.<name>.server`) returning restic
 #                 job option overrides (e.g. `backupPrepareCommand`) for datasets that need
 #                 pkgs- or config-derived values.
-#   autoSnapshot - (optional, bool, default false) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
+#   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
-#                 snapshots datasets with that property `true`. Without it, any value set by hand is
-#                 removed (`zfs inherit`; the pool sets none) - at the next boot, or when any
-#                 dataset's `autoSnapshot` changes (`zfs-auto-snapshot-properties`, below).
+#                 snapshots datasets with that property `true`. Set `false` only for large datasets of
+#                 non-personal data that can be downloaded again (videos, music...); a dataset declared
+#                 more than once is off if any declaration says so. A value set by hand is reset
+#                 (`zfs inherit`; the pool sets none) at the next boot, or when any dataset's
+#                 `autoSnapshot` changes (`zfs-auto-snapshot-properties`, below). Turning it off
+#                 doesn't delete existing snapshots: zfstools stops pruning them, so destroy them by
+#                 hand.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -
@@ -183,12 +187,12 @@
                   ''
                     set -eu
                   ''
-                  # One line per dataset, on if any of its declarations asks: `books` is declared by
-                  # both Bookshelf instances and storyteller.nix, and must not depend on their order.
+                  # One line per dataset, off if any of its declarations says so: `books` is declared
+                  # by both Bookshelf instances and storyteller.nix, and must not depend on their order.
                   + lib.concatStrings (
                     lib.mapAttrsToList (name: ds: ''
                       ${zfs}/bin/zfs ${
-                        if lib.any (d: d.autoSnapshot or false) ds then "set com.sun:auto-snapshot=true" else "inherit com.sun:auto-snapshot"
+                        if lib.all (d: d.autoSnapshot or true) ds then "set com.sun:auto-snapshot=true" else "inherit com.sun:auto-snapshot"
                       } ${lib.escapeShellArg name}
                     '') (lib.groupBy (d: "${d.pool}/${d.name}") dataset)
                   )

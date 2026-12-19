@@ -44,6 +44,7 @@ let
           user = "readarr";
         }
         {
+          autoSnapshot = false;
           # Owned by a dedicated `readarr` user/group (declared below) shared by BOTH instances, so
           # whichever one writes to it, the other can too.
           group = "readarr";

@@ -107,7 +107,8 @@
       map
         (name: {
           inherit name;
-          autoSnapshot = true;
+          # music and yarg-charts are downloaded media - see zfs.nix's `autoSnapshot`.
+          autoSnapshot = name == "backups";
           guestAccess = true;
           pool = "metalminds";
           samba = true;
