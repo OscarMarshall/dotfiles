@@ -9,9 +9,15 @@
     in
     {
       nixos =
-        { config, lib, ... }:
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
         let
           database = "autobrr";
+          dsn = "host=${socketDir} dbname=${database} user=${database} sslmode=disable";
           socketDir = "/run/postgresql";
         in
         {
@@ -88,12 +94,20 @@
             # first start would write rows, and db:convert refuses a non-empty target). The marker
             # stops a re-run; `autobrr.db` itself is kept, so going back is just reverting this.
             # A failed conversion fails the unit rather than starting autobrr on an empty database.
-            # shortcut: delete this preStart once harmony has converted.
+            # db:convert isn't transactional, so each attempt first drops what a failed one left
+            # behind - safe, since without the marker autobrr has never run on Postgres. It converts
+            # a sanitized copy (`sanitize-sqlite.py`: Postgres refuses the Latin-1 bytes some
+            # announces left in `release`), never `autobrr.db` itself.
+            # shortcut: delete this preStart and sanitize-sqlite.py once harmony has converted.
             preStart = ''
               if [ -e autobrr.db ] && [ ! -e autobrr.db.converted-to-postgres ]; then
+                ${config.services.postgresql.package}/bin/psql '${dsn}' -v ON_ERROR_STOP=1 -c 'DROP OWNED BY CURRENT_USER'
+                rm -f autobrr.db.sanitized*
+                ${lib.getExe pkgs.python3} -I ${./sanitize-sqlite.py} autobrr.db autobrr.db.sanitized
                 ${lib.getExe' config.services.autobrr.package "autobrrctl"} db:convert \
-                  --sqlite-db autobrr.db \
-                  --postgres-url 'host=${socketDir} dbname=${database} user=${database} sslmode=disable'
+                  --sqlite-db autobrr.db.sanitized \
+                  --postgres-url '${dsn}'
+                rm -f autobrr.db.sanitized*
                 touch autobrr.db.converted-to-postgres
               fi
             '';
