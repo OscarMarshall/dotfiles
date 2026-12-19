@@ -19,28 +19,11 @@
       # `tandoor_recipes` user.
       dataset = {
         # The Postgres DB (database.createLocally, "tandoor_recipes") lives outside the dataset, so
-        # dump it in before each backup - same shape as romm.nix's.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump tandoor_recipes > ${dataDir}/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force tandoor_recipes
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O tandoor_recipes tandoor_recipes
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d tandoor_recipes < ${dataDir}/.backup/db.sql
-          '';
-        };
-
+        # `postgres` dumps it in for the offsite backup (backup.nix).
         group = "tandoor_recipes";
         name = "tandoor";
         pool = "metalminds";
+        postgres = "tandoor_recipes";
         units = [ "tandoor-recipes" ];
         user = "tandoor_recipes";
       };

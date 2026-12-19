@@ -23,31 +23,13 @@
     {
       # Dawarich's ActiveStorage files (uploaded imports, generated exports, raw-data archives) and
       # the `imports/watched` drop folder. The location history itself is in Postgres (outside the
-      # dataset), so it's dumped in before each backup - same shape as romm.nix's.
+      # dataset), so `postgres` dumps it in for the offsite backup (backup.nix).
       dataset = {
         inherit units;
-
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump dawarich > ${dataDir}/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force dawarich
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O dawarich dawarich
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d dawarich < ${dataDir}/.backup/db.sql
-          '';
-        };
-
         group = "dawarich";
         name = "dawarich";
         pool = "metalminds";
+        postgres = "dawarich";
         user = "dawarich";
       };
 

@@ -10,37 +10,16 @@
     {
       dataset = {
         # Nextcloud's files live in this dataset but its Postgres DB (database.createLocally
-        # below) doesn't - a files-only backup would be unrestorable without it, so dump it into
-        # the dataset right before every backup run and remove the dump again after.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/nextcloud/.backup/db.sql";
-
-          # `umask 077` first: the redirect below is opened by THIS shell (root, restic's default
-          # job user), not by the sudo'd pg_dump, so without it the dump - a full copy of every
-          # Nextcloud user's data - would land at the service's inherited (likely 022) umask,
-          # readable by anyone on the box for as long as it exists.
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p /metalminds/nextcloud/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump nextcloud > /metalminds/nextcloud/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force nextcloud
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O nextcloud nextcloud
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d nextcloud < /metalminds/nextcloud/.backup/db.sql
-          '';
-
-          restoreUnits = [
-            "phpfpm-nextcloud"
-            "nextcloud-cron"
-          ];
-        };
+        # below) doesn't - a files-only backup would be unrestorable without it, so `postgres` dumps
+        # it in for the offsite backup (backup.nix).
+        backup.restoreUnits = [
+          "phpfpm-nextcloud"
+          "nextcloud-cron"
+        ];
 
         name = "nextcloud";
         pool = "metalminds";
+        postgres = "nextcloud";
         # `nextcloud-setup` is the one upstream's own NixOS module orders every other
         # nextcloud-*/phpfpm-nextcloud unit after already, so ordering just this one after the
         # dataset covers the rest transitively.

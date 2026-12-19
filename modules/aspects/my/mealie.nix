@@ -19,28 +19,11 @@
       # ahead of time - same override as seerr.nix's.
       dataset = {
         # The Postgres DB (database.createLocally, default "mealie") lives outside the dataset, so
-        # dump it in before each backup - same shape as romm.nix's.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump mealie > ${dataDir}/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force mealie
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O mealie mealie
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d mealie < ${dataDir}/.backup/db.sql
-          '';
-        };
-
+        # `postgres` dumps it in for the offsite backup (backup.nix).
         group = "mealie";
         name = "mealie";
         pool = "metalminds";
+        postgres = "mealie";
         units = [ "mealie" ];
         user = "mealie";
       };

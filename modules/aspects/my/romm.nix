@@ -23,36 +23,18 @@
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
-        # dump it in before each backup - same shape as paperless.nix's/immich.nix's. `library/`
-        # and `cache/` are excluded: ROMs are bulky and re-obtainable, and `cache/` is just
-        # regenerated download archives - everything irreplaceable (saves, states, the DB) still
-        # goes offsite.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump romm > ${dataDir}/.backup/db.sql
-          '';
-
-          exclude = [
-            "${dataDir}/cache"
-            "${dataDir}/library"
-          ];
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force romm
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O romm romm
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d romm < ${dataDir}/.backup/db.sql
-          '';
-        };
+        # `postgres` dumps it in for the offsite backup (backup.nix). `library/` and `cache/` are
+        # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
+        # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
+        backup.exclude = [
+          "${dataDir}/cache"
+          "${dataDir}/library"
+        ];
 
         group = "romm";
         name = "romm";
         pool = "metalminds";
+        postgres = "romm";
         samba = true;
 
         units = [

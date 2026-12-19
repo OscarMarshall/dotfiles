@@ -215,9 +215,10 @@ auto-applied; it fails the service instead, surfaced through the same Netdata �
 
 ## Offsite Backups (Restic/Backblaze B2)
 
-Any ZFS dataset can opt into offsite backup by setting `backup = true;` (or a `pkgs: {...}` function, for datasets that
-need pkgs-derived overrides like a database dump prepare/cleanup pair) on its `dataset` declaration — see
-`modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
+Any ZFS dataset can opt into offsite backup by setting `backup = true;` (or restic job overrides, as an attribute set or
+a `{ config, pkgs, ... }: {...}` function) on its `dataset` declaration. A service whose Postgres database lives outside
+its dataset sets `postgres = "<database>";` instead, which dumps the database in before each backup and loads it back on
+restore — see `modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
 (`modules/aspects/my/backup.nix`) picks up every opted-in dataset on a host and turns it into a
 `services.restic.backups` job against a [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket, with a 30-day
 Object Lock retention policy so even a compromised restic key can't delete recent backups.
@@ -251,8 +252,8 @@ sudo restore-<dataset> @<zfs-snap>  # undo: back to the ZFS snapshot a restore t
 
 It first captures the current state (the dataset's own backup step, then a ZFS snapshot), stops the dataset's services,
 restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
-whatever was running. Datasets declare `restoreCommand`, and `restoreUnits` if the services to stop aren't the dataset's
-`units`, next to their `backupPrepareCommand`.
+whatever was running. `postgres` datasets get their `restoreCommand` for free; others declare it, and `restoreUnits` if
+the services to stop aren't the dataset's `units`, next to their `backupPrepareCommand`.
 
 ## Updating
 

@@ -94,7 +94,55 @@ in
           # returning restic job option overrides - the same deferred-value pattern
           # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
           # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
-          optsFor = d: if lib.isFunction d.backup then d.backup { inherit config pkgs; } else { };
+          optsFor =
+            d:
+            let
+              clashes = lib.intersectLists (lib.attrNames own) (lib.attrNames pg);
+              own =
+                if lib.isFunction (d.backup or null) then
+                  d.backup { inherit config pkgs; }
+                else if lib.isAttrs (d.backup or null) then
+                  d.backup
+                else
+                  { };
+              pg = lib.optionalAttrs (d ? postgres) (postgresOpts d);
+            in
+            assert lib.assertMsg (
+              clashes == [ ]
+            ) "my.backup: dataset ${d.name} sets `postgres` and its own ${lib.concatStringsSep ", " clashes}";
+            pg // own;
+          # A dataset's `postgres` (a database name; it implies `backup`) dumps that database into
+          # `<dataset>/.backup/db.sql` before each backup, removes the dump after, and loads it back
+          # in `restore-<dataset>`. `umask 077` first: the redirect is opened by this root shell, not
+          # by the sudo'd pg_dump, so without it the dump - the whole database - would be readable
+          # by anyone on the box while it exists. The restore starts from a fresh, empty database,
+          # so nothing newer than the dump (a later migration's tables) survives, and gives it to
+          # the role of the same name - which must already own it, checked here.
+          postgresOpts =
+            d:
+            let
+              db = d.postgres;
+              dir = "/${d.pool}/${d.name}/.backup";
+              run = "${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin";
+            in
+            assert lib.assertMsg
+              (lib.any (u: u.name == db && (u.ensureDBOwnership or false)) config.services.postgresql.ensureUsers)
+              "my.backup: dataset ${d.name}'s database ${db} must be owned by a role of the same name (services.postgresql.ensureUsers with ensureDBOwnership)";
+            {
+              backupCleanupCommand = "rm -f ${dir}/db.sql";
+
+              backupPrepareCommand = ''
+                umask 077
+                mkdir -p ${dir}
+                ${run}/pg_dump ${db} > ${dir}/db.sql
+              '';
+
+              restoreCommand = ''
+                ${run}/dropdb --if-exists --force ${db}
+                ${run}/createdb -O ${db} ${db}
+                ${run}/psql --single-transaction -v ON_ERROR_STOP=1 -d ${db} < ${dir}/db.sql
+              '';
+            };
           # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
           # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
           # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`);
@@ -171,7 +219,7 @@ in
               '';
             };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
-          targets = lib.filter (d: (d.backup or false) != false) dataset;
+          targets = lib.filter (d: d ? postgres || (d.backup or false) != false) dataset;
         in
         # No restic jobs at all until `applicationKeyId` is real - see this file's header
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,

@@ -423,13 +423,16 @@ instead, surfaced through the same Netdata → Discord alerting used for host he
 
 ### Working with Offsite Backups (my.backup)
 
-Any ZFS dataset opts into offsite backup by setting `backup = true;` (or a `pkgs: {...}` function, for datasets that
-need pkgs-derived overrides - e.g. nextcloud.nix's and immich.nix's own database-dump prepare/cleanup pairs, or
-minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record - see the shape documented at the top of
-`modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host
-into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares via the `b2` terranix
-provider (30-day Object Lock retention - see that file's own comments for why the restic prune policy has to cover at
-least that window).
+Any ZFS dataset opts into offsite backup by setting `backup = true;` (or restic job overrides - an attribute set like
+romm.nix's `backup.exclude`, or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones, e.g.
+minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record. A dataset whose service keeps its Postgres
+database outside it sets `postgres = "<database>";` (which implies `backup`) instead of writing its own dump:
+`backup.nix`'s `postgresOpts` generates the `pg_dump` into `<dataset>/.backup/db.sql`, its cleanup, and the restore, and
+fails evaluation if that database isn't owned by a same-named role (`ensureDBOwnership`) or if the dataset also sets one
+of those steps itself. See the shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup`
+(`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host into a `services.restic.backups` job against
+a Backblaze B2 bucket, which it also declares via the `b2` terranix provider (30-day Object Lock retention - see that
+file's own comments for why the restic prune policy has to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a
@@ -463,10 +466,10 @@ restore). It runs the dataset's `backupPrepareCommand` (best effort) and takes a
 `restoreUnits` (default: the dataset's `units`), restores in place with `restic restore --path <dataset> --target /`
 (never `--delete` - excluded paths aren't in any snapshot), runs `restoreCommand` then `backupCleanupCommand`, and
 restarts only the units that were running. A dataset whose `backupPrepareCommand` copies state in (a database dump, a
-SQLite copy) must declare the `restoreCommand` that puts it back - Postgres ones drop, recreate and load the database,
-so tables from later migrations don't survive. Both fields are stripped before the options reach restic. Agents can
-build the scripts (`nix build` on `environment.systemPackages`, which runs shellcheck) but not run one: that needs root
-on the host.
+SQLite copy) must declare the `restoreCommand` that puts it back; `postgres` datasets get theirs generated (drop,
+recreate and load the database, so tables from later migrations don't survive). Both fields are stripped before the
+options reach restic. Agents can build the scripts (`nix build` on `environment.systemPackages`, which runs shellcheck)
+but not run one: that needs root on the host.
 
 ### Working with Minecraft Mods
 

@@ -25,38 +25,20 @@
       dataset = {
         # Paperless's documents/thumbnails live in this dataset but its Postgres DB
         # (database.createLocally below, database name "paperless") doesn't - a files-only backup
-        # would lose all tags/correspondents/search index without it, so dump it into the dataset
-        # right before every backup run and remove the dump again after. Same shape as
-        # nextcloud.nix's own DB dump - see its comment for the umask reasoning.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/documents/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p /metalminds/documents/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump paperless > /metalminds/documents/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force paperless
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O paperless paperless
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d paperless < /metalminds/documents/.backup/db.sql
-          '';
-
-          restoreUnits = [
-            "paperless-consumer"
-            "paperless-scheduler"
-            "paperless-task-queue"
-            "paperless-web"
-          ];
-        };
+        # would lose all tags/correspondents/search index without it, so `postgres` dumps it in for
+        # the offsite backup (backup.nix).
+        backup.restoreUnits = [
+          "paperless-consumer"
+          "paperless-scheduler"
+          "paperless-task-queue"
+          "paperless-web"
+        ];
 
         group = "paperless";
         guestAccess = true;
         name = "documents";
         pool = "metalminds";
+        postgres = "paperless";
         samba = true;
         units = [ "paperless-secret-key" ];
         user = "paperless";

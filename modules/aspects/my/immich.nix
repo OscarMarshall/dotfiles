@@ -20,34 +20,15 @@ in
       dataset = {
         # Immich's blobs live in this dataset but its Postgres DB (services.immich.database,
         # default-enabled, database name "immich") doesn't - a files-only backup would lose all
-        # metadata/albums/faces without it, so dump it into the dataset right before every backup
-        # run and remove the dump again after. Same shape as nextcloud.nix's own DB dump - see
-        # its comment for the umask reasoning. `.backup/` (hidden) rather than a plain
-        # subdirectory: Immich only scans this location via its own upload workflow, not as an
-        # External Library import path, so a dotfile here is never treated as media - but hidden
-        # anyway, in case that ever changes.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/pictures/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p /metalminds/pictures/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump immich > /metalminds/pictures/.backup/db.sql
-          '';
-
-          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
-          # database first, so nothing newer than the dump (a later migration's tables) survives.
-          restoreCommand = ''
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force immich
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O immich immich
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d immich < /metalminds/pictures/.backup/db.sql
-          '';
-        };
-
+        # metadata/albums/faces without it, so `postgres` dumps it in for the offsite backup
+        # (backup.nix). Into `.backup/` (hidden): Immich only scans this location via its own upload
+        # workflow, not as an External Library import path, so a dotfile here is never treated as
+        # media - but hidden anyway, in case that ever changes.
         group = "immich";
         guestAccess = true;
         name = "pictures";
         pool = "metalminds";
+        postgres = "immich";
         samba = true;
 
         units = [
