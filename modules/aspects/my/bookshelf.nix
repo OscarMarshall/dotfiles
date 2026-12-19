@@ -38,12 +38,15 @@ let
           # readarr via PUID/PGID, and needs write access to its own `/config`.
           group = "readarr";
           pool = "metalminds";
+          # readarr.db, logs.db and cache.db, written live - see backup.nix's `sqlite`.
+          sqlite = "readarr";
           # This instance's own container needs its `/config` dataset to actually exist (and be
           # mounted) before it starts - see zfs.nix's own `units` field comment.
           units = [ "podman-${name}" ];
           user = "readarr";
         }
         {
+          autoSnapshot = false;
           # Owned by a dedicated `readarr` user/group (declared below) shared by BOTH instances, so
           # whichever one writes to it, the other can too.
           group = "readarr";
