@@ -145,6 +145,8 @@ in
           # by anyone on the box while it exists. The restore starts from a fresh, empty database,
           # so nothing newer than the dump (a later migration's tables) survives, and gives it to
           # the role of the same name - which must already own it, checked here.
+          # `--quiet --output=/dev/null` keeps the load from printing a line per statement in the
+          # dump; errors go to stderr and still show.
           postgresOpts =
             d:
             let
@@ -172,7 +174,7 @@ in
                 fi
                 ${run}/dropdb --if-exists --force ${db}
                 ${run}/createdb -O ${db} ${db}
-                ${run}/psql --single-transaction -v ON_ERROR_STOP=1 -d ${db} < ${dir}/db.sql
+                ${run}/psql --quiet --output=/dev/null --single-transaction -v ON_ERROR_STOP=1 -d ${db} < ${dir}/db.sql
               '';
             };
           # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
