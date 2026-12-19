@@ -3,10 +3,6 @@
 # the pinned grammar must compile every font-lock rule, and the stock grammar must NOT - once it
 # does, nixpkgs has caught up and the check fails, telling you to drop the pin.
 #
-# `checks.babashka-pin` does the same for the babashka pin: it fails once nixpkgs' GraalVM gives
-# native-image a `.symbols` manifest for every static library on its C library path, which is what
-# babashka's build trips over.
-#
 # Like modules/aspects/my/dns.nix, the grammar check reads host configs through this file's
 # top-level `config`; don't add `config` to the perSystem function signature (infinite recursion).
 {
@@ -35,26 +31,17 @@ let
     };
 in
 {
-  flake-file.inputs = {
-    nix-doom-emacs-unstraightened = {
-      url = "github:marienz/nix-doom-emacs-unstraightened";
+  flake-file.inputs.nix-doom-emacs-unstraightened = {
+    url = "github:marienz/nix-doom-emacs-unstraightened";
 
-      inputs = {
-        # Unused: we set `doomDir` explicitly below instead of relying on this
-        # input's default. Left unfollowed, it resolves to a mutable relative
-        # `path` input inside nix-doom-emacs-unstraightened, which Lix refuses
-        # to write into our (immutable, git-committed) flake.lock.
-        doomdir.follows = "nixpkgs";
-        nixpkgs.follows = "nixpkgs";
-      };
+    inputs = {
+      # Unused: we set `doomDir` explicitly below instead of relying on this
+      # input's default. Left unfollowed, it resolves to a mutable relative
+      # `path` input inside nix-doom-emacs-unstraightened, which Lix refuses
+      # to write into our (immutable, git-committed) flake.lock.
+      doomdir.follows = "nixpkgs";
+      nixpkgs.follows = "nixpkgs";
     };
-
-    # babashka from the nixpkgs commit before GraalVM 25.6, which fails to build it ("Missing static
-    # library symbol manifest", https://github.com/NixOS/nixpkgs/issues/598697). A bare commit URL so
-    # `nix flake update` can't move it. Drop this input and use `pkgs.babashka` again once the fix
-    # (https://github.com/NixOS/nixpkgs/pull/600107) reaches nixpkgs-unstable: `checks.babashka-pin`
-    # (below) fails when it does.
-    nixpkgs-babashka.url = "github:nixos/nixpkgs/478c8314389ef60a6286b825d8ab363ab62f73bd";
   };
 
   my.emacs = { host, user, ... }: {
@@ -84,7 +71,7 @@ in
           ripgrep
 
           (aspellWithDicts (dicts: [ dicts.en ]))
-          inputs.nixpkgs-babashka.legacyPackages.${pkgs.stdenv.hostPlatform.system}.babashka
+          babashka
           bash-language-server
           clj-kondo
           cljfmt
@@ -201,37 +188,6 @@ in
     in
     {
       checks = {
-        babashka-pin =
-          pkgs.runCommand "babashka-pin-check"
-            {
-              # The wrapper flags live here and carry the library directories as string context.
-              inherit (pkgs.graalvmPackages.graalvm-ce) postInstall;
-            }
-            ''
-              dirs=$(printf '%s' "$postInstall" | grep -o -- '-H:CLibraryPath=[^ "]*' | cut -d= -f2-)
-              if [ -z "$dirs" ]; then
-                echo "Found no -H:CLibraryPath flags in nixpkgs' graalvm-ce postInstall, so its wrapper changed." >&2
-                echo "Check whether babashka builds from pkgs again and update checks.babashka-pin in" >&2
-                echo "modules/aspects/my/emacs/emacs.nix." >&2
-                exit 1
-              fi
-
-              for dir in $dirs; do
-                for lib in "$dir"/*.a; do
-                  if [ -e "$lib" ] && [ ! -e "$lib.symbols" ]; then
-                    echo "$lib has no .symbols manifest, so the babashka pin is still needed."
-                    touch $out
-                    exit 0
-                  fi
-                done
-              done
-
-              echo "Every static library on nixpkgs' GraalVM C library path now has a .symbols manifest," >&2
-              echo "so babashka should build from nixpkgs again. Drop the nixpkgs-babashka input in" >&2
-              echo "modules/aspects/my/emacs/emacs.nix, use pkgs.babashka, and run nix run .#write-flake." >&2
-              exit 1
-            '';
-
         # Always defined (only its value depends on `doom`): making the attribute itself conditional
         # forces host evaluation while flake-parts is still merging modules -> infinite recursion.
         clojure-ts-grammar-pin =
