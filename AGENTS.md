@@ -423,13 +423,16 @@ instead, surfaced through the same Netdata → Discord alerting used for host he
 
 ### Working with Offsite Backups (my.backup)
 
-Any ZFS dataset opts into offsite backup by setting `backup = true;` (or a `pkgs: {...}` function, for datasets that
-need pkgs-derived overrides - e.g. nextcloud.nix's and immich.nix's own database-dump prepare/cleanup pairs, or
-minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record - see the shape documented at the top of
-`modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host
-into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares via the `b2` terranix
-provider (30-day Object Lock retention - see that file's own comments for why the restic prune policy has to cover at
-least that window).
+Any ZFS dataset opts into offsite backup by setting `backup = true;` (or restic job overrides - an attribute set like
+romm.nix's `backup.exclude`, or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones, e.g.
+minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record. A dataset whose service keeps its Postgres
+database outside it sets `postgres = "<database>";` (which implies `backup`) instead of writing its own dump:
+`backup.nix`'s `postgresOpts` generates the `pg_dump` into `<dataset>/.backup/db.sql`, its cleanup, and the restore, and
+fails evaluation if that database isn't owned by a same-named role (`ensureDBOwnership`) or if the dataset also sets one
+of those steps itself. See the shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup`
+(`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host into a `services.restic.backups` job against
+a Backblaze B2 bucket, which it also declares via the `b2` terranix provider (30-day Object Lock retention - see that
+file's own comments for why the restic prune policy has to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a
@@ -456,6 +459,28 @@ AI agents can verify every step above with `nix eval`/`nix build` except the two
 keys, `agenix edit`, `agenix rekey` - all require the YubiKey, per "Working with Secrets" above) and confirming an
 actual backup run succeeded (`journalctl -u restic-backups-<dataset>.service` on the host, over SSH - not available to
 agents without direct host access).
+
+**Backing up now**: `my.backup` also puts a `backup-<job>` command on the host for every job (datasets and `jobs`
+alike): it starts `restic-backups-<job>.service` (the nightly timer's own unit, so the same prepare/cleanup), follows
+its journal while it runs, and exits non-zero if the backup fails. Ctrl-C stops only the watching.
+
+**Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
+(`restore-<dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
+again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> --undo` rolls back to
+the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one
+too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
+`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`): zfs-auto-snapshot only prunes
+its own `zfs-auto-snap_*` names. Before stopping anything it checks the snapshot exists and that neither this dataset's
+backup nor `maintenance` is running, then pauses `restic-backups-daily.timer` until it exits. It runs the dataset's
+`backupPrepareCommand` (best effort), takes a ZFS snapshot and runs `backupCleanupCommand` (so copies the restic
+snapshot lacks can't survive and be loaded as if restored), stops `restoreUnits` (default: the dataset's `units`; a bare
+name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores in place with
+`restic restore --path <dataset> --target /` (never `--delete` - excluded paths aren't in any snapshot), runs
+`restoreCommand` then `backupCleanupCommand`, and restarts only the units that were running. A dataset whose
+`backupPrepareCommand` copies state in (a database dump, a SQLite copy) must declare the `restoreCommand` that puts it
+back; `postgres` datasets get theirs generated (drop, recreate and load the database, so tables from later migrations
+don't survive). Both fields are stripped before the options reach restic. Agents can build the scripts (`nix build` on
+`environment.systemPackages`, which runs shellcheck) but not run one: that needs root on the host.
 
 ### Working with Minecraft Mods
 
