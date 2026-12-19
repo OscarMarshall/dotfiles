@@ -24,6 +24,14 @@ in
             mkdir -p /metalminds/home-assistant/.backup
             ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump hass > /metalminds/home-assistant/.backup/db.sql
           '';
+
+          # The inverse of the dump above, for `restore-<dataset>` (backup.nix): a fresh, empty
+          # database first, so nothing newer than the dump (a later migration's tables) survives.
+          restoreCommand = ''
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/dropdb --if-exists --force hass
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/createdb -O hass hass
+            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/psql --single-transaction -v ON_ERROR_STOP=1 -d hass < /metalminds/home-assistant/.backup/db.sql
+          '';
         };
 
         group = "hass";
