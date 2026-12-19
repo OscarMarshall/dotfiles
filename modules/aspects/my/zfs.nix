@@ -9,11 +9,17 @@
 #                 inheritance - nothing here overrides `mountpoint`, so this assumes the pool's own
 #                 mountpoint is `/<pool>`, true for every pool in this repo so far).
 #   pool        - (required) the ZFS pool this dataset belongs to.
-#   backup      - (optional, bool or `{ config, pkgs, ... }: {...}` function) opt this dataset into offsite backup
-#                 via my.backup (backup.nix) - `true` for defaults, or a function (same deferred-
-#                 value pattern as minecraft-servers.nix's `worlds.<name>.server`) returning restic
-#                 job option overrides (e.g. `backupPrepareCommand`) for datasets that need
-#                 pkgs- or config-derived values.
+#   backup      - (optional, bool, attrset or `{ config, pkgs, ... }: {...}` function) opt this dataset into
+#                 offsite backup via my.backup (backup.nix) - `true` for defaults, or restic job
+#                 option overrides (e.g. `exclude`), as a function (same deferred-value pattern as
+#                 minecraft-servers.nix's `worlds.<name>.server`) when they need pkgs- or
+#                 config-derived values (e.g. `backupPrepareCommand`). May also carry
+#                 `restoreCommand`, and `restoreUnits`, for `restore-<name>` - see backup.nix's
+#                 `restoreScript`.
+#   postgres    - (optional, str) a Postgres database, owned by the role of the same name, that the
+#                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
+#                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
+#                 `postgresOpts`.
 #   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
 #                 snapshots datasets with that property `true`. Set `false` only for large datasets of

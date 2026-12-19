@@ -23,28 +23,18 @@
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
-        # dump it in before each backup - same shape as paperless.nix's/immich.nix's. `library/`
-        # and `cache/` are excluded: ROMs are bulky and re-obtainable, and `cache/` is just
-        # regenerated download archives - everything irreplaceable (saves, states, the DB) still
-        # goes offsite.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump romm > ${dataDir}/.backup/db.sql
-          '';
-
-          exclude = [
-            "${dataDir}/cache"
-            "${dataDir}/library"
-          ];
-        };
+        # `postgres` dumps it in for the offsite backup (backup.nix). `library/` and `cache/` are
+        # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
+        # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
+        backup.exclude = [
+          "${dataDir}/cache"
+          "${dataDir}/library"
+        ];
 
         group = "romm";
         name = "romm";
         pool = "metalminds";
+        postgres = "romm";
         samba = true;
 
         units = [

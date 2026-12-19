@@ -14,21 +14,11 @@ in
       # that's a real risk).
       dataset = {
         # The recorder's history lives in the shared Postgres (database "hass", below), not this
-        # dataset - dump it in before every backup run and remove the dump after. Same shape as
-        # paperless.nix's own DB dump.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/home-assistant/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p /metalminds/home-assistant/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump hass > /metalminds/home-assistant/.backup/db.sql
-          '';
-        };
-
+        # dataset - `postgres` dumps it in for the offsite backup (backup.nix).
         group = "hass";
         name = "home-assistant";
         pool = "metalminds";
+        postgres = "hass";
         units = [ "home-assistant" ];
         user = "hass";
       };

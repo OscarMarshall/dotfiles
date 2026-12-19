@@ -23,20 +23,17 @@
     {
       # Authentik's Postgres DB (authentik-nix's `createDatabase`, on the root disk) is the only
       # copy of every account, passkey, and group membership - none of which is in this config.
-      # This dataset exists only to hold a dump of it for the offsite backup, same shape as
-      # paperless.nix's own DB dump.
+      # This dataset exists only to hold a dump of it (`postgres`, backup.nix) for the offsite
+      # backup.
       dataset = {
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/authentik/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump authentik > /metalminds/authentik/db.sql
-          '';
-        };
+        backup.restoreUnits = [
+          "authentik"
+          "authentik-worker"
+        ];
 
         name = "authentik";
         pool = "metalminds";
+        postgres = "authentik";
       };
 
       nixos = { config, lib, ... }: {
