@@ -30,6 +30,7 @@
         global = true;
       })
       (jellyfin { global = true; })
+      (logseq-server { global = true; })
       (mealie { global = true; })
       (nextcloud { global = true; })
       (paperless {
@@ -107,6 +108,8 @@
       map
         (name: {
           inherit name;
+          # music and yarg-charts are downloaded media - see zfs.nix's `autoSnapshot`.
+          autoSnapshot = name == "backups";
           guestAccess = true;
           pool = "metalminds";
           samba = true;
