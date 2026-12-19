@@ -26,9 +26,9 @@
 #                         vhost too (no proxyPass, e.g. one serving a static `root`), but not for
 #                         any `locations` the service supplies itself.
 #   open                - (optional, bool) grant the Authentik application to every `user`-group
-#                         member, not just `admin`, without filing it under the open group (Media)
-#                         that otherwise implies that - e.g. the docs site, an Infra-group page every
-#                         account holder should still be able to read.
+#                         member, not just `admin`, without filing it under an open group (Media,
+#                         Personal) that otherwise implies that - e.g. the docs site, an Infra-group
+#                         page every account holder should still be able to read.
 #   basicAuthSecret     - (optional) names an age secret holding an htpasswd-format (APR1-MD5)
 #                         credentials file - gates the vhost on HTTP Basic Auth instead of
 #                         Authentik, for backends called by scripts/machines rather than browsers

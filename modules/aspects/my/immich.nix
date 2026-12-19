@@ -254,7 +254,7 @@ in
 
       virtual-host = {
         inherit global port;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Photo & video backup";
         host = host.name;
         icon = "immich.svg";

@@ -109,7 +109,7 @@
 
       virtual-host = {
         inherit global;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Document scanning & OCR archive";
         host = host.name;
         icon = "paperless-ngx.svg";

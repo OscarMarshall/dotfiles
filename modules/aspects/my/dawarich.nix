@@ -132,7 +132,7 @@
 
       virtual-host = {
         inherit global url;
-        group = "Media";
+        group = "Personal";
         homepage.description = "Location history & timeline";
         host = host.name;
         icon = "dawarich.svg";

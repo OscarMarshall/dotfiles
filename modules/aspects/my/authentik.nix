@@ -336,7 +336,7 @@
       # points at - to force enrolling a passkey right inside the enrollment flow, exactly like
       # `authentik_stage_user_login.default` is reused across three flows above; `login-passkey`
       # becomes the invited user's real way back in. `create_users_group` drops them straight into
-      # the `user` group (above), the same one every `open-group` application's own policy binding
+      # the `user` group (above), the same one every `open-groups` application's own policy binding
       # already grants access to - so finishing this flow hands out exactly what Wizarr used to for
       # Jellyfin/Seerr. It does NOT touch Plex: Wizarr's Plex invites went through Plex's own
       # sharing API, and plex.nix's virtual host was never behind Authentik to begin with - Plex
@@ -399,11 +399,11 @@
           # authenticated user, which - combined with the Discord source below being able to
           # ENROLL brand-new accounts - would otherwise mean a stranger's Discord account reaching
           # every service here. So every application gets at least the `admin` binding, and only
-          # `open-group` ones additionally get `user`.
+          # `open-groups` ones additionally get `user`.
           #
           # Two bindings on one application are OR, not AND: `authentik_application`'s
           # `policy_engine_mode` defaults to `any`, so an `admin` member still reaches an
-          # `open-group` app they're not a `user` member of. `target` is the application's `uuid`,
+          # `open-groups` app they're not a `user` member of. `target` is the application's `uuid`,
           # NOT its `id` - the provider's own group-binding example spells this out.
           binding-entries-for =
             app-key: vh:
@@ -414,7 +414,7 @@
                 order = index;
                 target = "\${authentik_application.${app-key}.uuid}";
               }
-            ) ([ "admin" ] ++ lib.optional (vh.group or null == open-group || vh.open or false) "user");
+            ) ([ "admin" ] ++ lib.optional (lib.elem (vh.group or null) open-groups || vh.open or false) "user");
           # Discord: create an OAuth2 app at https://discord.com/developers/applications, copy its
           # Client ID below (not secret - it's public in every OAuth redirect), put the Client
           # Secret in the `discord-client-secret` age file (one-time `agenix edit
@@ -445,10 +445,13 @@
             else
               throw "my.authentik: don't know how to turn icon \"${icon}\" into a meta_icon URL";
           oidc-hosts = lib.filter (vh: vh ? oidc) virtual-host;
-          # The `group` (virtual-host.nix) whose applications everyone gets, rather than just
-          # `admins` - the same string the Homepage dashboard and Authentik's library file these
+          # The `group`s (virtual-host.nix) whose applications everyone gets, rather than just
+          # `admins` - the same strings the Homepage dashboard and Authentik's library file these
           # services under, so a service moving between sections moves its access with it.
-          open-group = "Media";
+          open-groups = [
+            "Media"
+            "Personal"
+          ];
           protected-hosts = lib.filter (vh: vh.protected or false) virtual-host;
           # Mirrors `env-var-for` (modules/terranix.nix) exactly - the `TF_VAR_` prefix a
           # `settings.terraform = "variable";` secret surfaces under is added programmatically

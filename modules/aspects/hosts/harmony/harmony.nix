@@ -30,6 +30,7 @@
         global = true;
       })
       (jellyfin { global = true; })
+      (mealie { global = true; })
       (nextcloud { global = true; })
       (paperless {
         administrators = [ "oscar" ];
@@ -59,6 +60,10 @@
       (seerr { global = true; })
       (sonarr { administrators = [ "oscar" ]; })
       (storyteller { global = true; })
+      (tandoor {
+        administrators = [ "oscar" ];
+        global = true;
+      })
       (tautulli { })
       # Terraform state on its own ZFS dataset, backed up offsite like the others.
       (terranix {
