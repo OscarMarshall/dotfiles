@@ -5,6 +5,10 @@ in
 {
   my.satisfactory-server = {
     dataset = {
+      # The server binaries, downloaded again by the container on start. The saves rotate (five
+      # autosaves, plus the server's own `backups/`), so a backup that catches one mid-write still
+      # has the others.
+      backup.exclude = [ "/metalminds/satisfactory-server/gamefiles" ];
       # Owned by the same dedicated `satisfactory-server` user/group declared below (matching the
       # container's own PUID/PGID) - zfs.nix's generic `dataset`-quirk consumer chowns it once
       # created, and `units` orders this container after that.

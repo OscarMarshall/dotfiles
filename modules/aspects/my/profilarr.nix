@@ -11,6 +11,9 @@
       dataset = {
         name = "profilarr";
         pool = "metalminds";
+        # data/profilarr.db, written live, owned by oscar (the container's user) - see
+        # backup.nix's `sqlite`.
+        sqlite = "oscar";
         units = [ "podman-profilarr" ];
       };
 

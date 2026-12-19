@@ -152,8 +152,8 @@ The **harmony** server (x86_64-linux) runs:
 - **Automatic Updates**: Auto-upgrade with reboot capability
 - **Infrastructure as Code**: Authentik/\*arr/DNS/Meraki config via Terraform/OpenTofu (terranix), auto-applied on
   switch - see "Working with Terraform/OpenTofu (terranix)" below
-- **Offsite Backups**: Restic to Backblaze B2 for opted-in ZFS datasets - see "Working with Offsite Backups (my.backup)"
-  below
+- **Offsite Backups**: Restic to Backblaze B2 for every auto-snapshotted ZFS dataset - see "Working with Offsite Backups
+  (my.backup)" below
 
 The **melaan** laptop (x86_64-linux) includes:
 
@@ -270,12 +270,12 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 
 - **File paths**: Use `/metalminds/` prefix for the ZFS storage pool on harmony
 - **ZFS auto-snapshots**: every dataset gets them by default; opt out with `autoSnapshot = false;` on its `dataset`
-  record, only for large datasets of downloadable, non-personal data (videos, music, books...). zfs.nix's
-  `zfs-auto-snapshot-properties` service sets `com.sun:auto-snapshot=true` (zfstools only snapshots datasets with it)
-  and `zfs inherit`s it away on opted-out datasets, at boot and whenever its script changes - so never set it by hand on
-  harmony. Opting out doesn't delete existing snapshots (zfstools stops pruning them), so destroy those by hand. It's
-  deliberately not in the `zfs-dataset-*` services: consumers require those, so changing them restarts every service on
-  the dataset
+  record, only for large datasets of downloadable, non-personal data (videos, music, books...). It also turns off the
+  dataset's offsite backup (see "Working with Offsite Backups" below). zfs.nix's `zfs-auto-snapshot-properties` service
+  sets `com.sun:auto-snapshot=true` (zfstools only snapshots datasets with it) and `zfs inherit`s it away on opted-out
+  datasets, at boot and whenever its script changes - so never set it by hand on harmony. Opting out doesn't delete
+  existing snapshots (zfstools stops pruning them), so destroy those by hand. It's deliberately not in the
+  `zfs-dataset-*` services: consumers require those, so changing them restarts every service on the dataset
 - **Primitive secret paths**: Use relative paths pointing to `secrets/`: `../../../secrets/filename.age` (adjust for
   depth). These are encrypted to the YubiKey. Add `intermediary = true` only if the secret is exclusively used by
   generators.
@@ -430,16 +430,20 @@ instead, surfaced through the same Netdata → Discord alerting used for host he
 
 ### Working with Offsite Backups (my.backup)
 
-Any ZFS dataset opts into offsite backup by setting `backup = true;` (or restic job overrides - an attribute set like
-romm.nix's `backup.exclude`, or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones, e.g.
-minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record. A dataset whose service keeps its Postgres
-database outside it sets `postgres = "<database>";` (which implies `backup`) instead of writing its own dump:
-`backup.nix`'s `postgresOpts` generates the `pg_dump` into `<dataset>/.backup/db.sql`, its cleanup, and the restore, and
-fails evaluation if that database isn't owned by a same-named role (`ensureDBOwnership`) or if the dataset also sets one
-of those steps itself. See the shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup`
-(`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host into a `services.restic.backups` job against
-a Backblaze B2 bucket, which it also declares via the `b2` terranix provider (30-day Object Lock retention - see that
-file's own comments for why the restic prune policy has to cover at least that window).
+Every ZFS dataset is backed up offsite unless it's opted out of auto-snapshots (`autoSnapshot = false;`, for large
+downloadable non-personal data - see "ZFS auto-snapshots" above): one rule decides both, so the two lists can't drift.
+`backup` on its `dataset` record only carries restic job overrides - an attribute set like romm.nix's `backup.exclude`,
+or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones, e.g. minecraft-servers.nix's tmux-based world
+quiescing; `backup = true/false` fails evaluation. A dataset whose service writes SQLite databases in it sets
+`sqlite = "<owning user>";`: `backup.nix`'s `sqliteOpts` copies each one safely into `.backup/` with SQLite's online
+backup, leaves the live files out, and copies them back on restore. A dataset whose service keeps its Postgres database
+outside it sets `postgres = "<database>";` instead of writing its own dump: `backup.nix`'s `postgresOpts` generates the
+`pg_dump` into `<dataset>/.backup/db.sql`, its cleanup, and the restore, and fails evaluation if that database isn't
+owned by a same-named role (`ensureDBOwnership`) or if the dataset also sets one of those steps itself. See the shape
+documented at the top of `modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects every such
+dataset on a host into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares via the
+`b2` terranix provider (30-day Object Lock retention - see that file's own comments for why the restic prune policy has
+to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a

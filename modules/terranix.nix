@@ -371,7 +371,7 @@ let
         # `terraform.tfstate` the wrapper's workdir would otherwise use - state is runtime output of
         # applying config, not config itself, so it doesn't belong in git (no meaningful diff to
         # review, especially encrypted; only ever moves forward). Either home is backed up offsite
-        # by my.backup (harmony's dataset via `backup = true`, tensoon's via /persist), already
+        # by my.backup (harmony's dataset like every auto-snapshotted one, tensoon's via /persist), already
         # passphrase-encrypted by `terraform.encryption` below. Changing this on a host with
         # existing state requires a one-time `tofu init -migrate-state` to move it, done by hand -
         # not something to let happen implicitly on a routine apply.
