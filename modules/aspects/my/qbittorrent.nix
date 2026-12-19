@@ -50,6 +50,7 @@ in
       # container's own entrypoint decides to keep.
       dataset = {
         aclUsers = [ "readarr" ];
+        autoSnapshot = false;
         group = "qbittorrent";
         guestAccess = true;
         name = "torrents";

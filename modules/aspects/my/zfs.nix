@@ -20,6 +20,15 @@
 #                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
 #                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
 #                 `postgresOpts`.
+#   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
+#                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
+#                 snapshots datasets with that property `true`. Set `false` only for large datasets of
+#                 non-personal data that can be downloaded again (videos, music...); a dataset declared
+#                 more than once is off if any declaration says so. A value set by hand is reset
+#                 (`zfs inherit`; the pool sets none) at the next boot, or when any dataset's
+#                 `autoSnapshot` changes (`zfs-auto-snapshot-properties`, below). Turning it off
+#                 doesn't delete existing snapshots: zfstools stops pruning them, so destroy them by
+#                 hand.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -
@@ -166,7 +175,40 @@
 
         # Disjoint name spaces (`zfs-dataset-*` vs. whatever each consumer's own unit is named), so
         # a plain `//` can't drop anything here.
-        systemd.services = lib.listToAttrs (map ensureDatasetService dataset) // unitOrderingServices;
+        systemd.services =
+          lib.listToAttrs (map ensureDatasetService dataset)
+          // unitOrderingServices
+          // lib.optionalAttrs (dataset != [ ]) {
+            # `autoSnapshot`, applied in one unit of its own rather than in each dataset's
+            # `zfs-dataset-*` service: consumers `requires` those, so changing their scripts would
+            # make a switch stop and restart every service on the dataset. Nothing depends on this
+            # one. Like any oneshot, it runs at boot and again when its script changes.
+            zfs-auto-snapshot-properties = {
+              description = "Set which ZFS datasets zfs-auto-snapshot snapshots";
+              wantedBy = [ "multi-user.target" ];
+              after = lib.unique (map (d: "zfs-dataset-${d.pool}-${d.name}.service") dataset);
+
+              serviceConfig = {
+                ExecStart = pkgs.writeShellScript "zfs-auto-snapshot-properties" (
+                  ''
+                    set -eu
+                  ''
+                  # One line per dataset, off if any of its declarations says so: `books` is declared
+                  # by both Bookshelf instances and storyteller.nix, and must not depend on their order.
+                  + lib.concatStrings (
+                    lib.mapAttrsToList (name: ds: ''
+                      ${zfs}/bin/zfs ${
+                        if lib.all (d: d.autoSnapshot or true) ds then "set com.sun:auto-snapshot=true" else "inherit com.sun:auto-snapshot"
+                      } ${lib.escapeShellArg name}
+                    '') (lib.groupBy (d: "${d.pool}/${d.name}") dataset)
+                  )
+                );
+
+                RemainAfterExit = true;
+                Type = "oneshot";
+              };
+            };
+          };
       };
   };
 }
