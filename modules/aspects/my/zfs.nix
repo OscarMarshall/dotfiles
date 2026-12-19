@@ -17,8 +17,8 @@
 #   autoSnapshot - (optional, bool, default false) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
 #                 snapshots datasets with that property `true`. Without it, any value set by hand is
-#                 removed (`zfs inherit`; the pool sets none), so this record is the one place it's
-#                 decided.
+#                 removed (`zfs inherit`; the pool sets none) - at the next boot, or when any
+#                 dataset's `autoSnapshot` changes (`zfs-auto-snapshot-properties`, below).
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -
@@ -104,12 +104,6 @@
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
-                  ${
-                    if d.autoSnapshot or false then
-                      "${zfs}/bin/zfs set com.sun:auto-snapshot=true"
-                    else
-                      "${zfs}/bin/zfs inherit com.sun:auto-snapshot"
-                  } ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
                 + lib.optionalString (d ? user) ''
                   ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}
@@ -171,7 +165,40 @@
 
         # Disjoint name spaces (`zfs-dataset-*` vs. whatever each consumer's own unit is named), so
         # a plain `//` can't drop anything here.
-        systemd.services = lib.listToAttrs (map ensureDatasetService dataset) // unitOrderingServices;
+        systemd.services =
+          lib.listToAttrs (map ensureDatasetService dataset)
+          // unitOrderingServices
+          // lib.optionalAttrs (dataset != [ ]) {
+            # `autoSnapshot`, applied in one unit of its own rather than in each dataset's
+            # `zfs-dataset-*` service: consumers `requires` those, so changing their scripts would
+            # make a switch stop and restart every service on the dataset. Nothing depends on this
+            # one. Like any oneshot, it runs at boot and again when its script changes.
+            zfs-auto-snapshot-properties = {
+              description = "Set which ZFS datasets zfs-auto-snapshot snapshots";
+              wantedBy = [ "multi-user.target" ];
+              after = lib.unique (map (d: "zfs-dataset-${d.pool}-${d.name}.service") dataset);
+
+              serviceConfig = {
+                ExecStart = pkgs.writeShellScript "zfs-auto-snapshot-properties" (
+                  ''
+                    set -eu
+                  ''
+                  # One line per dataset, on if any of its declarations asks: `books` is declared by
+                  # both Bookshelf instances and storyteller.nix, and must not depend on their order.
+                  + lib.concatStrings (
+                    lib.mapAttrsToList (name: ds: ''
+                      ${zfs}/bin/zfs ${
+                        if lib.any (d: d.autoSnapshot or false) ds then "set com.sun:auto-snapshot=true" else "inherit com.sun:auto-snapshot"
+                      } ${lib.escapeShellArg name}
+                    '') (lib.groupBy (d: "${d.pool}/${d.name}") dataset)
+                  )
+                );
+
+                RemainAfterExit = true;
+                Type = "oneshot";
+              };
+            };
+          };
       };
   };
 }
