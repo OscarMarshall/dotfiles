@@ -191,19 +191,19 @@
       },
       "immediatelyfast": {
         "channel": "release",
-        "sha512": "8e139589fd995bce3d485a34d92a07243964212f7ed2e4fc2f6de5b9a74d0f59b03252e7ce40c64e006cf3e21bed5de27b830d33ef048b286e041f6178ad8428",
+        "sha512": "e245c1039c6889a6a3aba8ada497208ba089883dc200641648f27daadcdd8b8597dea99143858ebbc3c3bbc427354803f4f6aa500bc2e98d8d9455d3dc9b4d77",
         "side": "client",
         "title": "ImmediatelyFast",
-        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/3MP9UR23/ImmediatelyFast-Fabric-1.17.1%2B26.3.jar",
-        "version": "1.17.1+26.3-fabric"
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/T5V2fmpY/ImmediatelyFast-Fabric-1.17.2%2B26.3.jar",
+        "version": "1.17.2+26.3-fabric"
       },
       "inventory-profiles-next": {
         "channel": "release",
-        "sha512": "dbd7d0eeb71108f5d784dfe7aad6f0e774893491a8b571f9886df9fbed01803abbb63c1ea88765aa08a838044885cc1aef85c5d85a94c8945120f2f973c0ecad",
+        "sha512": "622637be7062c4c95f9a73c0533909dc33d7ed06ce43df10d8a2df35bc61170ff10f407fd3443d375eb8b0ea50c7ca02599dcb34d4bf44ca43e804fa7693e8fb",
         "side": "client",
         "title": "Inventory Profiles Next",
-        "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/y8vT21Sb/InventoryProfilesNext-fabric-26.3-2.3.8.jar",
-        "version": "fabric-26.3-2.3.8"
+        "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/9plSs6Uw/InventoryProfilesNext-fabric-26.3-2.3.9.jar",
+        "version": "fabric-26.3-2.3.9"
       },
       "iris": {
         "channel": "release",
@@ -248,11 +248,11 @@
       "libipn": {
         "channel": "release",
         "requiredBy": ["inventory-profiles-next"],
-        "sha512": "a580af93344e21f985c34e5bfe74361767a4ba49ced96d50c917d5008d9eb32e797e0ff68c010319c6116b6859fa5fb39544f4f78dd9f7892554340d86420abd",
+        "sha512": "a1e5613e49356f800c213b33c8182c86039690c49a289964dacd36353c0247c073cccb4513041a625673e1f353d2bab54525d2d38a13f759eacec77b313f6482",
         "side": "client",
         "title": "libIPN",
-        "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/aKBFonyQ/libIPN-fabric-26.3-6.9.0.jar",
-        "version": "fabric-26.3-6.9.0"
+        "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/7tzuEWkG/libIPN-fabric-26.3-6.10.0.jar",
+        "version": "fabric-26.3-6.10.0"
       },
       "lithium": {
         "channel": "release",
@@ -265,11 +265,11 @@
       "mezzconfig": {
         "channel": "beta",
         "requiredBy": ["jei"],
-        "sha512": "8438dcb7cd94af54b6ff20fb68da0157e8e8eae860a2d38e11fcd96a2ffa61af722f219af00bb78c53520ced919499b11698f40c915c7b09ff45f6d207695f96",
+        "sha512": "03d591df1a2c24f3a03c5c6c82937ead570b9a55762e179a93be47c6eb6600dbd8cc53d65482d8fe83d1f18836a514f41369987607985d568f639e629054c6ce",
         "side": "both",
         "title": "MezzConfig",
-        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/OHxIqd3B/mezz_config-26.3-fabric-0.7.3.jar",
-        "version": "0.7.3"
+        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/nz9emnwA/mezz_config-26.3-fabric-0.7.4.jar",
+        "version": "0.7.4"
       },
       "modmenu": {
         "channel": "release",

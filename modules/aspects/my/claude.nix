@@ -80,13 +80,13 @@
               ${passCli} "$@" && touch "$stamp"
             ' claude-pass "$dir/.claude-pass-login" "$@"
           fi
-          # `git …` and `gh …` run signed in to GitHub with the agent's token: `gh` reads $GH_TOKEN,
+          # `git …` and `gh …` run signed in to GitHub with the "GH CLI" token: `gh` reads $GH_TOKEN,
           # and git signs in through `gh auth git-credential`. pass-cli resolves the reference and
           # masks the token in the output. The reason defaults to the command.
           case "''${1:-}" in
             git | gh)
               PROTON_PASS_AGENT_REASON="''${PROTON_PASS_AGENT_REASON:-$*}" \
-                GH_TOKEN=${lib.escapeShellArg githubTokenRef} exec ${passCli} run -- "$@"
+                GH_TOKEN=${lib.escapeShellArg ghCliTokenRef} exec ${passCli} run -- "$@"
               ;;
           esac
           # `secrets` lists the vault's items (titles and types, no values); `secrets <title>` shows
@@ -259,6 +259,9 @@
           fi
         '';
         flock = lib.getExe' pkgs.util-linux "flock";
+        # `claude-pass gh` and `claude-pass git` use their own token. Unlike the MCP server's, it has
+        # the Workflows permission, so pushes that touch .github/workflows/ go through.
+        ghCliTokenRef = "pass://${agentVault}/GH CLI/API Key";
         # MCP servers don't get anything from the hook, so the GitHub one reads its token itself
         # each time it starts (in the background, so the few-second lookup doesn't hold up the session).
         # It logs in first if the agent session is missing or expired.
@@ -271,7 +274,7 @@
           export GITHUB_PERSONAL_ACCESS_TOKEN="$token"
           exec ${lib.getExe pkgs.github-mcp-server} stdio
         '';
-        # The one fixed reference: the GitHub MCP server starts on its own, with no Claude to look the
+        # Fixed reference: the GitHub MCP server starts on its own, with no Claude to look the
         # token up. OpenCode's GitHub MCP server reads the same item.
         githubTokenRef = "pass://${agentVault}/GitHub MCP Server/API Key";
         passCli = lib.getExe' pkgs.proton-pass-cli "pass-cli";
@@ -336,10 +339,12 @@
               commands that talk to GitHub fail.
               - Run those (`push`, `fetch`, `pull`, `clone`) as
                 `PROTON_PASS_AGENT_REASON='<why>' claude-pass git -C <repo path> push …`. It's git with
-                the agent's GitHub token. Pass the repo with `-C` rather than `cd … &&`, which worktree
+                the agent's "GH CLI" token. Pass the repo with `-C` rather than `cd … &&`, which worktree
                 sessions' git checks refuse.
               - Run every `gh` command as `PROTON_PASS_AGENT_REASON='<why>' claude-pass gh …`. Both use
-                the token the GitHub MCP server uses (`${githubTokenRef}`).
+                the "GH CLI" item in the vault (`${ghCliTokenRef}`), which can also push changes to
+                `.github/workflows/`. Don't pass a different `GH_TOKEN`; the GitHub MCP server's token
+                (`${githubTokenRef}`) is for the MCP server only.
             - To use a secret, pass its `pass://` reference and give a short, specific reason. The
               reason is logged in Pass:
               - `PROTON_PASS_AGENT_REASON='<why>' FOO='pass://Vault/Item/field' claude-pass run -- <command>`
