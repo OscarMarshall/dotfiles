@@ -16,9 +16,9 @@ name: Refresh Terraform provider lock
 # PR and every other workflow on it) stuck behind manual approval instead of running. Running on a
 # schedule and opening a standalone PR instead sidesteps that: it never pushes onto someone else's
 # branch. The trade-off is a lag of up to a day between a provider bump landing on main and the lock
-# file catching up; deploys here are manual, so that's acceptable (see the "keep these PRs from
-# automerging" decision in renovate.json's terraform-provider packageRule, which still applies
-# regardless of this).
+# file catching up; deploys here are manual, so that's acceptable, provided this job's PR is merged
+# before switching a host onto the bump. That's why renovate.json's terraform-provider packageRule
+# keeps those PRs from automerging (see its "description").
 on:
   schedule:
     - cron: "0 6 * * *"
