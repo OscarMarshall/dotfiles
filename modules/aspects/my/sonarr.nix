@@ -15,6 +15,7 @@
       # it once created, and `units` orders the `sonarr.service` unit after that (avoids it starting
       # before this exists/is mounted - see zfs.nix's own comment on why that's a real risk).
       dataset = {
+        autoSnapshot = false;
         group = "sonarr";
         guestAccess = true;
         name = "shows";
