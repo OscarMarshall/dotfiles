@@ -156,6 +156,12 @@ in
           # runs `restoreCommand` (loads the dumps back - the inverse of `backupPrepareCommand`),
           # runs `backupCleanupCommand` and starts again only the units that were running.
           #
+          # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
+          # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
+          # services using that database, wherever its files are. So a dataset that only holds a
+          # backup copy of state kept elsewhere (authentik.nix's Postgres dump, headscale.nix's
+          # SQLite copy) has no `units` but does need `restoreUnits`.
+          #
           # Restores over the live files without deleting extra ones (no `--delete`): an excluded
           # path, like romm.nix's ROM `library/`, is missing from every snapshot and would go too.
           restoreScript =
