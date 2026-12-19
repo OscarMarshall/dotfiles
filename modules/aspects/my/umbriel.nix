@@ -228,12 +228,20 @@ in
     nixos = { pkgs, ... }: {
       imports = [ inputs.umbriel.nixosModules.default ];
 
-      # Spawn targets for the media/brightness keybinds above (wpctl comes from wireplumber).
-      environment.systemPackages = with pkgs; [
-        brightnessctl
-        hyprpolkitagent
-        playerctl
-      ];
+      environment = {
+        # Java's AWT/Swing draws blank windows under a window manager it doesn't recognise that doesn't
+        # reparent - which wlroots' Xwayland WM is (packwiz-installer's mod picker, launched by Prism,
+        # came up empty). A session variable, not home.sessionVariables, so apps started from
+        # Noctalia's launcher get it too, not just shells.
+        sessionVariables._JAVA_AWT_WM_NONREPARENTING = "1";
+
+        # Spawn targets for the media/brightness keybinds above (wpctl comes from wireplumber).
+        systemPackages = with pkgs; [
+          brightnessctl
+          hyprpolkitagent
+          playerctl
+        ];
+      };
 
       home-manager.sharedModules = [ inputs.umbriel.homeModules.default ];
       programs.umbriel.enable = true;

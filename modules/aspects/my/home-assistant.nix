@@ -13,10 +13,12 @@ in
       # (avoids it starting before this exists/is mounted - see immich.nix's own comment on why
       # that's a real risk).
       dataset = {
-        backup = true;
+        # The recorder's history lives in the shared Postgres (database "hass", below), not this
+        # dataset - `postgres` dumps it in for the offsite backup (backup.nix).
         group = "hass";
         name = "home-assistant";
         pool = "metalminds";
+        postgres = "hass";
         units = [ "home-assistant" ];
         user = "hass";
       };
@@ -29,98 +31,125 @@ in
           ...
         }:
         {
-          services.home-assistant = {
-            config = {
-              auth_oidc = {
-                # Must equal this vhost's own `name` below - authentik.nix sets the OAuth2
-                # provider's `client_id` to `vh.name` for every `oidc`-tagged host, unconditionally.
-                client_id = "home-assistant";
-                # Real value lives in the generated `home-assistant-secrets` age secret (see
-                # `secrets`, below), never in this world-readable Nix store path - this repo's own
-                # remote is public, unlike every other value on this page. `!secret <key>` is Home
-                # Assistant's own YAML tag (its rendering module unquotes a leading-bang string like
-                # this one specifically so it survives as a literal tag, not a string) - it reads
-                # `<key>` out of a `secrets.yaml` dropped into `configDir` at every start
-                # (`systemd.services.home-assistant`, below), the same file Home Assistant's own
-                # docs recommend for exactly this.
-                client_secret = "!secret oidc_client_secret";
-                discovery_url = "https://${config.services.authentik.nginx.host}/application/o/home-assistant/.well-known/openid-configuration";
-                # Skips auth_oidc's welcome screen and goes straight to Authentik, like Immich's
-                # `oauth.autoLaunch`, so Authentik's tile (and any visit) signs you straight in.
-                # Home Assistant's native login form stays enabled as the fallback for when
-                # Authentik is unreachable - losing smart-home control then is a real cost - but
-                # it's now behind auth_oidc's escape hatch: `https://<this host>/?skip_oidc_redirect=true`.
-                features.default_redirect = true;
+          services = {
+            home-assistant = {
+              config = {
+                auth_oidc = {
+                  # Must equal this vhost's own `name` below - authentik.nix sets the OAuth2
+                  # provider's `client_id` to `vh.name` for every `oidc`-tagged host, unconditionally.
+                  client_id = "home-assistant";
+                  # Real value lives in the generated `home-assistant-secrets` age secret (see
+                  # `secrets`, below), never in this world-readable Nix store path - this repo's own
+                  # remote is public, unlike every other value on this page. `!secret <key>` is Home
+                  # Assistant's own YAML tag (its rendering module unquotes a leading-bang string like
+                  # this one specifically so it survives as a literal tag, not a string) - it reads
+                  # `<key>` out of a `secrets.yaml` dropped into `configDir` at every start
+                  # (`systemd.services.home-assistant`, below), the same file Home Assistant's own
+                  # docs recommend for exactly this.
+                  client_secret = "!secret oidc_client_secret";
+                  discovery_url = "https://${config.services.authentik.nginx.host}/application/o/home-assistant/.well-known/openid-configuration";
+                  # Skips auth_oidc's welcome screen and goes straight to Authentik, like Immich's
+                  # `oauth.autoLaunch`, so Authentik's tile (and any visit) signs you straight in.
+                  # Home Assistant's native login form stays enabled as the fallback for when
+                  # Authentik is unreachable - losing smart-home control then is a real cost - but
+                  # it's now behind auth_oidc's escape hatch: `https://<this host>/?skip_oidc_redirect=true`.
+                  features.default_redirect = true;
+                };
+
+                # Enables the same integration bundle (frontend, backup, mobile_app, updater, etc.)
+                # a fresh, non-Nix install onboards with by default - without this key, none of it
+                # loads at runtime even though `extraComponents`' own default already bundles its
+                # dependencies into the package.
+                default_config = { };
+
+                homeassistant = {
+                  # Real values live in the same generated `secrets.yaml` as `auth_oidc.client_secret`
+                  # above - see its own comment for why.
+                  latitude = "!secret latitude";
+                  longitude = "!secret longitude";
+                  name = "Home";
+                  unit_system = "us_customary";
+                };
+
+                http = {
+                  # Only nginx (below) ever needs to reach this - matches immich.nix's own
+                  # `host = "127.0.0.1"` reasoning for pinning a backend that's exclusively reached
+                  # through the reverse proxy.
+                  server_host = "127.0.0.1";
+                  server_port = port;
+                  # Required for a reverse-proxied Home Assistant: without both of these, every
+                  # request arrives looking like it came from nginx's own loopback address, and
+                  # Home Assistant rejects it outright ("Blocked login attempt from untrusted
+                  # proxy").
+                  trusted_proxies = [ "127.0.0.1" ];
+                  use_x_forwarded_for = true;
+                };
+
+                # The shared host Postgres (my.postgresql) instead of the default SQLite file in
+                # `configDir`, over the Unix socket with peer auth (OS user `hass` == role `hass`), so
+                # no password. Only the recorder's history moves; the rest of Home Assistant's state
+                # stays in `configDir/.storage`.
+                recorder.db_url = "postgresql://@/hass";
               };
 
-              # Enables the same integration bundle (frontend, backup, mobile_app, updater, etc.)
-              # a fresh, non-Nix install onboards with by default - without this key, none of it
-              # loads at runtime even though `extraComponents`' own default already bundles its
-              # dependencies into the package.
-              default_config = { };
+              enable = true;
+              configDir = "/metalminds/home-assistant";
 
-              homeassistant = {
-                # Real values live in the same generated `secrets.yaml` as `auth_oidc.client_secret`
-                # above - see its own comment for why.
-                latitude = "!secret latitude";
-                longitude = "!secret longitude";
-                name = "Home";
-                unit_system = "us_customary";
-              };
+              # Authentik's own integration guide for Home Assistant
+              # (integrations.goauthentik.io/miscellaneous/home-assistant) points at this - a real
+              # OIDC login (config_flow-based, minimal core patching per its own README), not
+              # forward-auth. nixpkgs already packages it (`home-assistant-custom-components.auth_oidc`,
+              # built straight from upstream's own release tag, Tailwind CSS step included), so this
+              # is just a customComponent + config block away, same shape as any other
+              # `services.home-assistant.customComponents` entry.
+              #
+              # Two of its tests poke at the person integration's internal `hass.data` layout, which
+              # Home Assistant changed from a tuple to a `PersonData` dataclass. The public
+              # `person.async_create_person` the component itself calls is unchanged, so only skip
+              # those tests until upstream catches up.
+              customComponents = [
+                (pkgs.home-assistant-custom-components.auth_oidc.overridePythonAttrs (old: {
+                  disabledTests = (old.disabledTests or [ ]) ++ [
+                    "test_login_with_person_create"
+                    "test_login_without_person_create_does_not_create_person"
+                  ];
+                }))
+              ];
 
-              http = {
-                # Only nginx (below) ever needs to reach this - matches immich.nix's own
-                # `host = "127.0.0.1"` reasoning for pinning a backend that's exclusively reached
-                # through the reverse proxy.
-                server_host = "127.0.0.1";
-                server_port = port;
-                # Required for a reverse-proxied Home Assistant: without both of these, every
-                # request arrives looking like it came from nginx's own loopback address, and
-                # Home Assistant rejects it outright ("Blocked login attempt from untrusted
-                # proxy").
-                trusted_proxies = [ "127.0.0.1" ];
-                use_x_forwarded_for = true;
-              };
+              # The recorder's Postgres driver (`recorder.db_url` above).
+              extraPackages = ps: [ ps.psycopg2 ];
             };
 
-            enable = true;
-            configDir = "/metalminds/home-assistant";
+            # LoadCredential (rather than a plain `EnvironmentFile`/config-templating generator, the
+            # usual pattern elsewhere in this repo) because the secret's own content already IS
+            # valid `secrets.yaml` - dropping it in verbatim is simpler than parsing it apart into
+            # named values just to reassemble the same file. Runs as the `hass` user (this preStart
+            # addition inherits `serviceConfig.User` from upstream's own module, same as every other
+            # ExecStartPre here), so no chown is needed. `lib.mkAfter`: `preStart` is `types.lines`,
+            # concatenated in `mkOrder` priority order, not declaration order - this only needs to
+            # land somewhere after upstream's own directory setup, not before it.
+            postgresql = {
+              enable = true;
+              ensureDatabases = [ "hass" ];
 
-            # Authentik's own integration guide for Home Assistant
-            # (integrations.goauthentik.io/miscellaneous/home-assistant) points at this - a real
-            # OIDC login (config_flow-based, minimal core patching per its own README), not
-            # forward-auth. nixpkgs already packages it (`home-assistant-custom-components.auth_oidc`,
-            # built straight from upstream's own release tag, Tailwind CSS step included), so this
-            # is just a customComponent + config block away, same shape as any other
-            # `services.home-assistant.customComponents` entry.
-            #
-            # Two of its tests poke at the person integration's internal `hass.data` layout, which
-            # Home Assistant changed from a tuple to a `PersonData` dataclass. The public
-            # `person.async_create_person` the component itself calls is unchanged, so only skip
-            # those tests until upstream catches up.
-            customComponents = [
-              (pkgs.home-assistant-custom-components.auth_oidc.overridePythonAttrs (old: {
-                disabledTests = (old.disabledTests or [ ]) ++ [
-                  "test_login_with_person_create"
-                  "test_login_without_person_create_does_not_create_person"
-                ];
-              }))
-            ];
+              ensureUsers = [
+                {
+                  ensureDBOwnership = true;
+                  name = "hass";
+                }
+              ];
+            };
           };
 
-          # LoadCredential (rather than a plain `EnvironmentFile`/config-templating generator, the
-          # usual pattern elsewhere in this repo) because the secret's own content already IS
-          # valid `secrets.yaml` - dropping it in verbatim is simpler than parsing it apart into
-          # named values just to reassemble the same file. Runs as the `hass` user (this preStart
-          # addition inherits `serviceConfig.User` from upstream's own module, same as every other
-          # ExecStartPre here), so no chown is needed. `lib.mkAfter`: `preStart` is `types.lines`,
-          # concatenated in `mkOrder` priority order, not declaration order - this only needs to
-          # land somewhere after upstream's own directory setup, not before it.
           systemd.services.home-assistant = {
             preStart = lib.mkAfter ''
               install -m600 "$CREDENTIALS_DIRECTORY/secrets.yaml" "${config.services.home-assistant.configDir}/secrets.yaml"
             '';
 
+            # Upstream's module always orders this `after` postgresql.target, but doesn't require
+            # it. The target (not just the service) also covers `postgresql-setup`, which creates
+            # the role and database above.
+            requires = [ "postgresql.target" ];
             serviceConfig.LoadCredential = "secrets.yaml:${config.age.secrets.home-assistant-secrets.path}";
           };
         };

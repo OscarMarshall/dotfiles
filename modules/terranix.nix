@@ -18,7 +18,7 @@
 # how) it reaches Terraform:
 #
 #   settings.terraform = true;        - a provider reads this straight from an env var (e.g.
-#                                        Cloudflare's/Meraki's dashboard tokens) - exposed under
+#                                        Cloudflare's API token) - exposed under
 #                                        the env var `env-var-for` derives from the secret's OWN
 #                                        name (kebab-case -> SCREAMING_SNAKE, e.g.
 #                                        `cloudflare-api-token` -> `CLOUDFLARE_API_TOKEN`) - so name

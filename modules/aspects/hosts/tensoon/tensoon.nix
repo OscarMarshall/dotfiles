@@ -32,6 +32,30 @@
               ${btrfs} subvolume snapshot -r /mnt/btrfs/@persist ${snapshot}
             '';
 
+            # Still preserved locally, just not worth backing up (or restoring on a reinstall):
+            # - Pictures: uploaded to Immich (my.immich-upload, in users/oscar/oscar.nix; backed up from harmony); the
+            #   wallpaper lives in this repo (my/noctalia-wallpaper.jpg). Screenshots, in
+            #   Pictures/Screenshots, are neither uploaded nor backed up - they stay local only.
+            # - Documents: synced to harmony's Nextcloud (my.nextcloud-client, in
+            #   users/oscar/oscar.nix; backed up from harmony).
+            # - Downloads, and old journal logs.
+            # - Per-mount trash folders (`.Trash-<uid>`, e.g. ~/Pictures/.Trash-1000) at any depth:
+            #   a pattern without a leading `/` matches anywhere.
+            # - Steam's client runtime and caches, which it re-downloads (~4 GiB) - except config
+            #   (logins, library folders, controller configs) and userdata (settings, local
+            #   saves). The `!` re-includes only work because `Steam/*` excludes the children,
+            #   not `Steam` itself.
+            exclude = [
+              "${snapshot}/home/oscar/.local/share/Steam/*"
+              "!${snapshot}/home/oscar/.local/share/Steam/config"
+              "!${snapshot}/home/oscar/.local/share/Steam/userdata"
+              "${snapshot}/home/oscar/Documents"
+              "${snapshot}/home/oscar/Downloads"
+              "${snapshot}/home/oscar/Pictures"
+              "${snapshot}/var/log/journal"
+              ".Trash-*"
+            ];
+
             # Keep an idle laptop from suspending mid-upload (a closed lid still suspends: logind
             # ignores inhibitors for the lid switch by default).
             inhibitsSleep = true;

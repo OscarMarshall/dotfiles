@@ -9,11 +9,17 @@
 #                 inheritance - nothing here overrides `mountpoint`, so this assumes the pool's own
 #                 mountpoint is `/<pool>`, true for every pool in this repo so far).
 #   pool        - (required) the ZFS pool this dataset belongs to.
-#   backup      - (optional, bool or `{ config, pkgs, ... }: {...}` function) opt this dataset into offsite backup
-#                 via my.backup (backup.nix) - `true` for defaults, or a function (same deferred-
-#                 value pattern as minecraft-servers.nix's `worlds.<name>.server`) returning restic
-#                 job option overrides (e.g. `backupPrepareCommand`) for datasets that need
-#                 pkgs- or config-derived values.
+#   backup      - (optional, bool, attrset or `{ config, pkgs, ... }: {...}` function) opt this dataset into
+#                 offsite backup via my.backup (backup.nix) - `true` for defaults, or restic job
+#                 option overrides (e.g. `exclude`), as a function (same deferred-value pattern as
+#                 minecraft-servers.nix's `worlds.<name>.server`) when they need pkgs- or
+#                 config-derived values (e.g. `backupPrepareCommand`). May also carry
+#                 `restoreCommand`, and `restoreUnits`, for `restore-<name>` - see backup.nix's
+#                 `restoreScript`.
+#   postgres    - (optional, str) a Postgres database, owned by the role of the same name, that the
+#                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
+#                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
+#                 `postgresOpts`.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation -

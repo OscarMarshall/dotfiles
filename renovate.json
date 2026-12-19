@@ -27,11 +27,13 @@
   ],
   "packageRules": [
     {
+      "description": "Terraform provider bumps only rewrite the version pin; the matching .terraform.lock.hcl arrives later in its own PR from terraform-provider-lock.yml. The host's apply runs with -lockfile=readonly, so a bump deployed before that lock PR fails harmony-tf-apply, and a new provider can change live Authentik/DNS/B2/Meraki resources on the next switch. Leave these for a human to merge alongside the lock refresh.",
       "matchDatasources": ["terraform-provider"],
       "automerge": false,
       "addLabels": ["terraform-provider"]
     },
     {
+      "description": "A major image tag signals breaking changes (config format, one-way database migrations, removed settings). CI only evaluates and builds the Nix config and never starts the container, so a passing check says nothing about whether the new major works. Leave these for a human to merge.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["major"],
       "automerge": false,

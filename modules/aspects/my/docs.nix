@@ -15,15 +15,13 @@
 # `substitutions` below) rather than hard-coding them, the same `substituteAll` convention nixpkgs
 # uses - so the prose doesn't bake in `host.domain` and friends, which are Nix values.
 #
-# Deliberately NOT `protected`: the whole point is that someone who has just been sent an invite -
-# and so has no Authentik account yet - can read how to redeem it. Nothing on it is more sensitive
-# than what public DNS already reveals (every hostname here is a public record - see dns.nix).
-# Flip `protected = true;` below (and give it a `port`-backed location, since nginx.nix's
-# forward-auth snippet only attaches to the auto-generated proxy location) if that ever changes.
+# `protected` (Authentik forward-auth) and `open`, so every account holder - not just admins - can
+# read it. Someone who has just been sent an invite reaches it only after redeeming that invite,
+# which the invite flow walks them through on its own.
 #
 # Preview locally without rebuilding a host:
 #
-#   nix build .#nixosConfigurations.harmony.config.services.nginx.virtualHosts.\"docs.harmony.silverlight.nexus\".root
+#   nix build .#nixosConfigurations.harmony.config.services.nginx.virtualHosts.\"docs.silverlight.nexus\".root
 #   python -m http.server -d result
 {
   my.docs =
@@ -33,7 +31,10 @@
     { host, ... }:
     let
       name = "docs";
-      url = "${name}.${host.name}.${host.domain}";
+      # Forward-auth (`protected`) gives this one Authentik proxy provider, which matches exactly one
+      # `external_host` - so when `global`, the bare name is the ONLY name, not an alias beside the
+      # host-scoped one (which would 404 at the outpost). Same reasoning as storyteller.nix's `url`.
+      url = if global then "${name}.${host.domain}" else "${name}.${host.name}.${host.domain}";
     in
     {
       nixos =
@@ -59,11 +60,20 @@
               if worlds == { } then
                 "There are no Minecraft worlds running right now."
               else
-                table [ "World" "Address" ] (
-                  lib.mapAttrsToList (world: _: [
-                    world
-                    "`${world}.minecraft.${host.domain}`"
-                  ]) worlds
+                # A world with a client pack (`pack = true;` in my.minecraft-servers) is the one
+                # whose address also has an nginx vhost - that's where its Prism instance lives.
+                table [ "World" "Address" "Prism Launcher instance" ] (
+                  lib.mapAttrsToList (
+                    world: _:
+                    let
+                      address = "${world}.minecraft.${host.domain}";
+                    in
+                    [
+                      world
+                      "`${address}`"
+                      (if config.services.nginx.virtualHosts ? ${address} then "<https://${address}>" else "—")
+                    ]
+                  ) worlds
                 );
           };
           # Every hand-written page under `docs/guides/` is named after the `virtual-host.name` it
@@ -97,12 +107,15 @@
             }
             { "Getting help" = "help.md"; }
           ];
-          # Same string authentik.nix's own `open-group` binds - the one `virtual-host` group whose
+          # Same strings authentik.nix's own `open-groups` binds - the `virtual-host` groups whose
           # applications every `user`-group member (not just `admin`) is granted. That binding is
           # a `let` inside authentik.nix's `terranix` field, unreachable from here, so it's
           # repeated rather than shared; if the two ever disagree, the Services page lists
           # something people can't open (or omits something they can).
-          open-group = "Media";
+          open-groups = [
+            "Media"
+            "Personal"
+          ];
           # The Services page as a whole (not just an include) - it's nothing but the table plus
           # a sentence, so there's no hand-written prose worth keeping in `docs/` for it.
           services-page = ''
@@ -112,12 +125,18 @@
             for a "server"; follow the guide link for step-by-step instructions.
 
             ${table [ "Service" "What it's for" "Address" "Guide" ] (
-              map (vh: [
-                "**${vh.label or vh.name}**"
-                vh.homepage.description or ""
-                "<https://${hostname-of vh}>"
-                (lib.optionalString (guide-for vh != null) "[Guide](${guide-for vh})")
-              ]) (lib.sortOn (vh: lib.toLower (vh.label or vh.name)) (lib.filter (vh: vh.group or null == open-group) virtual-host))
+              map
+                (vh: [
+                  "**${vh.label or vh.name}**"
+                  vh.homepage.description or ""
+                  "<https://${hostname-of vh}>"
+                  (lib.optionalString (guide-for vh != null) "[Guide](${guide-for vh})")
+                ])
+                (
+                  lib.sortOn (vh: lib.toLower (vh.label or vh.name)) (
+                    lib.filter (vh: lib.elem (vh.group or null) open-groups) virtual-host
+                  )
+                )
             )}
 
             Plex is the one exception to signing in with your account here — it uses your own
@@ -156,7 +175,7 @@
 
               site_description = "How to use the services running on ${host.name}.";
               site_name = "${lib.toSentenceCase host.name} Guide";
-              site_url = "https://${if global then "${name}.${host.domain}" else url}/";
+              site_url = "https://${url}/";
 
               theme = {
                 features = [
@@ -258,18 +277,20 @@
             );
         in
         {
-          # No `port` on the `virtual-host` below, so nginx.nix builds no proxy location for this
-          # vhost - just the TLS/alias/DNS plumbing - and this fills in the one thing it serves.
+          # No `port` on the `virtual-host` below, so nginx.nix's `"/"` location carries only the
+          # forward-auth config, no proxyPass - this `root` is what it serves once that passes.
           services.nginx.virtualHosts.${url}.root = site;
         };
 
       virtual-host = {
-        inherit global name;
+        inherit global name url;
         group = "Infra";
         homepage.description = "User guides for everything here";
         host = host.name;
         icon = "mdi-book-open-page-variant";
         label = "Docs";
+        open = true;
+        protected = true;
       };
     };
 }

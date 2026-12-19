@@ -74,6 +74,27 @@ in
         userAspect
       ]
       ++ lib.optionals (scope.graphical or false) [
+        # ~/Pictures into harmony's Immich (backed up from harmony) - so tensoon's `persist` backup
+        # can skip it - except Pictures/Screenshots (Noctalia's and GNOME's screenshot folder),
+        # which stays local only.
+        (my.immich-upload {
+          apiKey = "pass://Personal/Immich API Key - Auto Upload/API Key";
+          folder = "Pictures";
+          ignore = "Screenshots/**";
+          url = "https://immich.silverlight.nexus";
+        })
+        # ~/Documents, two-way with harmony's Nextcloud (backed up from harmony) - so tensoon's
+        # `persist` backup can skip it. Fully set up at login, password included (see
+        # my/nextcloud-client.nix).
+        (my.nextcloud-client {
+          # One app password for every machine - see my/nextcloud-client.nix.
+          appPassword = "pass://Personal/Nextcloud App Password/password";
+          folder = "Documents";
+          remoteFolder = "/Documents";
+          url = "https://nextcloud.harmony.silverlight.nexus";
+          # harmony's user_oidc maps this from the Authentik username (my/nextcloud.nix).
+          userId = "oscar";
+        })
         den.aspects.oscar.provides.zen-browser
         my.catppuccin
         my.chart-manager

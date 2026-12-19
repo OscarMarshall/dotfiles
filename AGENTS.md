@@ -30,9 +30,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
   - **`aspects/`**: Den aspects organized by category
-    - **`defaults.nix`**: Default includes for all hosts/users (routes, home-manager, user creation, etc.); forwards
-      `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager` config
-      from a host's aspects onto its users
+    - **`defaults.nix`**: Default includes for all hosts/users (host-user routing, home-manager, user creation, etc.);
+      forwards `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager`
+      config from a host's aspects onto its users
     - **`hosts/`**: Host-specific aspects (one directory per host)
       - **`harmony/`**: harmony.nix, hardware-configuration.nix
       - **`melaan/`**: melaan.nix, hardware-configuration.nix
@@ -45,9 +45,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - Services: nginx.nix, minecraft-servers.nix, paperless.nix, plex.nix, jellyfin.nix, prowlarr.nix,
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix
       - Containers: profilarr.nix
-      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, umbriel.nix (wlroots/SceneFX compositor),
-        noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
-      - Utilities: auto-upgrade.nix, auto-login.nix, host-flag.nix, routes.nix
+      - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
+        umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
+      - Utilities: auto-upgrade.nix, auto-login.nix
       - Applications: emacs/, git.nix, gpg.nix, ssh-client.nix, ssh-server.nix
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via
         `programs.mcp`)
@@ -119,12 +119,15 @@ configuration and can accept parameters (e.g., `qbittorrent { administrators = [
 
 ### Aspect Routing
 
-The `my.routes` aspect (included in defaults) enables bidirectional aspect dependencies:
+Den routes `provides.<name>` keys between users and hosts (the user-to-host half via `den.batteries.mutual-provider`,
+included in `defaults.nix`):
 
 - `oscar.provides.harmony` provides user config specific to a host
 - `harmony.provides.oscar` provides host config specific to a user
 
-Example: `den.aspects.oscar.provides.harmony` could contain Oscar's harmony-specific settings.
+Example: `den.aspects.oscar.provides.tensoon` would hold Oscar's tensoon-only settings. Prefer it over a host-level
+include for config that is really the user's (their own secrets, files or accounts): a host's `homeManager` config is
+projected onto every user of that host.
 
 ### Host Flags
 
@@ -298,6 +301,11 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   - Build derivations to validate configuration: `nix build .#<output>`
   - Run flake apps: `nix run .#<app>` (note: `nix run .#write-flake` regenerates flake.nix)
   - The `oscarmarshall` and `nix-community` Cachix caches are configured for read-only access
+- **`gh` and GitHub git operations**: Use the **GH CLI** item in the "Claude Code" Proton Pass vault
+  (`pass://Claude Code/GH CLI/API Key`) for every `gh` command, and for git commands that talk to GitHub (git signs in
+  through `gh`). `claude-pass gh …` and `claude-pass git -C <repo> …` use this token (`my.claude`'s wrapper). Don't use
+  the GitHub MCP Server token for `gh`. It lacks the Workflows permission, so GitHub refuses pushes that touch
+  `.github/workflows/`.
 
 ### Limitations
 
@@ -415,13 +423,16 @@ instead, surfaced through the same Netdata → Discord alerting used for host he
 
 ### Working with Offsite Backups (my.backup)
 
-Any ZFS dataset opts into offsite backup by setting `backup = true;` (or a `pkgs: {...}` function, for datasets that
-need pkgs-derived overrides - e.g. nextcloud.nix's and immich.nix's own database-dump prepare/cleanup pairs, or
-minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record - see the shape documented at the top of
-`modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host
-into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares via the `b2` terranix
-provider (30-day Object Lock retention - see that file's own comments for why the restic prune policy has to cover at
-least that window).
+Any ZFS dataset opts into offsite backup by setting `backup = true;` (or restic job overrides - an attribute set like
+romm.nix's `backup.exclude`, or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones, e.g.
+minecraft-servers.nix's tmux-based world quiescing) on its `dataset` record. A dataset whose service keeps its Postgres
+database outside it sets `postgres = "<database>";` (which implies `backup`) instead of writing its own dump:
+`backup.nix`'s `postgresOpts` generates the `pg_dump` into `<dataset>/.backup/db.sql`, its cleanup, and the restore, and
+fails evaluation if that database isn't owned by a same-named role (`ensureDBOwnership`) or if the dataset also sets one
+of those steps itself. See the shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup`
+(`modules/aspects/my/backup.nix`) collects every opted-in dataset on a host into a `services.restic.backups` job against
+a Backblaze B2 bucket, which it also declares via the `b2` terranix provider (30-day Object Lock retention - see that
+file's own comments for why the restic prune policy has to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a
@@ -448,6 +459,28 @@ AI agents can verify every step above with `nix eval`/`nix build` except the two
 keys, `agenix edit`, `agenix rekey` - all require the YubiKey, per "Working with Secrets" above) and confirming an
 actual backup run succeeded (`journalctl -u restic-backups-<dataset>.service` on the host, over SSH - not available to
 agents without direct host access).
+
+**Backing up now**: `my.backup` also puts a `backup-<job>` command on the host for every job (datasets and `jobs`
+alike): it starts `restic-backups-<job>.service` (the nightly timer's own unit, so the same prepare/cleanup), follows
+its journal while it runs, and exits non-zero if the backup fails. Ctrl-C stops only the watching.
+
+**Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
+(`restore-<dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
+again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> --undo` rolls back to
+the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one
+too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
+`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`): zfs-auto-snapshot only prunes
+its own `zfs-auto-snap_*` names. Before stopping anything it checks the snapshot exists and that neither this dataset's
+backup nor `maintenance` is running, then pauses `restic-backups-daily.timer` until it exits. It runs the dataset's
+`backupPrepareCommand` (best effort), takes a ZFS snapshot and runs `backupCleanupCommand` (so copies the restic
+snapshot lacks can't survive and be loaded as if restored), stops `restoreUnits` (default: the dataset's `units`; a bare
+name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores in place with
+`restic restore --path <dataset> --target /` (never `--delete` - excluded paths aren't in any snapshot), runs
+`restoreCommand` then `backupCleanupCommand`, and restarts only the units that were running. A dataset whose
+`backupPrepareCommand` copies state in (a database dump, a SQLite copy) must declare the `restoreCommand` that puts it
+back; `postgres` datasets get theirs generated (drop, recreate and load the database, so tables from later migrations
+don't survive). Both fields are stripped before the options reach restic. Agents can build the scripts (`nix build` on
+`environment.systemPackages`, which runs shellcheck) but not run one: that needs root on the host.
 
 ### Working with Minecraft Mods
 
