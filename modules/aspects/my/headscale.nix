@@ -31,7 +31,9 @@
 
           # For `restore-headscale` (backup.nix): the copies back into place, and no stale WAL
           # left beside the restored database for SQLite to replay over it.
+          # Both copies checked first, so a snapshot missing one leaves the live files alone.
           restoreCommand = ''
+            for file in db.sqlite noise_private.key; do [ -s /metalminds/headscale/$file ]; done
             rm -f /var/lib/headscale/db.sqlite-wal /var/lib/headscale/db.sqlite-shm
             for file in db.sqlite noise_private.key; do
               install -o headscale -g headscale -m 0600 /metalminds/headscale/$file /var/lib/headscale/$file

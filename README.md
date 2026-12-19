@@ -250,7 +250,8 @@ sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset
 sudo restore-<dataset> @<zfs-snap>  # undo: back to the ZFS snapshot a restore took first
 ```
 
-It first captures the current state (the dataset's own backup step, then a ZFS snapshot), stops the dataset's services,
+It checks the snapshot exists and no backup is running, pauses the nightly backups, captures the current state (the
+dataset's own backup step, then a ZFS snapshot, whose undo command it prints right away), stops the dataset's services,
 restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
 whatever was running. `postgres` datasets get their `restoreCommand` for free; others declare it, and `restoreUnits` if
 the services to stop aren't the dataset's `units`, next to their `backupPrepareCommand`.

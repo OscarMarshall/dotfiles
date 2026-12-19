@@ -137,7 +137,12 @@ in
                 ${run}/pg_dump ${db} > ${dir}/db.sql
               '';
 
+              # Checked before `dropdb`, so a snapshot without a dump leaves the database alone.
               restoreCommand = ''
+                if [ ! -s ${dir}/db.sql ]; then
+                  echo "${dir}/db.sql is missing or empty: this snapshot has no dump of ${db}" >&2
+                  exit 1
+                fi
                 ${run}/dropdb --if-exists --force ${db}
                 ${run}/createdb -O ${db} ${db}
                 ${run}/psql --single-transaction -v ON_ERROR_STOP=1 -d ${db} < ${dir}/db.sql
@@ -149,12 +154,14 @@ in
           # `restore-<dataset> @<zfs-snapshot>` instead rolls back to the ZFS snapshot an earlier
           # restore took, which is the undo.
           #
-          # Before restoring, it runs the dataset's own `backupPrepareCommand` (best effort - the
-          # thing being restored may be what's broken) and snapshots the dataset, so that undo
-          # snapshot also holds a dump of any database that lives outside the dataset. Then it
-          # stops `restoreUnits` (default: the dataset's `units`), restores the files in place,
-          # runs `restoreCommand` (loads the dumps back - the inverse of `backupPrepareCommand`),
-          # runs `backupCleanupCommand` and starts again only the units that were running.
+          # It checks the snapshot exists and no backup of this repository is running, then pauses
+          # the nightly backups. Before restoring, it runs the dataset's own `backupPrepareCommand`
+          # (best effort - the thing being restored may be what's broken), snapshots the dataset
+          # (so that undo snapshot also holds a dump of any database that lives outside the
+          # dataset) and runs `backupCleanupCommand`. Then it stops `restoreUnits` (default: the
+          # dataset's `units`), restores the files in place, runs `restoreCommand` (loads the dumps
+          # back - the inverse of `backupPrepareCommand`), runs `backupCleanupCommand` again and
+          # starts again only the units that were running.
           #
           # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
           # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
@@ -167,6 +174,7 @@ in
           restoreScript =
             d:
             let
+              dataset = lib.escapeShellArg "${d.pool}/${d.name}";
               hook = name: text: pkgs.writeShellScript "${d.name}-${name}" text;
               opts = optsFor d;
               path = "/${d.pool}/${d.name}";
@@ -175,7 +183,8 @@ in
                 name:
                 lib.optionalString (opts ? ${name})
                   "${hook name (lib.optionalString (name == "restoreCommand") "set -euo pipefail\n" + opts.${name})}\n";
-              units = map (unit: "${unit}.service") (opts.restoreUnits or d.units or [ ]);
+              # A bare name is a service; a suffixed one (nextcloud.nix's `nextcloud-cron.timer`) is kept.
+              units = map (unit: if lib.hasInfix "." unit then unit else "${unit}.service") (opts.restoreUnits or d.units or [ ]);
             in
             pkgs.writeShellApplication {
               name = "restore-${d.name}";
@@ -192,8 +201,29 @@ in
                   exit 1
                 fi
                 snapshot=''${1:-latest}
-                read -rp ${lib.escapeShellArg "Overwrite ${path} (and anything restored from it) with "}"$snapshot? [y/N] " answer
+
+                # Everything that can fail on a typo or a busy repository fails here, before
+                # anything is stopped or changed.
+                if [[ $snapshot == @* ]]; then
+                  zfs list -H -t snapshot ${dataset}"$snapshot" >/dev/null
+                  prompt="Roll ${path} back to $snapshot, deleting every snapshot of it taken since?"
+                else
+                  restic-${d.name} snapshots --path ${lib.escapeShellArg path} "$snapshot" >/dev/null
+                  prompt="Overwrite ${path} (and anything restored from it) with $snapshot?"
+                fi
+                for job in restic-backups-${d.name}.service restic-backups-maintenance.service; do
+                  if systemctl is-active -q "$job"; then
+                    echo "restore-${d.name}: $job is running, try again once it's done" >&2
+                    exit 1
+                  fi
+                done
+                read -rp "$prompt [y/N] " answer
                 [ "$answer" = y ] || exit 1
+
+                # A nightly backup mid-restore would overwrite the restored dumps and upload the
+                # half-restored dataset as its newest snapshot. `Persistent` catches up on start.
+                systemctl stop restic-backups-daily.timer
+                trap 'systemctl start restic-backups-daily.timer' EXIT
 
                 if [[ $snapshot != @* ]]; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
@@ -201,7 +231,11 @@ in
                       || echo "restore-${d.name}: couldn't capture the current state, continuing" >&2
                   ''}
                   undo=@pre-restore-$(date -u +%Y%m%dT%H%M%SZ)
-                  zfs snapshot ${lib.escapeShellArg "${d.pool}/${d.name}"}"$undo"
+                  zfs snapshot ${dataset}"$undo"
+                  echo "Saved the current state. To undo this restore, even a failed one: restore-${d.name} $undo"
+                  # The snapshot holds those copies now. Left in place, any the restic snapshot
+                  # lacks would survive the restore and be loaded back as if they came from it.
+                  ${runHook "backupCleanupCommand"}
                 fi
 
                 units=(${lib.escapeShellArgs units})
@@ -212,16 +246,14 @@ in
                 if [ ''${#units[@]} -gt 0 ]; then systemctl stop "''${units[@]}"; fi
 
                 if [[ $snapshot == @* ]]; then
-                  zfs rollback -r ${lib.escapeShellArg "${d.pool}/${d.name}"}"$snapshot"
+                  zfs rollback -r ${dataset}"$snapshot"
                 else
                   restic-${d.name} restore "$snapshot" --path ${lib.escapeShellArg path} --target /
                 fi
                 ${runHook "restoreCommand"}${runHook "backupCleanupCommand"}
                 if [ ''${#running[@]} -gt 0 ]; then systemctl start "''${running[@]}"; fi
 
-                if [ -n "''${undo:-}" ]; then
-                  echo "Restored. To undo: restore-${d.name} $undo"
-                fi
+                echo "Restored."
               '';
             };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];

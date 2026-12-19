@@ -12,9 +12,11 @@
         # Nextcloud's files live in this dataset but its Postgres DB (database.createLocally
         # below) doesn't - a files-only backup would be unrestorable without it, so `postgres` dumps
         # it in for the offsite backup (backup.nix).
+        # The timer too, or it starts the cron job again mid-restore.
         backup.restoreUnits = [
           "phpfpm-nextcloud"
           "nextcloud-cron"
+          "nextcloud-cron.timer"
         ];
 
         name = "nextcloud";
