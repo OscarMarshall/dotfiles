@@ -465,12 +465,13 @@ alike): it starts `restic-backups-<job>.service` (the nightly timer's own unit, 
 its journal while it runs, and exits non-zero if the backup fails. Ctrl-C stops only the watching.
 
 **Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
-(`restore-<dataset> [snapshot-id]`, default the dataset's latest; `restore-<dataset> --undo` rolls back to the newest
-`@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one too, so a
-second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes `@pre-restore-*`
-snapshots older than `undoDays` (31, matching restic's `--keep-within`): zfs-auto-snapshot only prunes its own
-`zfs-auto-snap_*` names. Before stopping anything it checks the snapshot exists and that neither this dataset's backup
-nor `maintenance` is running, then pauses `restic-backups-daily.timer` until it exits. It runs the dataset's
+(`restore-<dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
+again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> --undo` rolls back to
+the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one
+too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
+`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`): zfs-auto-snapshot only prunes
+its own `zfs-auto-snap_*` names. Before stopping anything it checks the snapshot exists and that neither this dataset's
+backup nor `maintenance` is running, then pauses `restic-backups-daily.timer` until it exits. It runs the dataset's
 `backupPrepareCommand` (best effort), takes a ZFS snapshot and runs `backupCleanupCommand` (so copies the restic
 snapshot lacks can't survive and be loaded as if restored), stops `restoreUnits` (default: the dataset's `units`; a bare
 name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores in place with

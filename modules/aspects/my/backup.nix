@@ -224,6 +224,7 @@ in
                 config.systemd.package
                 pkgs.coreutils
                 pkgs.gnugrep
+                pkgs.jq
               ];
 
               text = ''
@@ -231,12 +232,14 @@ in
                   echo "restore-${d.name}: run as root" >&2
                   exit 1
                 fi
+                usage() {
+                  echo "usage: restore-${d.name} [restic-snapshot-id | --undo]" >&2
+                  exit 1
+                }
+                [ $# -le 1 ] || usage
                 case ''${1:-latest} in
                   --undo) undo=true ;;
-                  -*)
-                    echo "usage: restore-${d.name} [restic-snapshot-id | --undo]" >&2
-                    exit 1
-                    ;;
+                  -*) usage ;;
                   *)
                     undo=false
                     snapshot=''${1:-latest}
@@ -252,9 +255,15 @@ in
                     exit 1
                   fi
                   prompt="Roll ${path} back to $target, from before its latest restore, deleting every snapshot of it taken since?"
+                  retry="restore-${d.name} --undo"
                 else
-                  restic-${d.name} snapshots --path ${lib.escapeShellArg path} "$snapshot" >/dev/null
-                  prompt="Overwrite ${path} (and anything restored from it) with $snapshot?"
+                  # `latest` pinned to an ID now: a nightly backup after a failed restore would make
+                  # `latest` the half-restored state, so a retry has to name this one.
+                  found=$(restic-${d.name} snapshots --json --path ${lib.escapeShellArg path} "$snapshot" |
+                    jq -r '.[0] | "\(.short_id) \(.time[0:16] | sub("T"; " "))"')
+                  snapshot=''${found%% *}
+                  prompt="Overwrite ${path} (and anything restored from it) with restic snapshot $found?"
+                  retry="restore-${d.name} $snapshot"
                 fi
                 for job in restic-backups-${d.name}.service restic-backups-maintenance.service; do
                   if systemctl is-active -q "$job"; then
@@ -267,16 +276,21 @@ in
 
                 # A nightly backup mid-restore would overwrite the restored dumps and upload the
                 # half-restored dataset as its newest snapshot. `Persistent` catches up on start.
+                finish() {
+                  status=$?
+                  systemctl start restic-backups-daily.timer
+                  if [ "$status" != 0 ]; then echo "restore-${d.name} failed. To try again: $retry" >&2; fi
+                }
                 systemctl stop restic-backups-daily.timer
-                trap 'systemctl start restic-backups-daily.timer' EXIT
+                trap finish EXIT
 
                 if ! $undo; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
                     ${hook "backupPrepareCommand" opts.backupPrepareCommand} \
-                      || echo "restore-${d.name}: couldn't capture the current state, continuing" >&2
+                      || echo "restore-${d.name}: couldn't capture the current state, continuing - --undo won't bring back anything kept outside ${path} (like its database)" >&2
                   ''}
                   zfs snapshot ${dataset}@pre-restore-"$(date -u +%Y%m%dT%H%M%SZ)"
-                  echo "Saved the current state. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore-${d.name} --undo"
+                  echo "Took an undo snapshot. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore-${d.name} --undo"
                   # The snapshot holds those copies now. Left in place, any the restic snapshot
                   # lacks would survive the restore and be loaded back as if they came from it.
                   ${runHook "backupCleanupCommand"}

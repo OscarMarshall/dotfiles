@@ -250,7 +250,7 @@ nightly timer — the same dump, backup and cleanup — showing its log as it go
 Every backed-up dataset gets a `restore-<dataset>` command on its host (run as root):
 
 ```bash
-sudo restore-<dataset>              # the latest snapshot of that dataset
+sudo restore-<dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
 sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
 sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
