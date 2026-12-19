@@ -460,6 +460,10 @@ keys, `agenix edit`, `agenix rekey` - all require the YubiKey, per "Working with
 actual backup run succeeded (`journalctl -u restic-backups-<dataset>.service` on the host, over SSH - not available to
 agents without direct host access).
 
+**Backing up now**: `my.backup` also puts a `backup-<job>` command on the host for every job (datasets and `jobs`
+alike): it starts `restic-backups-<job>.service` (the nightly timer's own unit, so the same prepare/cleanup), follows
+its journal while it runs, and exits non-zero if the backup fails. Ctrl-C stops only the watching.
+
 **Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
 (`restore-<dataset> [snapshot-id]`, default the dataset's latest; `restore-<dataset> @<zfs-snapshot>` undoes an earlier
 restore, and deletes every ZFS snapshot of the dataset taken since). Before stopping anything it checks the snapshot

@@ -240,6 +240,11 @@ order is: wire in `my.backup` with just `bucket` set, `sudo nix run .#<hostname>
 set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic jobs are scheduled at all — see
 `backup.nix`'s own comments for why that matters.
 
+### Backing up now
+
+Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
+nightly timer — the same dump, backup and cleanup — showing its log as it goes, and failing if the backup does.
+
 ### Restoring
 
 Every backed-up dataset gets a `restore-<dataset>` command on its host (run as root):

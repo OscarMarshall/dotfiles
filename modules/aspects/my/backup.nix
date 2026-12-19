@@ -75,6 +75,33 @@ in
               lib.intersectLists (lib.attrNames datasetJobs) (lib.attrNames jobs) == [ ]
             ) "my.backup: a `jobs` entry has the same name as a backed-up dataset";
             datasetJobs // lib.mapAttrs (_: j: if lib.isFunction j then j { inherit config pkgs; } else j) jobs;
+          # `backup-<job>` (root, on the host): runs that job now - the same
+          # `restic-backups-<job>.service` the nightly timer starts, so the same dump, backup and
+          # cleanup - following its log, and failing if the backup does. Ctrl-C only stops
+          # watching; the backup carries on.
+          backupScript =
+            name:
+            let
+              unit = "restic-backups-${name}.service";
+            in
+            pkgs.writeShellApplication {
+              name = "backup-${name}";
+              runtimeInputs = [ config.systemd.package ];
+
+              text = ''
+                journalctl --follow --lines 0 --unit ${unit} &
+                trap 'kill $!' EXIT
+                systemctl start ${unit}
+                echo "Backed up. Its snapshots: restic-${name} snapshots ${
+                  lib.escapeShellArgs (
+                    lib.concatMap (path: [
+                      "--path"
+                      path
+                    ]) allJobs.${name}.paths
+                  )
+                }"
+              '';
+            };
           datasetJobs = lib.listToAttrs (
             map (
               d:
@@ -263,7 +290,7 @@ in
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
         # not gated on this.
         lib.optionalAttrs (applicationKeyId != null) {
-          environment.systemPackages = map restoreScript targets;
+          environment.systemPackages = map restoreScript targets ++ map backupScript (lib.attrNames allJobs);
 
           services.restic.backups =
             lib.mapAttrs (
