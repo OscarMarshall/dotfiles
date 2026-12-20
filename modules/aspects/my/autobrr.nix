@@ -8,6 +8,17 @@
       port = 7474;
     in
     {
+      # Holds only the `pg_dump` of autobrr's database (`postgres`, see backup.nix), for snapshots and
+      # the offsite backup: everything autobrr keeps lives in that database. Its state directory
+      # (`/var/lib/private/autobrr`, upstream's DynamicUser) holds only the Nix-generated
+      # `config.toml` and logs, so it stays on the root disk.
+      dataset = {
+        name = "autobrr";
+        pool = "metalminds";
+        postgres = "autobrr";
+        units = [ "autobrr" ];
+      };
+
       nixos =
         { config, ... }:
         let

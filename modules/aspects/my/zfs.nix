@@ -20,6 +20,13 @@
 #                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
 #                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
 #                 `postgresOpts`.
+#   migrateFrom - (optional, str) an old state directory (e.g. `/var/lib/<service>`) whose contents
+#                 are copied into the dataset once (`cp -a`, so owners and modes are kept), before
+#                 any of `units` starts, and before `user`/`group` re-owns the copy. A
+#                 `.migrated-from` file in the dataset marks it done, so it never runs again. It
+#                 refuses (failing the unit, so `units` don't start) when the dataset already
+#                 holds data that would be overwritten. The old directory is left in place: check
+#                 the service runs from the dataset, then delete it by hand.
 #   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
 #                 snapshots datasets with that property `true`. Set `false` only for large datasets of
@@ -114,6 +121,20 @@
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                ''
+                + lib.optionalString (d ? migrateFrom) ''
+                  mnt=${lib.escapeShellArg "/${d.pool}/${d.name}"}
+                  from=${lib.escapeShellArg d.migrateFrom}
+                  if [ ! -e "$mnt/.migrated-from" ]; then
+                    if [ -d "$from" ] && [ -n "$(${pkgs.coreutils}/bin/ls -A "$from")" ]; then
+                      if [ -n "$(${pkgs.coreutils}/bin/ls -A "$mnt")" ]; then
+                        echo "Refusing to copy $from into $mnt: it already holds data. Merge them by hand, then create $mnt/.migrated-from." >&2
+                        exit 1
+                      fi
+                      ${pkgs.coreutils}/bin/cp -a "$from/." "$mnt/"
+                    fi
+                    echo "$from" > "$mnt/.migrated-from"
+                  fi
                 ''
                 + lib.optionalString (d ? user) ''
                   ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}

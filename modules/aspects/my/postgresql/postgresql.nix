@@ -1,28 +1,53 @@
-{ lib, ... }: {
+{ lib, ... }:
+let
+  # Was the NixOS default (`/var/lib/postgresql/<major>`) on harmony's root disk until the
+  # `postgresql` dataset below; the guard in `preStart` still checks it.
+  legacyDir = "/var/lib/postgresql";
+in
+{
   # The host's own `services.postgresql` - shared by every service that keeps its database there
-  # (Authentik, autobrr, Home Assistant, Immich, Nextcloud, Paperless, rreading-glasses, RomM) - pinned to an explicit major
-  # `version` rather than whatever `system.stateVersion` picks, so a major upgrade is a visible
-  # change here. Bumping it needs the data pg_upgraded into the new major's directory first (see
-  # the NixOS manual's "Upgrading" section of the PostgreSQL chapter - 16 -> 19 was done with a
-  # script based on it, in this file's git history); the `preStart` guard below refuses to start
-  # rather than silently initdb an empty cluster (that every service would then recreate its
-  # database in) if that step was skipped.
+  # (Authentik, autobrr, Dawarich, Home Assistant, Immich, Mealie, Nextcloud, Paperless,
+  # rreading-glasses, RomM, Tandoor) - pinned to an explicit major `version` rather than whatever
+  # `system.stateVersion` picks, so a major upgrade is a visible change here. Bumping it needs the
+  # data pg_upgraded into the new major's directory first (see the NixOS manual's "Upgrading"
+  # section of the PostgreSQL chapter - 16 -> 19 was done with a script based on it, in this
+  # file's git history); the `preStart` guard below refuses to start rather than silently initdb
+  # an empty cluster (that every service would then recreate its database in) if that step was
+  # skipped.
   my.postgresql = { version }: {
+    # The cluster lives on ZFS, so it gets the same automatic snapshots as every other dataset
+    # (atomic, so crash-consistent for Postgres). No `backup`: restic copying live database files
+    # wouldn't be consistent, and each service's own dataset already gets a `pg_dump` of its
+    # database (`postgres = "<database>"`, see backup.nix). No `user`/`group` either: their
+    # recursive `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only), and
+    # `migrateFrom`'s `cp -a` already keeps postgres's own ownership and modes.
+    dataset = {
+      migrateFrom = legacyDir;
+      name = "postgresql";
+      pool = "metalminds";
+      units = [ "postgresql" ];
+    };
+
     nixos =
       { config, pkgs, ... }:
       let
         cfg = config.services.postgresql;
       in
       {
-        services.postgresql.package = pkgs."postgresql_${version}";
+        services.postgresql = {
+          package = pkgs."postgresql_${version}";
+          dataDir = "/metalminds/postgresql/${cfg.package.psqlSchema}";
+        };
 
         # NixOS's own preStart initdb's a fresh cluster whenever the configured major's data
-        # directory is empty. Right after a `version` bump whose data wasn't pg_upgraded first,
-        # that would be an EMPTY cluster every service then recreates its database in, while
-        # the real data sits in the old major's directory - so refuse instead.
+        # directory is empty. Right after a `version` bump whose data wasn't pg_upgraded first, or
+        # if the data was never copied out of `legacyDir`, that would be an EMPTY cluster every
+        # service then recreates its database in, while the real data sits elsewhere - so refuse
+        # instead.
         systemd.services.postgresql.preStart = lib.mkBefore ''
-          if ! test -e ${cfg.dataDir}/PG_VERSION && compgen -G '${dirOf cfg.dataDir}/*/PG_VERSION' > /dev/null; then
-            echo "Refusing to initdb ${cfg.dataDir}: an older cluster exists in ${dirOf cfg.dataDir} - pg_upgrade it first (see modules/aspects/my/postgresql)." >&2
+          if ! test -e ${cfg.dataDir}/PG_VERSION \
+            && { compgen -G '${dirOf cfg.dataDir}/*/PG_VERSION' || compgen -G '${legacyDir}/*/PG_VERSION'; } > /dev/null; then
+            echo "Refusing to initdb ${cfg.dataDir}: a cluster exists in ${dirOf cfg.dataDir} or ${legacyDir} - pg_upgrade or copy it first (see modules/aspects/my/postgresql)." >&2
             exit 1
           fi
         '';
