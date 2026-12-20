@@ -9,16 +9,9 @@
     in
     {
       nixos =
-        {
-          config,
-          lib,
-          pkgs,
-          ...
-        }:
+        { config, ... }:
         let
           database = "autobrr";
-          dsn = "host=${socketDir} dbname=${database} user=${database} sslmode=disable";
-          socketDir = "/run/postgresql";
         in
         {
           services = {
@@ -61,7 +54,7 @@
                 # this aspect answers on regardless of `global`.
                 oidcRedirectUrl = "https://autobrr.${host.name}.${host.domain}/api/auth/oidc/callback";
                 postgresDatabase = database;
-                postgresSocket = socketDir;
+                postgresSocket = "/run/postgresql";
                 postgresUser = database;
               };
             };
@@ -87,38 +80,8 @@
           systemd.services.autobrr = {
             after = [ "postgresql.target" ];
             environment.AUTOBRR__OIDC_CLIENT_SECRET_FILE = "%d/oidc-client-secret";
-
-            # One-time copy of the old SQLite data into Postgres. It has to run as autobrr's own
-            # DynamicUser (only it can peer-authenticate as the `autobrr` role, so the tables it
-            # creates are owned by that role) and before autobrr first starts on Postgres (its own
-            # first start would write rows, and db:convert refuses a non-empty target). The marker
-            # stops a re-run; `autobrr.db` itself is kept, so going back is just reverting this.
-            # A failed conversion fails the unit rather than starting autobrr on an empty database.
-            # db:convert isn't transactional, so each attempt first drops what a failed one left
-            # behind - safe, since without the marker autobrr has never run on Postgres. It converts
-            # a sanitized copy (`sanitize-sqlite.py`: Postgres refuses the Latin-1 bytes some
-            # announces left in `release`), never `autobrr.db` itself.
-            # shortcut: delete this preStart and sanitize-sqlite.py once harmony has converted.
-            preStart = ''
-              if [ -e autobrr.db ] && [ ! -e autobrr.db.converted-to-postgres ]; then
-                ${config.services.postgresql.package}/bin/psql '${dsn}' -v ON_ERROR_STOP=1 -c 'DROP OWNED BY CURRENT_USER'
-                rm -f autobrr.db.sanitized*
-                ${lib.getExe pkgs.python3} -I ${./sanitize-sqlite.py} autobrr.db autobrr.db.sanitized
-                ${lib.getExe' config.services.autobrr.package "autobrrctl"} db:convert \
-                  --sqlite-db autobrr.db.sanitized \
-                  --postgres-url '${dsn}'
-                rm -f autobrr.db.sanitized*
-                touch autobrr.db.converted-to-postgres
-              fi
-            '';
-
             requires = [ "postgresql.target" ];
-
-            serviceConfig = {
-              LoadCredential = "oidc-client-secret:${config.age.secrets.autobrr-oidc-client-secret.path}";
-              # preStart's relative paths.
-              WorkingDirectory = "%S/autobrr";
-            };
+            serviceConfig.LoadCredential = "oidc-client-secret:${config.age.secrets.autobrr-oidc-client-secret.path}";
           };
         };
 
