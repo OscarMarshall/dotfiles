@@ -4,6 +4,8 @@
       {
         config,
         lib,
+        pkgs,
+        utils,
         host,
         virtual-host,
         ...
@@ -292,6 +294,48 @@
               )
             );
         };
+
+        # lego gives up on the first error from Let's Encrypt other than a bad nonce. A one-off
+        # error then fails the order unit, and with it a whole `nixos-rebuild switch`. systemd's
+        # own `Restart=` (every 15 minutes) comes too late to save the switch. Confirmed live on
+        # 2026-12-19: the ec256 -> ec384 key-type change reissued every cert, and profilarr's
+        # order passed validation, then got `404 Certificate not found` when it downloaded the
+        # cert. The same order went through at the 15-minute retry.
+        #
+        # So each order gets up to 3 attempts, 30s then 60s apart, but only after the script's
+        # fatal exits: 10 (a full order failed) and 11 (a renewal that's due failed). A failed
+        # renewal that isn't due yet exits 0, so an offline switch isn't slowed down. The
+        # nixpkgs script runs unchanged, rebuilt exactly as nixpkgs builds its `ExecStart`,
+        # and it takes its `maxConcurrentRenewals` lock again on each attempt. A retry is a
+        # new order. Let's Encrypt allows 5 duplicate certificates per week, so 3 attempts
+        # still leave headroom.
+        systemd.services = lib.mapAttrs' (
+          cert: _:
+          let
+            retry = pkgs.writeShellScript "acme-order-retry" ''
+              for delay in 30 60 ""; do
+                "$@" && exit 0
+                status=$?
+                case $status in
+                  10 | 11) ;;
+                  *) exit "$status" ;;
+                esac
+                [ -n "$delay" ] || break
+                echo "acme order failed (exit $status), retrying in ''${delay}s" >&2
+                sleep "$delay"
+              done
+              exit "$status"
+            '';
+            service = config.systemd.services.${unit};
+            start = utils.systemdUtils.lib.makeJobScript {
+              inherit (service) enableStrictShellChecks;
+              name = "${unit}-start";
+              text = service.script;
+            };
+            unit = "acme-order-renew-${cert}";
+          in
+          lib.nameValuePair unit { serviceConfig.ExecStart = lib.mkForce "${retry} ${start}"; }
+        ) config.security.acme.certs;
       };
 
     port-forward = [
