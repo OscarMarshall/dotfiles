@@ -429,7 +429,7 @@
           # Authentik icons separately, translating Homepage's icon shorthands into the plain URL
           # Authentik's `meta_icon` expects. Only the forms actually in use are handled - an
           # absolute URL as-is, "mdi-<name>" via jsdelivr's @mdi/svg CDN, and a bare dashboard-icons
-          # filename - so an icon written in one of Homepage's OTHER shorthands (`si-`, `sh-`) fails
+          # filename (`.svg` or `.png`, each from its own folder there) - so an icon written in one of Homepage's OTHER shorthands (`si-`, `sh-`) fails
           # loudly here instead of silently landing on a broken image.
           icon-url-of =
             icon:
@@ -439,6 +439,8 @@
               "https://cdn.jsdelivr.net/npm/@mdi/svg/svg/${lib.removePrefix "mdi-" icon}.svg"
             else if lib.hasSuffix ".svg" icon then
               "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/${icon}"
+            else if lib.hasSuffix ".png" icon then
+              "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${icon}"
             else
               throw "my.authentik: don't know how to turn icon \"${icon}\" into a meta_icon URL";
           oidc-hosts = lib.filter (vh: vh ? oidc) virtual-host;

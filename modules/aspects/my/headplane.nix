@@ -110,7 +110,8 @@
         group = "Infra";
         homepage.description = "Headscale admin";
         host = host.name;
-        icon = "headplane.svg";
+        # Not the .svg: it hardcodes width/height="24", which Authentik's library renders at 24px.
+        icon = "headplane.png";
         label = "Headplane";
         name = "headplane";
         protected = true;

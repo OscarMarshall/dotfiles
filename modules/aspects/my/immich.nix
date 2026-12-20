@@ -246,7 +246,9 @@ in
         group = "Personal";
         homepage.description = "Photo & video backup";
         host = host.name;
-        icon = "immich.svg";
+        # Noodle's own mark, not immich.svg - its PNG, since logo-mark.svg hardcodes width/height="35",
+        # which Authentik's library renders at 35px.
+        icon = "https://raw.githubusercontent.com/open-noodle/gallery/main/branding/assets/app-icon-transparent.png";
         # Display-only (Homepage tile, Authentik library). `name` - and so the hostname and the
         # Authentik slug/OIDC client id - deliberately stays `immich`: Noodle Gallery speaks
         # Immich's API, so existing Immich mobile apps keep pointing at the same server URL.

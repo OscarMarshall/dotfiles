@@ -243,7 +243,9 @@ in
         group = "Infra";
         homepage.description = "3D printer fleet";
         host = host.name;
-        icon = "mdi-printer-3d";
+        # No dashboard-icons entry for Connect itself (only the wide Prusa Research wordmark) - the
+        # app's own upstream icon instead.
+        icon = "https://raw.githubusercontent.com/prusa3d/prusa-connect/main/frontend/public/icons/icon.svg";
         label = "Prusa Connect";
         # Print files (.bgcode/.3mf) easily run to hundreds of MB.
         maxBodySize = "2G";

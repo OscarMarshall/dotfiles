@@ -310,7 +310,9 @@
         group = "Personal";
         homepage.description = "Files, calendar & office suite";
         host = host.name;
-        icon = "nextcloud.svg";
+        # The square tile variant: plain nextcloud.svg is a wide wordmark-shaped logo that touches
+        # both edges of Authentik's library card.
+        icon = "nextcloud-blue.svg";
         label = "Nextcloud";
         name = "nextcloud";
 

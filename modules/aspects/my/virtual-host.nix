@@ -57,7 +57,11 @@
 #                         application (see `label`). Either a Homepage icon reference - a
 #                         dashboard-icons filename (`"sonarr.svg"`) or `"mdi-<name>"`, see
 #                         https://gethomepage.dev/configs/services/#icons - or an absolute URL, for
-#                         apps whose only real logo lives in their own upstream repo. Prefer SVG.
+#                         apps whose only real logo lives in their own upstream repo. Prefer SVG,
+#                         but only a square one without fixed `width`/`height` attributes:
+#                         Authentik's library renders an SVG at its intrinsic size (so a
+#                         `width="24"` one comes out tiny) and stretches a wide one edge to edge.
+#                         Use the `.png` variant (or a square variant of the logo) otherwise.
 #                         authentik.nix translates the shorthands into plain URLs for `meta_icon`.
 #   group               - (optional) which section this service is filed under, for BOTH the Homepage
 #                         dashboard and Authentik's application library (see `label`). Required in
