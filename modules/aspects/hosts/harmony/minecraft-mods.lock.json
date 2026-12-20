@@ -81,15 +81,15 @@
     }
   },
   "vanilla": {
-    "gameVersion": "26.3",
+    "gameVersion": "26.4",
     "mods": {
       "appleskin": {
         "channel": "release",
-        "sha512": "17d257af419b7530aa8617c2e8c0e4bbfabcf888f26655790e0188e7957e0bcd931f85f9a4c69fd27e889dee5082cf7b2b8741a14a6ed4425e9ef4bfe13a8b8c",
+        "sha512": "385a0142faf58f37a8c821ce3166a524ec21e6b86fc59cda02a142cab9b7f54206dddc59082f9524329727d56f5374f7b2c96eedd14099e642b525a53cec8212",
         "side": "both",
         "title": "AppleSkin",
-        "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/PHjDtQay/appleskin-fabric-mc26.3-3.0.10.jar",
-        "version": "3.0.10+mc26.3"
+        "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/isur8gjV/appleskin-fabric-mc26.4-3.0.10.jar",
+        "version": "3.0.10+mc26.4"
       },
       "badoptimizations": {
         "channel": "release",
@@ -101,51 +101,42 @@
       },
       "chunky": {
         "channel": "release",
-        "sha512": "63d783de4a623302d058c246a9e4c73ad4272554283d97a2f6e3c0c9e6d65cf680f01922120846f4a0a5ef1d2650e43e26292c33d225651e0dc8c66f42a5a44e",
+        "sha512": "adb09d4569c920da284b905524ea04b0934d46ef7f24cbe2cf8a6cf0dd9baf104d2ecbe20f1f3d1f691a9bf1fd37e92d2294b95aa9644c404296bfbd2e1ef470",
         "side": "server",
         "title": "Chunky",
-        "url": "https://cdn.modrinth.com/data/fALzjamp/versions/4TTPJJVn/Chunky-Fabric-1.5.116.jar",
-        "version": "1.5.116"
-      },
-      "cloth-config": {
-        "channel": "release",
-        "requiredBy": ["moreculling"],
-        "sha512": "cc6b872837c1c9080a506293cc14dfc9144fa6bc1d0c28ad4cd8ecc88449e71353f30276f7b76078cf06f29cb4b63027c0062955f2ecefc80302f694aad421fc",
-        "side": "client",
-        "title": "Cloth Config API",
-        "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/vlfDgGDj/cloth-config-fabric-26.3.172.jar",
-        "version": "26.3.172+fabric"
+        "url": "https://cdn.modrinth.com/data/fALzjamp/versions/bxJB76HB/Chunky-Fabric-1.5.123.jar",
+        "version": "1.5.123"
       },
       "debugify": {
         "channel": "release",
-        "sha512": "921a2f31531990df93af4099cd7bece26886b7fc38021642ae32032e435b8686a0ee208dba4eb1ed0057e6e0b3332f990fb77778781afccfe0e52d28dfb07c26",
+        "sha512": "541a857a7c30effc2cede839c8ddea2162b5140bf4e58c866c88400767c344314b5abad60ea050d0f6e7969bae66a07734f55b4125c40685fc170603f0c4e04f",
         "side": "both",
         "title": "Debugify",
-        "url": "https://cdn.modrinth.com/data/QwxR6Gcd/versions/FMaS2nZn/debugify-26.3.0.0.jar",
-        "version": "26.3.0.0"
+        "url": "https://cdn.modrinth.com/data/QwxR6Gcd/versions/W6ExzkPe/debugify-26.4.0.0.jar",
+        "version": "26.4.0.0"
       },
       "distanthorizons": {
         "channel": "release",
-        "sha512": "0028faf112b8d06ce99796805aab8a32e7cc7c1054c0c1d12e62ce6a2ca00d78c60469e1e2fc93a4fbb78210a744c3078327fe588b9f1ada32641af8b3bec225",
+        "sha512": "8202105f68e9f89232dbd8c25e091799974b90207f32f122444800f4267473060630c565c88170fc5eafc6a232c3a70e997d75356151884ce5c417f02a2d0578",
         "side": "both",
         "title": "Distant Horizons",
-        "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/IhoXrCRh/DistantHorizons-3.4.1-26.3-fabric-neoforge.jar",
-        "version": "3.4.1-26.3"
+        "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/6z84fgxm/DistantHorizons-3.4.1-26.4-fabric-neoforge.jar",
+        "version": "3.4.1-26.4"
       },
       "dynamic-fps": {
         "channel": "release",
-        "sha512": "5f4c2ad222475af55b0607c866b0f71bb9cb5d6a1f374245f068b7e35ba29296ca4a78e45c885472e7d598144e01d673475d3aa1e297ad675f22f7235172a43b",
+        "sha512": "6939aea85bd6d643737c1b301359e8db23e561f8d76e225ff3e7d5673cbdcf52d5c6e16c9866a516203eef77685aed28d19ac172cab640022ab3bad017ce640c",
         "side": "client",
         "title": "Dynamic FPS",
-        "url": "https://cdn.modrinth.com/data/LQ3K71Q1/versions/czyFT0J7/dynamic-fps-3.11.11%2Bminecraft-26.3.0-fabric.jar",
+        "url": "https://cdn.modrinth.com/data/LQ3K71Q1/versions/OmooUgIq/dynamic-fps-3.11.11%2Bminecraft-26.4.0-fabric.jar",
         "version": "3.11.11"
       },
       "entityculling": {
         "channel": "release",
-        "sha512": "a24630490778a954c48965e5ded3fe9f095389cd5617b839bb95365cd6fdb2b0cf371df693cd9f71d1e9027fefcbd6161f748d959981ebdd4e6b66b3eeeb41e4",
+        "sha512": "5daf2bded02d9c6648bea87febe9d2d5a870b66c36057543126bfb16efe10201ade14fd86a0627c4216f080c2f1cee405217205595d0cba51ef593e5de39d44f",
         "side": "client",
         "title": "Entity Culling",
-        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/GhNW7PQ9/entityculling-fabric-1.12.3-mc26.3.jar",
+        "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/kPeEL9g4/entityculling-fabric-1.12.3-mc26.4.jar",
         "version": "1.12.3"
       },
       "fabric-api": {
@@ -160,17 +151,17 @@
           "lambdynamiclights",
           "libipn",
           "mezzconfig",
-          "modmenu",
+          "mouse-tweaks",
           "xaeros-minimap",
           "xaeros-world-map",
           "yacl",
           "zoomify"
         ],
-        "sha512": "a6788f663f7ab3744611952a1515d61373beb09d8db2f2646003c0260773da8300f6081eb8b67d485a2a7472b42093b85fb8fade63c4cd0284e24c755c49e854",
+        "sha512": "578441b06a128316751ee0747384d63dafac2d9af04d512ddce71fca07d23c704e457203760b9e35401e448f59962ad1899cd5edc580e1c207190e3f27c5baa9",
         "side": "both",
         "title": "Fabric API",
-        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar",
-        "version": "0.170.0+26.3"
+        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/ePTbzLyF/fabric-api-0.170.0%2B26.4.1.jar",
+        "version": "0.170.0+26.4.1"
       },
       "fabric-language-kotlin": {
         "channel": "release",
@@ -191,191 +182,176 @@
       },
       "immediatelyfast": {
         "channel": "release",
-        "sha512": "e245c1039c6889a6a3aba8ada497208ba089883dc200641648f27daadcdd8b8597dea99143858ebbc3c3bbc427354803f4f6aa500bc2e98d8d9455d3dc9b4d77",
+        "sha512": "b17df2327e6053c9568cbee7bcd0f283b93f9520ebc70b5cfcd1499261ef8253d6216d932b1a288b561b2809c35804688df7f6948dae16f55a733d0b8be9895f",
         "side": "client",
         "title": "ImmediatelyFast",
-        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/T5V2fmpY/ImmediatelyFast-Fabric-1.17.2%2B26.3.jar",
-        "version": "1.17.2+26.3-fabric"
+        "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/VMPIPJjH/ImmediatelyFast-Fabric-1.18.0%2B26.4.jar",
+        "version": "1.18.0+26.4-fabric"
       },
       "inventory-profiles-next": {
         "channel": "release",
-        "sha512": "622637be7062c4c95f9a73c0533909dc33d7ed06ce43df10d8a2df35bc61170ff10f407fd3443d375eb8b0ea50c7ca02599dcb34d4bf44ca43e804fa7693e8fb",
+        "sha512": "e69e056a255e50522fcb1d991f96363a0eb7fb29270dd35c58ae8beaa33f2773ed788b89b0cb04705e62a1affb7e034fc25a0b61d07778a27ee35354d928beb6",
         "side": "client",
         "title": "Inventory Profiles Next",
-        "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/9plSs6Uw/InventoryProfilesNext-fabric-26.3-2.3.9.jar",
-        "version": "fabric-26.3-2.3.9"
+        "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/Nyufk2lE/InventoryProfilesNext-fabric-26.4-2.3.9.jar",
+        "version": "fabric-26.4-2.3.9"
       },
       "iris": {
         "channel": "release",
-        "sha512": "c6c3017eec6cf816bd672389d0332f2d3f99f54131aaf2c0644d2f8adc9251e6391d0a2228905d6b0b021f1dcb84ef532969ec495b258150080cbfb405510b3b",
+        "sha512": "3b5e22f800751527dc4aec523b63cee8f227de561f191b639a82fc82439a53e3a6bfc3be9388c811511076c61744489e3c9d273c5c954f4ee3c70c81d5c0e0a2",
         "side": "client",
         "title": "Iris Shaders",
-        "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/fvZhQOqk/iris-fabric-1.12.3%2Bmc26.3.jar",
-        "version": "1.12.3+26.3-fabric"
+        "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/nBF8yX1c/iris-fabric-1.12.5%2Bmc26.4.1.jar",
+        "version": "1.12.5+26.4.1-fabric"
       },
       "jade": {
         "channel": "release",
-        "sha512": "2e7331e62eb6658268ae92dc42de8b469f50dd6c6a9d2546a6f649bae97c2cdfd8d4c1560948cf46269175d2c79c6c47a36a02685e39d476768d18fbb2a28703",
+        "sha512": "19d926399b032eaf48128f0ab16361465d4c7b8374dabd1a3beeaed115c684b9b5580f0f31cc7777a96039ebafdc8d1c183c9560223317b60a3fc439b4b44d5e",
         "side": "both",
         "title": "Jade \ud83d\udd0d",
-        "url": "https://cdn.modrinth.com/data/nvQzSEkH/versions/71CTWqdE/Jade-mc26.3-Fabric-26.3.5.jar",
-        "version": "26.3.5+fabric"
+        "url": "https://cdn.modrinth.com/data/nvQzSEkH/versions/cyoM09gp/Jade-mc26.4-Fabric-26.4.3.jar",
+        "version": "26.4.3+fabric"
       },
       "jei": {
         "channel": "beta",
-        "sha512": "b0efb9f2d484c8f125c228428e1bcbc59de27d337494c193eb2efadfdeba545a2a9045abe56c78fe5aab20ad2b586a438b96cca521d5fc6bae4481922316aba2",
+        "sha512": "a48150f9683340d0921fa2f3c533f5188f61d7229ef855ae90474762aecdeffbb1dac8027453b5cab7f53c6c080a0e79ea5b9717a9ebe7f11cdf8f58bfc996a0",
         "side": "both",
         "title": "Just Enough Items (JEI)",
-        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/E9rh5OqA/jei-26.3-fabric-31.25.0.136.jar",
-        "version": "31.25.0.136"
+        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/iw2WQJ66/jei-26.4-fabric-32.5.0.16.jar",
+        "version": "32.5.0.16"
       },
       "krypton": {
         "channel": "release",
-        "sha512": "d1d57ebd41395b75b01f130cd9503eb8d208212424a399ff9f367f50be8fbc1c6472442b33c686e777c3148f6a609520e8fb732c755157c358cb207fd4d1123a",
+        "sha512": "bc716c934419c7aef55d5d421332cfa7714f371d56ccbf99924f7448e2c2948d43c959e2eb4fb76d4f1adea3e6838e46090f2ef0d5e32af7fddce16b8359c45f",
         "side": "both",
         "title": "Krypton",
-        "url": "https://cdn.modrinth.com/data/fQEb0iXm/versions/UugdIYJw/krypton-0.3.2.jar",
-        "version": "0.3.2"
+        "url": "https://cdn.modrinth.com/data/fQEb0iXm/versions/2nI9XGAq/krypton-0.3.3.jar",
+        "version": "0.3.3"
       },
       "lambdynamiclights": {
         "channel": "release",
-        "sha512": "c65af11f91ac026e2c88030ccee91bbd9c40f35c5b9945aad845bf7d2b7277340332898f65f11bcb9ec09a8e026ab08eb3da279eddbcc11e0144c66d3d2240e6",
+        "sha512": "9f52e496d89869ef23d307f9a7074bab547868bede750edf926572ece71fd6877c7cc700856c9336079098a0f75c0ecdca0c01d20175ff546d473bc5f830d89c",
         "side": "client",
         "title": "LambDynamicLights - Dynamic Lights",
-        "url": "https://cdn.modrinth.com/data/yBW8D80W/versions/psn1Sf1S/lambdynamiclights-4.13.1%2B26.3.jar",
-        "version": "4.13.1+26.3"
+        "url": "https://cdn.modrinth.com/data/yBW8D80W/versions/i3VUuG4o/lambdynamiclights-4.14.1%2B26.4.jar",
+        "version": "4.14.1+26.4"
       },
       "libipn": {
         "channel": "release",
         "requiredBy": ["inventory-profiles-next"],
-        "sha512": "a1e5613e49356f800c213b33c8182c86039690c49a289964dacd36353c0247c073cccb4513041a625673e1f353d2bab54525d2d38a13f759eacec77b313f6482",
+        "sha512": "5d1c6877fcbaa95189576a2f3e21a3170a393ae550b7a038198b34b40703fee8d27860d4b39e1a41906e36e99861e84408bf4bb514c6279de15afae83b0b6d7d",
         "side": "client",
         "title": "libIPN",
-        "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/7tzuEWkG/libIPN-fabric-26.3-6.10.0.jar",
-        "version": "fabric-26.3-6.10.0"
+        "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/wOBBq4h9/libIPN-fabric-26.4-6.10.0.jar",
+        "version": "fabric-26.4-6.10.0"
       },
       "lithium": {
         "channel": "release",
-        "sha512": "4c607a6088867b424d3b1ada329dc073090c617f85ca4eb8311bf415e57a499d4c0b02d6fbe3a54cadbe57b36cca6e16871371982dc4316bf37075fa95558403",
+        "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a",
         "side": "both",
         "title": "Lithium",
-        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/W9og9eYF/lithium-fabric-0.26.6%2Bmc26.3.jar",
-        "version": "mc26.3-0.26.6-fabric"
+        "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
+        "version": "mc26.4-0.27.1-fabric"
       },
       "mezzconfig": {
         "channel": "beta",
         "requiredBy": ["jei"],
-        "sha512": "23bfbfd5f3ed19f8f9dc648a05c2c62ea5822e7ca14010e1702cd0df7bdc99e8f8f84b067194dab4979ec30dcff0e847e65ce7981e094008290e5358e3e59842",
+        "sha512": "f2e35cb5a19f13669084c32fe963f33f227f0a9a3274cd4c790288add38a7158a14becd25965010f8cad2a03ad308b257d0e0214639df1df31e0f2f4f4a919c9",
         "side": "both",
         "title": "MezzConfig",
-        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/yWXOshhC/mezz_config-26.3-fabric-0.7.5.jar",
+        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/eIOqHf2u/mezz_config-26.4-fabric-0.7.5.jar",
         "version": "0.7.5"
-      },
-      "modmenu": {
-        "channel": "release",
-        "sha512": "571e6426c5b1c1ef948a7d98d42a57c24db115ac95ee9da9cab6a48cd153687fd51d248565ab501b6b042a6fbb436ee362b647a1adac887313f0c36492b6005b",
-        "side": "client",
-        "title": "Mod Menu",
-        "url": "https://cdn.modrinth.com/data/mOgUt4GM/versions/l3vdx2pJ/modmenu-21.0.3.jar",
-        "version": "21.0.3"
-      },
-      "moreculling": {
-        "channel": "release",
-        "sha512": "af1671ac30eee64bed3ef5eb874e71944ad6c41a084119d8416954bfedd969cfc2a10ae5760054e2f99ff3ad0fd57751f5248b046a20c3d71e49c7edcc03ca8a",
-        "side": "client",
-        "title": "More Culling",
-        "url": "https://cdn.modrinth.com/data/51shyZVL/versions/loquqFkT/moreculling-fabric-26.3-1.9.2.jar",
-        "version": "1.9.2"
       },
       "mouse-tweaks": {
         "channel": "release",
-        "sha512": "61c011308b5d1d0b2163473cbbc1ad0f1b3ac873b77e3e9ff67ccb437a946fbe5f34077281ebd2b91647324969d319f6499ac4b319cfcb9ea027bac47a52c081",
+        "sha512": "477d3fe9589d2fee884d52fb074ec4371792f96fbf0441a044afe1dbfe1379f8504f48bcd85bc5add62042819b5a7fe63c8a7b86ab786abdadbdee6b13dac3d9",
         "side": "client",
         "title": "Mouse Tweaks",
-        "url": "https://cdn.modrinth.com/data/aC3cM3Vq/versions/LeMuMhLv/MouseTweaks-fabric-mc26.3-2.31.jar",
-        "version": "26.3-2.31-fabric"
+        "url": "https://cdn.modrinth.com/data/aC3cM3Vq/versions/pzdze2tj/MouseTweaks-fabric-mc26.4-2.32.jar",
+        "version": "26.4-2.32-fabric"
       },
       "packet-fixer": {
         "channel": "release",
-        "sha512": "8d3139b150ef591c62b086f553be212bc72eb4a32b0b1f8bb5cc069a9b79a85046d31b1147e5aaff23e4b69bb92c76445d41884657a7b652def25e2b73d61613",
+        "sha512": "0b01f78fb39fd359edc317508f50ddcf21ea442821a15e720cd37f60ac7da3d493333aa504c89df94ad816ed9c6dffd78722321d24def2a430b04e179acb2b94",
         "side": "both",
         "title": "Packet Fixer",
-        "url": "https://cdn.modrinth.com/data/c7m1mi73/versions/dTKbGYbb/PacketFixer-fabric-3.3.6.jar",
-        "version": "3.3.6"
-      },
-      "placeholder-api": {
-        "channel": "release",
-        "requiredBy": ["modmenu"],
-        "sha512": "eb2bb31e51068aad2581b7864ea7b11b1209ba1c2b27551cd5837d9b312b818b73bb47c06374b46b99b73401c62c6b6c115f702c55aed6afd467ad8ad6448de4",
-        "side": "client",
-        "title": "Text Placeholder API",
-        "url": "https://cdn.modrinth.com/data/eXts2L7r/versions/lXytLqWj/placeholder-api-3.2.0%2B26.3.jar",
-        "version": "3.2.0+26.3"
+        "url": "https://cdn.modrinth.com/data/c7m1mi73/versions/a5bcUIut/PacketFixer-fabric-3.3.7.jar",
+        "version": "3.3.7"
       },
       "reeses-sodium-options": {
         "channel": "release",
-        "sha512": "06b52e1227c9ba98c99675aa499a74e327017283a5dbac2a45fe3c38b603dac24aa3593902181c5fd86f26c4c83733db740a7b616d13bcfb40ba7226366d60c6",
+        "sha512": "498a89b4135723721b315533414d7bf2518b11466752e95a4889af06212a80ffeda4d2eca2ccd5105221d5592ae2892d300b4d13f8ea1dfdc7bc9569a58294df",
         "side": "client",
         "title": "Reese's Sodium Options",
-        "url": "https://cdn.modrinth.com/data/Bh37bMuy/versions/4J9doNaF/reeses-sodium-options-fabric-2.2.9%2Bmc26.3.jar",
-        "version": "mc26.3-2.2.9+fabric"
+        "url": "https://cdn.modrinth.com/data/Bh37bMuy/versions/Yswi3f0r/reeses-sodium-options-fabric-2.2.9%2Bmc26.4.jar",
+        "version": "mc26.4-2.2.9+fabric"
       },
       "sodium": {
         "channel": "release",
-        "sha512": "d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b",
+        "sha512": "e4dea8840af5397584f0b665b6acc551ce0170e41f47428b11f18755269203c7ab3133d89e171ea28af14dfdad279e328252246e7d1d137315e258df6cb3f391",
         "side": "client",
         "title": "Sodium",
-        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar",
-        "version": "mc26.3-0.9.4-fabric"
+        "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium-fabric-0.9.4%2Bmc26.4.jar",
+        "version": "mc26.4-0.9.4-fabric"
       },
       "sodium-extra": {
         "channel": "release",
-        "sha512": "2cd810b93308e3bf9e52276131315d2a887c1c7bf4767581c58e37863171794e67a48d4eb097b21a310ecd93ab544b32ecda1ac5438b0fc1c33ffa2a40fbb0fc",
+        "sha512": "6afeba4628febd30677dedad78aba5b8cf2752da4b5363107828ab48bc3ad9f2027a1bdd475b9a72cf31c1de29a6129fc317aad8fb0472064832ae0f5bd568df",
         "side": "client",
         "title": "Sodium Extra",
-        "url": "https://cdn.modrinth.com/data/PtjYWJkn/versions/x7dhlTg5/sodium-extra-fabric-0.9.7%2Bmc26.3.jar",
-        "version": "mc26.3-0.9.7+fabric"
+        "url": "https://cdn.modrinth.com/data/PtjYWJkn/versions/ay38rG5p/sodium-extra-fabric-0.9.9%2Bmc26.4.jar",
+        "version": "mc26.4-0.9.9+fabric"
       },
       "spark": {
         "channel": "release",
-        "sha512": "fbef8982187aa4d94f1a06a80839f4ce6ee0a332bfe19caa78ccc4131e775f8b1ce94364eacec01e0f4106ba1043bbc5879a37f75e7da89a9d63ee16b87572bc",
+        "sha512": "8051d46698167b33b3d5ae1bb9441ef4f546654d89807236660ee6f72976700df5cbd2b4720d40b227e73a2cfb13b3158685556344d8037f80ba6a7720864789",
         "side": "server",
         "title": "spark",
-        "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/9no1HuPN/spark-1.10.199-fabric.jar",
-        "version": "1.10.199-fabric"
+        "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/Sfi1IoBO/spark-1.10.201-fabric.jar",
+        "version": "1.10.201-fabric"
       },
       "xaeros-minimap": {
         "channel": "release",
-        "sha512": "e1d2c59576032afb0dbff284d5af99d2641964430f8540e7f49dfb393cad18769546e38d6a7d5e3387cd54e81a6a4b405a0837affceb06cb9e883481f6899710",
+        "sha512": "b1e70dd1cc21a1e23e593f7ba32eb6ee11c596b8b501f9341fad7c774c0e1590f51c429c599fb7c9cc3b051a88552a40e2a86cf81fac3eb7a8d8c6832cceaa65",
         "side": "both",
         "title": "Xaero's Minimap",
-        "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/nlWMQvIZ/xaerominimap-fabric-26.3-26.6.3.jar",
-        "version": "fabric-26.3-26.6.3"
+        "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/RtnsXSIr/xaerominimap-fabric-26.4-26.6.4.jar",
+        "version": "fabric-26.4-26.6.4"
       },
       "xaeros-world-map": {
         "channel": "release",
-        "sha512": "2ee42557b724817008e82161cc91ea103e7900301b7065ecd39d01e9c68f5726d0c7a58d7feec1170e39e4d3e0c617170c5c8232bb0c49d7c0bfae771d6a4815",
+        "sha512": "b1962ad227bedc3249bd0cf536f5b22f020a80eb8af15a7e2ed81a98842484723d93a78aab115a9d3933a01e683bcf7896e30f8a4e9b0a898228e08b2de32378",
         "side": "both",
         "title": "Xaero's World Map",
-        "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/WcnIWnOg/xaeroworldmap-fabric-26.3-1.47.3.jar",
-        "version": "fabric-26.3-1.47.3"
+        "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/b2k8JmOb/xaeroworldmap-fabric-26.4-1.47.5.jar",
+        "version": "fabric-26.4-1.47.5"
       },
       "yacl": {
         "channel": "release",
         "requiredBy": ["zoomify"],
-        "sha512": "1972859c87846bccbb40cd5c13ca82ffd4542d403b22cac49c073ce8dceebbf7e0b100cb2531170fa1c00b887d0559603bc253321e80e54488a40772bb2eef2d",
+        "sha512": "f2e93bae197fcdc392d6a1f85e72b1d99f95292931cd453c1194e177330f74423f38e19b8440c9dfcf344402517612c7ba462542ddbfe29cb3026a7e1b423675",
         "side": "client",
         "title": "YetAnotherConfigLib (YACL)",
-        "url": "https://cdn.modrinth.com/data/1eAoo2KR/versions/GAdyZJj9/yet_another_config_lib_v3-3.9.12%2B26.3-fabric.jar",
-        "version": "3.9.12+26.3-fabric"
+        "url": "https://cdn.modrinth.com/data/1eAoo2KR/versions/f3Fh91cl/yet_another_config_lib_v3-3.9.12%2B26.4-fabric.jar",
+        "version": "3.9.12+26.4-fabric"
       },
       "zoomify": {
         "channel": "release",
-        "sha512": "5565307333e60c837a0fce541833a6c424f5f1f26115dafb7a035d4ba6d74ef56c9b3230b8511b04f70ce3b8148ec31fd444f58762cb618673f6412ec4775c2d",
+        "sha512": "ea3ef90531cbe1acbc9e922d3d62ab77e9c80b4315c1e84cd10a237282f5437d217e5e3141a8501ed2b3e483cc7e93f22589b952a300d1658557e2c959879c4a",
         "side": "client",
         "title": "Zoomify (Zoom)",
-        "url": "https://cdn.modrinth.com/data/w7ThoJFB/versions/TmQ26dl5/zoomify-2.17.2%2Bmc26.3-universal.jar",
-        "version": "2.17.2+mc26.3"
+        "url": "https://cdn.modrinth.com/data/w7ThoJFB/versions/4zz5dAAC/zoomify-2.17.2%2Bmc26.4-universal.jar",
+        "version": "2.17.2+mc26.4"
+      }
+    },
+    "skipped": {
+      "modmenu": {
+        "channel": "release",
+        "side": "client"
+      },
+      "moreculling": {
+        "channel": "release",
+        "side": "client"
       }
     }
   }

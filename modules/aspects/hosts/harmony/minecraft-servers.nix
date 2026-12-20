@@ -84,7 +84,6 @@ let
         ferrite-core = { };
         immediatelyfast.side = "client";
 
-        # Has no 26.4 build (nor does its libipn), so it can hold this world back a version.
         inventory-profiles-next = {
           optional.description = "Inventory sorting, auto-refilling hotbar stacks, and saved gear profiles.";
           side = "client";
@@ -113,11 +112,15 @@ let
         lithium = { };
 
         modmenu = {
+          ifAvailable = true;
           optional.description = "Lists your mods and opens their settings from the title and pause screens.";
           side = "client";
         };
 
-        moreculling.side = "client";
+        moreculling = {
+          ifAvailable = true;
+          side = "client";
+        };
 
         mouse-tweaks = {
           optional.description = "Faster inventory handling: drag to split or move stacks, scroll to move items.";
