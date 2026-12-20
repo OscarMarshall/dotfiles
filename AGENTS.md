@@ -509,6 +509,8 @@ nix-minecraft bump can't move a world onto a Minecraft version its mods don't su
   run once a build appears. Pinned worlds skip such a mod instead of failing.
 - Every managed world runs nix-minecraft's own JDK for its version (`vanillaServers.<version>.java`), not nixpkgs'
   ambient `jre_headless`.
+- `nix build .#checks.x86_64-linux.update-minecraft-mods` runs the updater's tests against a fake Modrinth (also part of
+  `nix flake check`).
 - AI agents can run the updater and verify with
   `nix build .#nixosConfigurations.harmony.config.services.minecraft-servers.servers.<world>.{symlinks.mods,package}`;
   whether the server actually starts is only visible on harmony (`logs/latest.log` in the world's directory).

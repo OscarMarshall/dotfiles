@@ -198,6 +198,12 @@ in
       );
     in
     {
+      # The updater's version choice, against a fake Modrinth (no network in the sandbox).
+      checks.update-minecraft-mods = pkgs.runCommand "update-minecraft-mods-test" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+        python3 -I ${../../my/minecraft-servers/test_update_mods.py} ${../../my/minecraft-servers/update-mods.py}
+        touch $out
+      '';
+
       packages.update-minecraft-mods = pkgs.writeShellApplication {
         name = "update-minecraft-mods";
 

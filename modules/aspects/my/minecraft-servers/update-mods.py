@@ -251,10 +251,6 @@ def main(spec_path, lock_path):
     release_order = [tag["version"] for tag in get("/tag/game_version") if tag["version_type"] == "release"]
     available = set(spec["availableGameVersions"])
 
-    for world in spec["worlds"].values():
-        for mod in world["mods"].values():
-            mod.setdefault("ifAvailable", False)
-
     invalid = [
         f"{name}.{slug}: {mod['channel']!r}"
         for name, world in spec["worlds"].items()
