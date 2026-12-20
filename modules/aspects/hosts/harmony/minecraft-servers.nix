@@ -77,6 +77,12 @@ let
         badoptimizations.side = "client";
         # Admin tools: pre-generating terrain (for Distant Horizons' far-off views, too) and profiling.
         chunky.side = "server";
+
+        controlify = {
+          optional.description = "Play with a game controller: full gamepad support, with button prompts and radial menus.";
+          side = "client";
+        };
+
         debugify = { };
         distanthorizons.optional.description = "Renders far-off terrain in simplified detail, for a much longer view distance. Demanding on CPU and disk.";
         dynamic-fps.side = "client";
@@ -84,7 +90,6 @@ let
         ferrite-core = { };
         immediatelyfast.side = "client";
 
-        # Has no 26.4 build (nor does its libipn), so it can hold this world back a version.
         inventory-profiles-next = {
           optional.description = "Inventory sorting, auto-refilling hotbar stacks, and saved gear profiles.";
           side = "client";
@@ -113,11 +118,15 @@ let
         lithium = { };
 
         modmenu = {
+          ifAvailable = true;
           optional.description = "Lists your mods and opens their settings from the title and pause screens.";
           side = "client";
         };
 
-        moreculling.side = "client";
+        moreculling = {
+          ifAvailable = true;
+          side = "client";
+        };
 
         mouse-tweaks = {
           optional.description = "Faster inventory handling: drag to split or move stacks, scroll to move items.";
@@ -187,6 +196,7 @@ in
 
             mods = lib.mapAttrs (_: mod: {
               channel = mod.channel or "release";
+              ifAvailable = mod.ifAvailable or false;
               side = mod.side or "both";
             }) world.mods;
           }) (lib.filterAttrs (_: world: world ? mods) worlds);
@@ -194,6 +204,12 @@ in
       );
     in
     {
+      # The updater's version choice, against a fake Modrinth (no network in the sandbox).
+      checks.update-minecraft-mods = pkgs.runCommand "update-minecraft-mods-test" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+        python3 -I ${../../my/minecraft-servers/test_update_mods.py} ${../../my/minecraft-servers/update-mods.py}
+        touch $out
+      '';
+
       packages.update-minecraft-mods = pkgs.writeShellApplication {
         name = "update-minecraft-mods";
 

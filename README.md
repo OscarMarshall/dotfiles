@@ -308,7 +308,8 @@ nix run .#update-minecraft-mods
 ```
 
 An unpinned world moves to the newest Minecraft release that nix-minecraft packages and every one of its mods supports,
-and never downgrades.
+and never downgrades. Mark a mod `<slug>.ifAvailable = true` to stop it holding the world back: it's left out (listed
+under the world's `skipped` in the lock) while it has no build for that version, and returns on its own once it does.
 
 ### Regenerate flake.nix
 
