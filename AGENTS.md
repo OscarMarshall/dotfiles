@@ -503,8 +503,14 @@ nix-minecraft bump can't move a world onto a Minecraft version its mods don't su
   disagree with the lock, so rerun it after any `mods`/`gameVersion` change.
 - An unpinned world resolves to the newest Minecraft release that nix-minecraft packages AND every mod supports, and the
   updater refuses to downgrade a world rather than silently doing so.
+- A mod marked `<slug>.ifAvailable = true` never takes part in choosing that version: the updater picks it from the
+  other mods, then keeps the `ifAvailable` mod only if it and its dependencies have a build there. Otherwise it's
+  recorded in the world's `skipped` lock entry (so evaluation still knows the lock is current) and comes back on a later
+  run once a build appears. Pinned worlds skip such a mod instead of failing.
 - Every managed world runs nix-minecraft's own JDK for its version (`vanillaServers.<version>.java`), not nixpkgs'
   ambient `jre_headless`.
+- `nix build .#checks.x86_64-linux.update-minecraft-mods` runs the updater's tests against a fake Modrinth (also part of
+  `nix flake check`).
 - AI agents can run the updater and verify with
   `nix build .#nixosConfigurations.harmony.config.services.minecraft-servers.servers.<world>.{symlinks.mods,package}`;
   whether the server actually starts is only visible on harmony (`logs/latest.log` in the world's directory).
