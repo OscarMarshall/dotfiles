@@ -116,6 +116,14 @@
         "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/vlfDgGDj/cloth-config-fabric-26.3.172.jar",
         "version": "26.3.172+fabric"
       },
+      "controlify": {
+        "channel": "release",
+        "sha512": "b696b722e88d545f84a92547ea7c34988522cc8b4f185c1ca11f2f4ca534e7a0c6622bb114a921d107f3bde8e4f4c480fb7dbc79e5e1a84b57f3c2ca5254f60c",
+        "side": "client",
+        "title": "Controlify (Controller support)",
+        "url": "https://cdn.modrinth.com/data/DOUdJVEm/versions/akeyAzcM/controlify-4.1.0%2Bmc26.3-universal.jar",
+        "version": "4.1.0+mc26.3"
+      },
       "debugify": {
         "channel": "release",
         "sha512": "921a2f31531990df93af4099cd7bece26886b7fc38021642ae32032e435b8686a0ee208dba4eb1ed0057e6e0b3332f990fb77778781afccfe0e52d28dfb07c26",
@@ -153,6 +161,7 @@
         "requiredBy": [
           "appleskin",
           "chunky",
+          "controlify",
           "dynamic-fps",
           "entityculling",
           "inventory-profiles-next",
@@ -362,7 +371,7 @@
       },
       "yacl": {
         "channel": "release",
-        "requiredBy": ["zoomify"],
+        "requiredBy": ["controlify", "zoomify"],
         "sha512": "1972859c87846bccbb40cd5c13ca82ffd4542d403b22cac49c073ce8dceebbf7e0b100cb2531170fa1c00b887d0559603bc253321e80e54488a40772bb2eef2d",
         "side": "client",
         "title": "YetAnotherConfigLib (YACL)",

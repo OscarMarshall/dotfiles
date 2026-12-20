@@ -77,6 +77,12 @@ let
         badoptimizations.side = "client";
         # Admin tools: pre-generating terrain (for Distant Horizons' far-off views, too) and profiling.
         chunky.side = "server";
+
+        controlify = {
+          optional.description = "Play with a game controller: full gamepad support, with button prompts and radial menus.";
+          side = "client";
+        };
+
         debugify = { };
         distanthorizons.optional.description = "Renders far-off terrain in simplified detail, for a much longer view distance. Demanding on CPU and disk.";
         dynamic-fps.side = "client";
