@@ -1,6 +1,6 @@
 { lib, ... }: {
   # The host's own `services.postgresql` - shared by every service that keeps its database there
-  # (Authentik, Home Assistant, Immich, Nextcloud, Paperless, rreading-glasses, RomM) - pinned to an explicit major
+  # (Authentik, autobrr, Home Assistant, Immich, Nextcloud, Paperless, rreading-glasses, RomM) - pinned to an explicit major
   # `version` rather than whatever `system.stateVersion` picks, so a major upgrade is a visible
   # change here. Bumping it needs the data pg_upgraded into the new major's directory first (see
   # the NixOS manual's "Upgrading" section of the PostgreSQL chapter - 16 -> 19 was done with a
