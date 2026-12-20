@@ -110,8 +110,10 @@
         group = "Infra";
         homepage.description = "Headscale admin";
         host = host.name;
-        # Not the .svg: it hardcodes width/height="24", which Authentik's library renders at 24px.
-        icon = "headplane.png";
+        # Upstream's own favicon rather than dashboard-icons' headplane.svg, which hardcodes
+        # width/height="24" (Authentik's library renders it at 24px). This one has only a viewBox,
+        # and follows prefers-color-scheme.
+        icon = "https://raw.githubusercontent.com/tale/headplane/main/public/favicon.svg";
         label = "Headplane";
         name = "headplane";
         protected = true;
