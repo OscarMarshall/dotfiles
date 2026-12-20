@@ -59,6 +59,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     import-tree.url = "github:denful/import-tree";
+    logseq-flake = {
+      url = "github:Krsnik/logseq-flake";
+      inputs = {
+        flake-parts.follows = "flake-parts";
+        import-tree.follows = "import-tree";
+      };
+    };
     moonfin-src = {
       url = "github:Moonfin-Client/Moonfin-Core";
       flake = false;

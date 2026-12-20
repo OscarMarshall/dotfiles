@@ -65,6 +65,19 @@ in
             "*.sqlite"
             "*.sqlite-*"
           ];
+
+          # For `restore-prusa-connect` (backup.nix): each `.bak` back over its database, with no
+          # stale WAL left beside it for SQLite to replay. `cp -p` keeps the service user's
+          # ownership from the prepare step above.
+          restoreCommand = ''
+            cd ${dataDir}/.backup
+            find . -type f -name '*.bak' -print |
+              while read -r bak; do
+                db="${dataDir}/''${bak%.bak}"
+                rm -f "$db-wal" "$db-shm" "$db-journal"
+                cp -p "$bak" "$db"
+              done
+          '';
         };
 
         group = "prusa-connect";

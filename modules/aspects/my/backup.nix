@@ -75,22 +75,259 @@ in
               lib.intersectLists (lib.attrNames datasetJobs) (lib.attrNames jobs) == [ ]
             ) "my.backup: a `jobs` entry has the same name as a backed-up dataset";
             datasetJobs // lib.mapAttrs (_: j: if lib.isFunction j then j { inherit config pkgs; } else j) jobs;
+          # `backup-<job>` (root, on the host): runs that job now - the same
+          # `restic-backups-<job>.service` the nightly timer starts, so the same dump, backup and
+          # cleanup - following its log, and failing if the backup does. Ctrl-C only stops
+          # watching; the backup carries on.
+          backupScript =
+            name:
+            let
+              unit = "restic-backups-${name}.service";
+            in
+            pkgs.writeShellApplication {
+              name = "backup-${name}";
+              runtimeInputs = [ config.systemd.package ];
+
+              text = ''
+                journalctl --follow --lines 0 --unit ${unit} &
+                trap 'kill $!' EXIT
+                systemctl start ${unit}
+                echo "Backed up. Its snapshots: restic-${name} snapshots ${
+                  lib.escapeShellArgs (
+                    lib.concatMap (path: [
+                      "--path"
+                      path
+                    ]) allJobs.${name}.paths
+                  )
+                }"
+              '';
+            };
           datasetJobs = lib.listToAttrs (
-            map (d: lib.nameValuePair d.name ({ paths = [ "/${d.pool}/${d.name}" ]; } // optsFor d)) targets
+            map (
+              d:
+              lib.nameValuePair d.name (
+                {
+                  paths = [ "/${d.pool}/${d.name}" ];
+                }
+                // removeAttrs (optsFor d) [
+                  "restoreCommand"
+                  "restoreUnits"
+                ]
+              )
+            ) targets
           );
           jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
           # `backup` is either `true` (defaults below, untouched) or a `{ config, pkgs, ... }: {...}` function
           # returning restic job option overrides - the same deferred-value pattern
           # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
           # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
-          optsFor = d: if lib.isFunction d.backup then d.backup { inherit config pkgs; } else { };
+          optsFor =
+            d:
+            let
+              clashes = lib.intersectLists (lib.attrNames own) (lib.attrNames pg);
+              own =
+                if lib.isFunction (d.backup or null) then
+                  d.backup { inherit config pkgs; }
+                else if lib.isAttrs (d.backup or null) then
+                  d.backup
+                else
+                  { };
+              pg = lib.optionalAttrs (d ? postgres) (postgresOpts d);
+            in
+            assert lib.assertMsg (
+              clashes == [ ]
+            ) "my.backup: dataset ${d.name} sets `postgres` and its own ${lib.concatStringsSep ", " clashes}";
+            pg // own;
+          # A dataset's `postgres` (a database name; it implies `backup`) dumps that database into
+          # `<dataset>/.backup/db.sql` before each backup, removes the dump after, and loads it back
+          # in `restore-<dataset>`. `umask 077` first: the redirect is opened by this root shell, not
+          # by the sudo'd pg_dump, so without it the dump - the whole database - would be readable
+          # by anyone on the box while it exists. The restore starts from a fresh, empty database,
+          # so nothing newer than the dump (a later migration's tables) survives, and gives it to
+          # the role of the same name - which must already own it, checked here.
+          # `--quiet --output=/dev/null` keeps the load from printing a line per statement in the
+          # dump; errors go to stderr and still show.
+          postgresOpts =
+            d:
+            let
+              db = d.postgres;
+              dir = "/${d.pool}/${d.name}/.backup";
+              run = "${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin";
+            in
+            assert lib.assertMsg
+              (lib.any (u: u.name == db && (u.ensureDBOwnership or false)) config.services.postgresql.ensureUsers)
+              "my.backup: dataset ${d.name}'s database ${db} must be owned by a role of the same name (services.postgresql.ensureUsers with ensureDBOwnership)";
+            {
+              backupCleanupCommand = "rm -f ${dir}/db.sql";
+
+              backupPrepareCommand = ''
+                umask 077
+                mkdir -p ${dir}
+                ${run}/pg_dump ${db} > ${dir}/db.sql
+              '';
+
+              # Checked before `dropdb`, so a snapshot without a dump leaves the database alone.
+              restoreCommand = ''
+                if [ ! -s ${dir}/db.sql ]; then
+                  echo "${dir}/db.sql is missing or empty: this snapshot has no dump of ${db}" >&2
+                  exit 1
+                fi
+                ${run}/dropdb --if-exists --force ${db}
+                ${run}/createdb -O ${db} ${db}
+                ${run}/psql --quiet --output=/dev/null --single-transaction -v ON_ERROR_STOP=1 -d ${db} < ${dir}/db.sql
+              '';
+            };
+          # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
+          # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
+          # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`).
+          # `restore-<dataset> --undo` rolls back to the ZFS snapshot the latest restore took first,
+          # then deletes it, so a second `--undo` takes back the restore before that one.
+          # `restore-snapshots-prune` (below) deletes those snapshots after `undoDays`.
+          #
+          # It checks the snapshot exists and no backup of this repository is running, then pauses
+          # the nightly backups. Before restoring, it runs the dataset's own `backupPrepareCommand`
+          # (best effort - the thing being restored may be what's broken), snapshots the dataset
+          # (so that undo snapshot also holds a dump of any database that lives outside the
+          # dataset) and runs `backupCleanupCommand`. Then it stops `restoreUnits` (default: the
+          # dataset's `units`), restores the files in place, runs `restoreCommand` (loads the dumps
+          # back - the inverse of `backupPrepareCommand`), runs `backupCleanupCommand` again and
+          # starts again only the units that were running.
+          #
+          # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
+          # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
+          # services using that database, wherever its files are. So a dataset that only holds a
+          # backup copy of state kept elsewhere (authentik.nix's Postgres dump, headscale.nix's
+          # SQLite copy) has no `units` but does need `restoreUnits`.
+          #
+          # Restores over the live files without deleting extra ones (no `--delete`): an excluded
+          # path, like romm.nix's ROM `library/`, is missing from every snapshot and would go too.
+          restoreScript =
+            d:
+            let
+              dataset = lib.escapeShellArg "${d.pool}/${d.name}";
+              hook = name: text: pkgs.writeShellScript "${d.name}-${name}" text;
+              opts = optsFor d;
+              path = "/${d.pool}/${d.name}";
+              # `restoreCommand` stops at its first failure, leaving the units stopped for a look.
+              runHook =
+                name:
+                lib.optionalString (opts ? ${name})
+                  "${hook name (lib.optionalString (name == "restoreCommand") "set -euo pipefail\n" + opts.${name})}\n";
+              # A bare name is a service; a suffixed one (nextcloud.nix's `nextcloud-cron.timer`) is kept.
+              units = map (unit: if lib.hasInfix "." unit then unit else "${unit}.service") (opts.restoreUnits or d.units or [ ]);
+            in
+            pkgs.writeShellApplication {
+              name = "restore-${d.name}";
+
+              runtimeInputs = [
+                config.boot.zfs.package
+                config.systemd.package
+                pkgs.coreutils
+                pkgs.gnugrep
+                pkgs.jq
+              ];
+
+              text = ''
+                if [ "$(id -u)" != 0 ]; then
+                  echo "restore-${d.name}: run as root" >&2
+                  exit 1
+                fi
+                usage() {
+                  echo "usage: restore-${d.name} [restic-snapshot-id | --undo]" >&2
+                  exit 1
+                }
+                [ $# -le 1 ] || usage
+                case ''${1:-latest} in
+                  --undo) undo=true ;;
+                  -*) usage ;;
+                  *)
+                    undo=false
+                    snapshot=''${1:-latest}
+                    ;;
+                esac
+
+                # Everything that can fail on a typo or a busy repository fails here, before
+                # anything is stopped or changed.
+                if $undo; then
+                  target=$(zfs list -H -o name -s creation -t snapshot -d 1 ${dataset} | grep @pre-restore- | tail -n 1 || true)
+                  if [ -z "$target" ]; then
+                    echo "restore-${d.name}: no restore to undo (none in the last ${toString undoDays} days)" >&2
+                    exit 1
+                  fi
+                  prompt="Roll ${path} back to $target, from before its latest restore, deleting every snapshot of it taken since?"
+                  retry="restore-${d.name} --undo"
+                else
+                  # `latest` pinned to an ID now: a nightly backup after a failed restore would make
+                  # `latest` the half-restored state, so a retry has to name this one.
+                  found=$(restic-${d.name} snapshots --json --path ${lib.escapeShellArg path} "$snapshot" |
+                    jq -r '.[0] | "\(.short_id) \(.time[0:16] | sub("T"; " "))"')
+                  snapshot=''${found%% *}
+                  prompt="Overwrite ${path} (and anything restored from it) with restic snapshot $found?"
+                  retry="restore-${d.name} $snapshot"
+                fi
+                for job in restic-backups-${d.name}.service restic-backups-maintenance.service; do
+                  if systemctl is-active -q "$job"; then
+                    echo "restore-${d.name}: $job is running, try again once it's done" >&2
+                    exit 1
+                  fi
+                done
+                read -rp "$prompt [y/N] " answer
+                [ "$answer" = y ] || exit 1
+
+                # A nightly backup mid-restore would overwrite the restored dumps and upload the
+                # half-restored dataset as its newest snapshot. `Persistent` catches up on start.
+                finish() {
+                  status=$?
+                  systemctl start restic-backups-daily.timer
+                  if [ "$status" != 0 ]; then echo "restore-${d.name} failed. To try again: $retry" >&2; fi
+                }
+                systemctl stop restic-backups-daily.timer
+                trap finish EXIT
+
+                if ! $undo; then
+                  ${lib.optionalString (opts ? backupPrepareCommand) ''
+                    ${hook "backupPrepareCommand" opts.backupPrepareCommand} \
+                      || echo "restore-${d.name}: couldn't capture the current state, continuing - --undo won't bring back anything kept outside ${path} (like its database)" >&2
+                  ''}
+                  zfs snapshot ${dataset}@pre-restore-"$(date -u +%Y%m%dT%H%M%SZ)"
+                  echo "Took an undo snapshot. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore-${d.name} --undo"
+                  # The snapshot holds those copies now. Left in place, any the restic snapshot
+                  # lacks would survive the restore and be loaded back as if they came from it.
+                  ${runHook "backupCleanupCommand"}
+                fi
+
+                units=(${lib.escapeShellArgs units})
+                running=()
+                for unit in "''${units[@]}"; do
+                  if systemctl is-active -q "$unit"; then running+=("$unit"); fi
+                done
+                if [ ''${#units[@]} -gt 0 ]; then systemctl stop "''${units[@]}"; fi
+
+                if $undo; then
+                  zfs rollback -r "$target"
+                else
+                  restic-${d.name} restore "$snapshot" --path ${lib.escapeShellArg path} --target /
+                fi
+                ${runHook "restoreCommand"}${runHook "backupCleanupCommand"}
+                # Only once its state is back in place: a failed undo keeps it, to try again.
+                if $undo; then zfs destroy "$target"; fi
+                if [ ''${#running[@]} -gt 0 ]; then systemctl start "''${running[@]}"; fi
+
+                if $undo; then echo "Undone."; else echo "Restored."; fi
+              '';
+            };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
-          targets = lib.filter (d: (d.backup or false) != false) dataset;
+          targets = lib.filter (d: d ? postgres || (d.backup or false) != false) dataset;
+          # How long `restore-<dataset> --undo` works: the undo snapshots are pruned after this
+          # many days - the same window `pruneOpts` keeps every restic snapshot for, below.
+          undoDays = 31;
         in
         # No restic jobs at all until `applicationKeyId` is real - see this file's header
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
         # not gated on this.
         lib.optionalAttrs (applicationKeyId != null) {
+          environment.systemPackages = map restoreScript targets ++ map backupScript (lib.attrNames allJobs);
+
           services.restic.backups =
             lib.mapAttrs (
               _: opts:
@@ -214,6 +451,29 @@ in
                 };
 
                 restic-backups-maintenance.after = jobServices;
+
+                # The undo snapshots `restore-<dataset>` takes (above) aren't named like
+                # zfs-auto-snapshot's own, so nothing else ever deletes them, and one pins every
+                # block the dataset had then.
+                restore-snapshots-prune = {
+                  description = "Delete restore-<dataset> undo snapshots older than ${toString undoDays} days";
+                  path = [ config.boot.zfs.package ];
+
+                  script = ''
+                    cutoff=$(( $(date +%s) - ${toString undoDays} * 24 * 60 * 60 ))
+                    for dataset in ${lib.escapeShellArgs (map (d: "${d.pool}/${d.name}") targets)}; do
+                      zfs list -H -p -o name,creation -t snapshot -d 1 "$dataset" |
+                        while read -r name created; do
+                          if [[ $name == *@pre-restore-* ]] && [ "$created" -lt "$cutoff" ]; then
+                            zfs destroy "$name"
+                          fi
+                        done
+                    done
+                  '';
+
+                  serviceConfig.Type = "oneshot";
+                  startAt = "daily";
+                };
               };
 
             timers.restic-backups-daily = {

@@ -23,33 +23,25 @@
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
-        # dump it in before each backup - same shape as paperless.nix's/immich.nix's. `library/`
-        # and `cache/` are excluded: ROMs are bulky and re-obtainable, and `cache/` is just
-        # regenerated download archives - everything irreplaceable (saves, states, the DB) still
-        # goes offsite.
-        backup = { config, pkgs, ... }: {
-          backupCleanupCommand = "rm -f ${dataDir}/.backup/db.sql";
-
-          backupPrepareCommand = ''
-            umask 077
-            mkdir -p ${dataDir}/.backup
-            ${pkgs.sudo}/bin/sudo -u postgres ${config.services.postgresql.package}/bin/pg_dump romm > ${dataDir}/.backup/db.sql
-          '';
-
-          exclude = [
-            "${dataDir}/cache"
-            "${dataDir}/library"
-          ];
-        };
+        # `postgres` dumps it in for the offsite backup (backup.nix). `library/` and `cache/` are
+        # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
+        # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
+        backup.exclude = [
+          "${dataDir}/cache"
+          "${dataDir}/library"
+        ];
 
         group = "romm";
         name = "romm";
         pool = "metalminds";
+        postgres = "romm";
         samba = true;
 
         units = [
           "romm"
+          "romm-scan-worker"
           "romm-scheduler"
+          "romm-streaming-worker"
           "romm-watcher"
           "romm-worker"
         ];
@@ -57,7 +49,7 @@
         user = "romm";
       };
 
-      nixos = { config, ... }: {
+      nixos = { config, pkgs, ... }: {
         services = {
           # The module's `/` location sets its own `add_header`s (cache control, the emulator's
           # cross-origin isolation), and nginx then drops every inherited one there - nginx.nix's
@@ -115,14 +107,74 @@
           };
         };
 
-        # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh
-        # dataset its subdirectories don't exist yet - and the watcher fails outright without
-        # `library/`. Recreate them as RomM itself, after zfs.nix has created and chowned the
-        # dataset (`units` above).
         systemd = {
-          services.romm.preStart = lib.mkBefore ''
-            mkdir -p ${dataDir}/{assets,cache,config,library,resources}
-          '';
+          services =
+            let
+              inherit (config.services.romm) package;
+              backend = "${package}/share/romm/backend";
+
+              # The same environment the package's own `romm-worker`/`romm-scheduler` wrappers set
+              # up (cwd, PYTHONPATH, p7zip for hashing archives), around a bare `rq`.
+              rq = pkgs.writeShellScript "romm-rq" ''
+                cd ${backend}
+                export PYTHONPATH=${backend}
+                export PATH=${lib.makeBinPath [ pkgs.p7zip ]}:$PATH
+                exec ${package.pythonEnv}/bin/rq "$@"
+              '';
+
+              # RomM 5.4 moved scans and streaming teardowns onto queues of their own (`scans`,
+              # `streaming`), each with a dedicated worker in upstream's container
+              # (docker/init_scripts/init) - but the NixOS module still starts only the one worker on
+              # `high default low`. With nothing listening on `scans`, every scan is refused with "No
+              # scan worker is listening". `--with-scheduler` is upstream's too: it's what releases
+              # the watcher's delayed (`enqueue_in`) rescans.
+              worker =
+                workerClass: queues:
+                lib.concatStringsSep " " [
+                  "${rq} worker --path ${backend}"
+                  "--worker-class handler.rq_worker.${workerClass}"
+                  "--connection-class handler.redis_handler.RomMRedis"
+                  "--with-scheduler ${queues}"
+                ];
+
+              # A copy of the module's own worker unit (user, env, hardening, ordering) with
+              # another command.
+              workerUnit = description: exec: {
+                inherit description;
+                wantedBy = [ "multi-user.target" ];
+                after = [ "romm.service" ];
+                environment = removeAttrs config.systemd.services.romm-worker.environment [ "PATH" ];
+                requires = [ "romm.service" ];
+
+                serviceConfig = config.systemd.services.romm-worker.serviceConfig // {
+                  ExecStart = exec;
+                };
+              };
+            in
+            {
+              # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh
+              # dataset its subdirectories don't exist yet - and the watcher fails outright without
+              # `library/`. Recreate them as RomM itself, after zfs.nix has created and chowned the
+              # dataset (`units` above).
+              romm.preStart = lib.mkBefore ''
+                mkdir -p ${dataDir}/{assets,cache,config,library,resources}
+              '';
+
+              romm-scan-worker = workerUnit "RomM RQ scan worker" (worker "RomMWorker" "scans");
+
+              # RomM 5.4 dropped rq-scheduler for RQ's own cron (tasks/cron_config.py), so the
+              # module's `rqscheduler` runs but never fires a periodic task.
+              romm-scheduler.serviceConfig.ExecStart = lib.mkForce (
+                lib.concatStringsSep " " [
+                  "${rq} cron --path ${backend}"
+                  "--connection-class handler.redis_handler.RomMRedis"
+                  "tasks.cron_config"
+                ]
+              );
+
+              romm-streaming-worker = workerUnit "RomM RQ streaming worker" (worker "PreloadingWorker" "streaming");
+              romm-worker.serviceConfig.ExecStart = lib.mkForce (worker "RomMWorker" "high default low");
+            };
 
           # The module pins `library/` to 0750, which leaves Samba writers (administrators, via the
           # `romm` group below) read-only - zfs.nix's own `chmod g+rwX` would be undone by tmpfiles

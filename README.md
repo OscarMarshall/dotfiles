@@ -213,11 +213,20 @@ applies automatically on every `nixos-rebuild switch` that changes anything Terr
 is normally only needed to preview a change or investigate a failure — a plan containing any destroy action is never
 auto-applied; it fails the service instead, surfaced through the same Netdata → Discord alerting used for host health.
 
+## Local Snapshots (ZFS)
+
+harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
+large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
+sets `autoSnapshot = false;`. A value set by hand with `zfs set com.sun:auto-snapshot` is reset at the next boot, or
+when any dataset's `autoSnapshot` changes. Past versions of a file can be copied straight out of
+`/metalminds/<dataset>/.zfs/snapshot/<snapshot>/`.
+
 ## Offsite Backups (Restic/Backblaze B2)
 
-Any ZFS dataset can opt into offsite backup by setting `backup = true;` (or a `pkgs: {...}` function, for datasets that
-need pkgs-derived overrides like a database dump prepare/cleanup pair) on its `dataset` declaration — see
-`modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
+Any ZFS dataset can opt into offsite backup by setting `backup = true;` (or restic job overrides, as an attribute set or
+a `{ config, pkgs, ... }: {...}` function) on its `dataset` declaration. A service whose Postgres database lives outside
+its dataset sets `postgres = "<database>";` instead, which dumps the database in before each backup and loads it back on
+restore — see `modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
 (`modules/aspects/my/backup.nix`) picks up every opted-in dataset on a host and turns it into a
 `services.restic.backups` job against a [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket, with a 30-day
 Object Lock retention policy so even a compromised restic key can't delete recent backups.
@@ -238,6 +247,30 @@ order is: wire in `my.backup` with just `bucket` set, `sudo nix run .#<hostname>
 [Infrastructure as Code](#infrastructure-as-code-terranixopentofu) above), create the bucket-scoped key against it, then
 set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic jobs are scheduled at all — see
 `backup.nix`'s own comments for why that matters.
+
+### Backing up now
+
+Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
+nightly timer — the same dump, backup and cleanup — showing its log as it goes, and failing if the backup does.
+
+### Restoring
+
+Every backed-up dataset gets a `restore-<dataset>` command on its host (run as root):
+
+```bash
+sudo restore-<dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
+sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
+sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
+```
+
+It checks the snapshot exists and no backup is running, pauses the nightly backups, captures the current state (the
+dataset's own backup step, then a ZFS snapshot, whose undo command it prints right away), stops the dataset's services,
+restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
+whatever was running. `postgres` datasets get their `restoreCommand` for free; others declare it, and `restoreUnits` if
+the services to stop aren't the dataset's `units`, next to their `backupPrepareCommand`.
+
+`--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
+auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.
 
 ## Updating
 

@@ -80,7 +80,13 @@
               }).narHash
             ) (lib.filterAttrs (_: dep: dep.source == "git") pubspecLock.packages);
 
-            nativeBuildInputs = [ pkgs.copyDesktopItems ];
+            nativeBuildInputs = with pkgs; [
+              copyDesktopItems
+              # Upstream's media_kit_video fork generates its Wayland protocol code at configure time
+              # (the protocol XMLs are bundled, only the scanner binary is needed).
+              wayland-scanner
+            ];
+
             pname = "moonfin";
 
             postInstall = ''

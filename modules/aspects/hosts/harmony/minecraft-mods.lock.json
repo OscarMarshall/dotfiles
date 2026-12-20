@@ -166,11 +166,11 @@
           "yacl",
           "zoomify"
         ],
-        "sha512": "a6ac1670aedadd2abd16c50f96f9df762c4ad91755beadebac0e7f7b4fe000ddcb36b166825e10ba1b4049ec2547facc15320d03c7d8303768a7f2cf3af83f6f",
+        "sha512": "a6788f663f7ab3744611952a1515d61373beb09d8db2f2646003c0260773da8300f6081eb8b67d485a2a7472b42093b85fb8fade63c4cd0284e24c755c49e854",
         "side": "both",
         "title": "Fabric API",
-        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/wlxCP3za/fabric-api-0.169.4%2B26.3.jar",
-        "version": "0.169.4+26.3"
+        "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar",
+        "version": "0.170.0+26.3"
       },
       "fabric-language-kotlin": {
         "channel": "release",
@@ -265,11 +265,11 @@
       "mezzconfig": {
         "channel": "beta",
         "requiredBy": ["jei"],
-        "sha512": "03d591df1a2c24f3a03c5c6c82937ead570b9a55762e179a93be47c6eb6600dbd8cc53d65482d8fe83d1f18836a514f41369987607985d568f639e629054c6ce",
+        "sha512": "23bfbfd5f3ed19f8f9dc648a05c2c62ea5822e7ca14010e1702cd0df7bdc99e8f8f84b067194dab4979ec30dcff0e847e65ce7981e094008290e5358e3e59842",
         "side": "both",
         "title": "MezzConfig",
-        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/nz9emnwA/mezz_config-26.3-fabric-0.7.4.jar",
-        "version": "0.7.4"
+        "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/yWXOshhC/mezz_config-26.3-fabric-0.7.5.jar",
+        "version": "0.7.5"
       },
       "modmenu": {
         "channel": "release",
