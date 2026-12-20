@@ -76,7 +76,8 @@ in
         # link tile - `label`/`icon`/`group` above feed it too.
         homepage.description = "Keeps MAM synced with the seedbox's VPN IP";
         host = host.name;
-        icon = "https://raw.githubusercontent.com/t-mart/mousehole/master/docs/images/logo/logo.svg";
+        # Black-only upstream - recoloured locally to follow light/dark mode (see the file).
+        icon = ./icons/mousehole.svg;
         label = "Mousehole";
         name = "mousehole";
         protected = true;

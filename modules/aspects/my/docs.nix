@@ -287,7 +287,8 @@
         group = "Infra";
         homepage.description = "User guides for everything here";
         host = host.name;
-        icon = "mdi-book-open-page-variant";
+        # mdi-book-open-page-variant, recoloured locally to follow light/dark mode (it's black-only).
+        icon = ./icons/docs.svg;
         label = "Docs";
         open = true;
         protected = true;
