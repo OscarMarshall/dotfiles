@@ -27,6 +27,8 @@
   #       <slug> = { };     #   newest release build
   #       <slug>.channel = "beta"; # also accept beta (or "alpha") builds
   #       <slug>.side = "client";  # only players install it ("server": only the server; default "both")
+  #       <slug>.ifAvailable = true; # never holds `gameVersion` back: left out (and listed under the
+  #                                  #   lock's `skipped`) while it has no build for it
   #       <slug>.optional = {   # with `pack`: players choose whether to install it, in the pack's
   #         description = "...";  #   installer, which shows this next to the mod's name
   #         default = false;      #   optional, default true: whether it starts ticked
@@ -121,15 +123,25 @@
               (
                 # Compares each mod's channel and side too (not just the set of names), so switching
                 # a mod to e.g. `channel = "beta"` also demands a re-resolve. Only the listed mods:
-                # the dependencies the updater pulled in (`requiredBy`) are its business.
+                # the dependencies the updater pulled in (`requiredBy`) are its business. An
+                # `ifAvailable` mod with no build for the locked version is under `skipped` instead.
                 lib.mapAttrs (_: mod: {
                   channel = mod.channel or "release";
+                  ifAvailable = mod.ifAvailable or false;
                   side = mod.side or "both";
-                }) world.mods
-                == lib.mapAttrs (_: mod: { inherit (mod) channel side; }) (lib.filterAttrs (_: mod: !(mod ? requiredBy)) locked.mods)
+                }) world.mods == (
+                  lib.mapAttrs (_: mod: {
+                    inherit (mod) channel side;
+                    ifAvailable = mod.ifAvailable or false;
+                  }) (lib.filterAttrs (_: mod: !(mod ? requiredBy)) locked.mods)
+                  // lib.mapAttrs (_: mod: {
+                    inherit (mod) channel side;
+                    ifAvailable = true;
+                  }) (locked.skipped or { })
+                )
                 && (world.gameVersion or locked.gameVersion) == locked.gameVersion
               )
-              "my.minecraft-servers: `${name}`'s lock is out of date with its `mods` (names, channels or sides)/`gameVersion` - run `nix run .#update-minecraft-mods`";
+              "my.minecraft-servers: `${name}`'s lock is out of date with its `mods` (names, channels, sides or `ifAvailable`)/`gameVersion` - run `nix run .#update-minecraft-mods`";
             {
               # nix-minecraft's `mkTextileServer` doesn't inherit the JDK from the vanilla server
               # it wraps (`vanillaServers.<version>.java` - nix-minecraft's own pick, the newest

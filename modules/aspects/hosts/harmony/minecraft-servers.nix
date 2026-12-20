@@ -187,6 +187,7 @@ in
 
             mods = lib.mapAttrs (_: mod: {
               channel = mod.channel or "release";
+              ifAvailable = mod.ifAvailable or false;
               side = mod.side or "both";
             }) world.mods;
           }) (lib.filterAttrs (_: world: world ? mods) worlds);
