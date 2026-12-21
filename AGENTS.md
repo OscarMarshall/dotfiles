@@ -540,8 +540,8 @@ before the options reach restic. Agents can build the scripts (`nix build` on `e
 shellcheck) but not run one on the host: that needs root there. `nix build .#checks.x86_64-linux.harmony-backups`
 (`modules/aspects/hosts/harmony/backup-test.nix`, also part of `nix flake check`) runs harmony's real
 `backup-paperless`, `restore-paperless` and `restore-postgresql` in a VM against real ZFS and Postgres, with a local
-restic repository for B2 - run it after changing backup.nix. It doesn't cover the nightly run, which backs up every
-harmony dataset.
+restic repository for B2, and harmony's real nightly script over every harmony dataset - run it after changing
+backup.nix.
 
 ### Working with Minecraft Mods
 
