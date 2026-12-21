@@ -573,9 +573,6 @@ in
             in
             assert lib.assertMsg (lib.all (d: !(lib.isBool (d.backup or { }))) dataset)
               "my.backup: `backup = true/false` is gone - every dataset with auto-snapshots is backed up (see zfs.nix's `autoSnapshot`); `backup` only carries settings now";
-            assert lib.assertMsg (lib.all (
-              d: !(d ? sqlite)
-            ) dataset) "my.backup: `sqlite` is gone - backups read a ZFS snapshot, which SQLite recovers from like a power cut";
             # A dataset's snapshot doesn't hold the datasets inside it, so their files would be
             # missing from its backup - and `restore --delete` would empty them.
             assert lib.assertMsg (lib.all (
