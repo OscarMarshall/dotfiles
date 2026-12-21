@@ -117,14 +117,17 @@ in
             ) targets
           );
           jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
-          # `backup` is either `true` (defaults below, untouched) or a `{ config, pkgs, ... }: {...}` function
-          # returning restic job option overrides - the same deferred-value pattern
+          # `backup` is either an attrset or a `{ config, pkgs, ... }: {...}` function returning restic
+          # job option overrides - the same deferred-value pattern
           # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
           # is plain data assembled before `pkgs` exists at an owning aspect's own call site.
           optsFor =
             d:
             let
-              clashes = lib.intersectLists (lib.attrNames own) (lib.attrNames pg);
+              clashes = lib.intersectLists (lib.attrNames own) (lib.attrNames helpers);
+              helpers =
+                assert lib.assertMsg (!(d ? postgres && d ? sqlite)) "my.backup: dataset ${d.name} sets both `postgres` and `sqlite`";
+                lib.optionalAttrs (d ? postgres) (postgresOpts d) // lib.optionalAttrs (d ? sqlite) (sqliteOpts d);
               own =
                 if lib.isFunction (d.backup or null) then
                   d.backup { inherit config pkgs; }
@@ -132,13 +135,12 @@ in
                   d.backup
                 else
                   { };
-              pg = lib.optionalAttrs (d ? postgres) (postgresOpts d);
             in
             assert lib.assertMsg (
               clashes == [ ]
-            ) "my.backup: dataset ${d.name} sets `postgres` and its own ${lib.concatStringsSep ", " clashes}";
-            pg // own;
-          # A dataset's `postgres` (a database name; it implies `backup`) dumps that database into
+            ) "my.backup: dataset ${d.name} sets `postgres`/`sqlite` and its own ${lib.concatStringsSep ", " clashes}";
+            helpers // own;
+          # A dataset's `postgres` (a database name) dumps that database into
           # `<dataset>/.backup/db.sql` before each backup, removes the dump after, and loads it back
           # in `restore-<dataset>`. `umask 077` first: the redirect is opened by this root shell, not
           # by the sudo'd pg_dump, so without it the dump - the whole database - would be readable
@@ -316,8 +318,90 @@ in
                 if $undo; then echo "Undone."; else echo "Restored."; fi
               '';
             };
+          # A dataset's `sqlite` (the user its databases belong to) backs up every SQLite database in
+          # it (`*.db`, `*.sqlite`, `*.sqlite3`) with SQLite's own online backup into
+          # `.backup/<path>.bak`, and leaves the live files (and their -wal/-shm/-journal) out:
+          # restic copies files straight off the live dataset, and a database copied mid-write can
+          # restore torn. sqlite3 runs as that user, so any -shm file it creates stays openable by
+          # the service. `.timeout` waits for a writer instead of failing the run - a database not
+          # in WAL mode is locked while it's written. `restore-<dataset>` copies each `.bak` back
+          # over its database (`cp -p` keeps that user's ownership), with no stale WAL left beside
+          # it for SQLite to replay.
+          sqliteOpts =
+            d:
+            let
+              dir = "/${d.pool}/${d.name}";
+            in
+            {
+              backupCleanupCommand = "rm -rf ${dir}/.backup";
+
+              backupPrepareCommand = "${pkgs.util-linux}/bin/runuser -u ${d.sqlite} -- ${pkgs.writeShellScript "sqlite-backup-${d.name}" ''
+                set -euo pipefail
+                umask 077
+                cd ${dir}
+                rm -rf .backup
+                find . -path ./.backup -prune -o -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print |
+                  while read -r db; do
+                    mkdir -p ".backup/$(dirname "$db")"
+                    ${pkgs.sqlite}/bin/sqlite3 -cmd '.timeout 5000' "$db" ".backup '.backup/$db.bak'"
+                  done
+              ''}";
+
+              exclude = [
+                "*.db"
+                "*.db-*"
+                "*.sqlite"
+                "*.sqlite-*"
+                "*.sqlite3"
+                "*.sqlite3-*"
+              ];
+
+              restoreCommand = ''
+                cd ${dir}/.backup
+                find . -type f -name '*.bak' -print |
+                  while read -r bak; do
+                    db="${dir}/''${bak%.bak}"
+                    rm -f "$db-wal" "$db-shm" "$db-journal"
+                    cp -p "$bak" "$db"
+                  done
+              '';
+            };
           stageServices = jobServices ++ [ "restic-backups-maintenance.service" ];
-          targets = lib.filter (d: d ? postgres || (d.backup or false) != false) dataset;
+          # Every dataset is backed up offsite except the ones opted out of ZFS auto-snapshots
+          # (zfs.nix's `autoSnapshot = false`, for large downloadable non-personal data) - one rule
+          # decides both, so the two lists can't drift apart. One entry per dataset: a dataset
+          # declared more than once (`books`) takes its backup settings from the one declaration
+          # that has any.
+          targets =
+            let
+              hasSettings = d: lib.any (k: d ? ${k}) settings;
+              pick =
+                ds:
+                let
+                  withSettings = lib.filter hasSettings ds;
+                in
+                assert lib.assertMsg (
+                  lib.length withSettings <= 1
+                ) "my.backup: dataset ${(lib.head ds).name} has backup settings in more than one declaration";
+                if withSettings == [ ] then lib.head ds else lib.head withSettings;
+              settings = [
+                "backup"
+                "postgres"
+                "sqlite"
+              ];
+            in
+            assert lib.assertMsg (lib.all (d: !(lib.isBool (d.backup or { }))) dataset)
+              "my.backup: `backup = true/false` is gone - every dataset with auto-snapshots is backed up (see zfs.nix's `autoSnapshot`); `backup` only carries settings now";
+            lib.concatMap (
+              ds:
+              if lib.all (d: d.autoSnapshot or true) ds then
+                [ (pick ds) ]
+              else
+                assert lib.assertMsg (
+                  !lib.any hasSettings ds
+                ) "my.backup: dataset ${(lib.head ds).name} has backup settings but `autoSnapshot = false`, so it isn't backed up";
+                [ ]
+            ) (lib.attrValues (lib.groupBy (d: "${d.pool}/${d.name}") dataset));
           # How long `restore-<dataset> --undo` works: the undo snapshots are pruned after this
           # many days - the same window `pruneOpts` keeps every restic snapshot for, below.
           undoDays = 31;

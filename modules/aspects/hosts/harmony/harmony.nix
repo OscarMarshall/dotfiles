@@ -66,10 +66,9 @@
         global = true;
       })
       (tautulli { })
-      # Terraform state on its own ZFS dataset, backed up offsite like the others.
+      # Terraform state on its own ZFS dataset.
       (terranix {
         stateDataset = {
-          backup = true;
           name = "terranix";
           pool = "metalminds";
         };
@@ -108,14 +107,13 @@
       map
         (name: {
           inherit name;
-          # music and yarg-charts are downloaded media - see zfs.nix's `autoSnapshot`.
-          autoSnapshot = name == "backups";
+          # Both are downloaded media - see zfs.nix's `autoSnapshot`.
+          autoSnapshot = false;
           guestAccess = true;
           pool = "metalminds";
           samba = true;
         })
         [
-          "backups"
           "music"
           "yarg-charts"
         ];
