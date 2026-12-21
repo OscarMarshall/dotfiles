@@ -25,6 +25,18 @@ in
       migrateFrom = legacyDir;
       name = "postgresql";
       pool = "metalminds";
+
+      properties = {
+        # Postgres writes 8K pages, and ZFS rewrites a whole record to change any part of it, so the
+        # default 128K would turn every page write into a 128K one - wear and latency on the SSDs
+        # below for nothing. 16K is the usual choice for Postgres on ZFS (compresses better than 8K,
+        # and neighbouring pages are often written together).
+        recordsize = "16K";
+        # Keeps every block on the pool's mirrored SSD special vdev, not the raidz2 hard drives.
+        # The pool's own 64K would already cover 16K records; set here so it doesn't depend on that.
+        special_small_blocks = "16K";
+      };
+
       units = [ "postgresql" ];
     };
 

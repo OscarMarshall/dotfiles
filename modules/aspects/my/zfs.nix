@@ -20,6 +20,12 @@
 #                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
 #                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
 #                 `postgresOpts`.
+#   properties  - (optional, attrset of str) ZFS properties (e.g. `recordsize = "16K";`), passed to
+#                 `zfs create -o` so they apply to everything written into a new dataset (including
+#                 `migrateFrom`'s copy), and re-applied with `zfs set` on every run, so a value
+#                 changed by hand doesn't stick. Properties like `recordsize` only affect data written
+#                 after they're set: adding one to an existing dataset leaves its current files as
+#                 they are.
 #   migrateFrom - (optional, str) an old state directory (e.g. `/var/lib/<service>`) whose contents
 #                 are copied into the dataset once (`cp -a`, so owners and modes are kept), before
 #                 any of `units` starts, and before `user`/`group` re-owns the copy. A
@@ -120,7 +126,10 @@
                 ''
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
-                    || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                    || ${zfs}/bin/zfs create -p ${propertyArgs "-o " d} ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                ''
+                + lib.optionalString ((d.properties or { }) != { }) ''
+                  ${zfs}/bin/zfs set ${propertyArgs "" d} ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
                 + lib.optionalString (d ? migrateFrom) ''
                   mnt=${lib.escapeShellArg "/${d.pool}/${d.name}"}
@@ -161,6 +170,11 @@
         # style merging across dataset entries would silently DROP one dataset's `after`/`requires`
         # if two entries both named the same unit and were merged one at a time - grouping first
         # avoids that trap entirely).
+        propertyArgs =
+          prefix: d:
+          lib.concatMapStringsSep " " (p: prefix + lib.escapeShellArg "${p.name}=${p.value}") (
+            lib.attrsToList (d.properties or { })
+          );
         unitDatasetPairs = lib.concatMap (
           d:
           map (unit: {
