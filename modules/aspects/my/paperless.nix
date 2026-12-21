@@ -25,8 +25,8 @@
       dataset = {
         # Paperless's documents/thumbnails live in this dataset but its Postgres DB
         # (database.createLocally below, database name "paperless") doesn't - a files-only backup
-        # would lose all tags/correspondents/search index without it, so `postgres` dumps it in for
-        # the offsite backup (backup.nix).
+        # would lose all tags/correspondents/search index without it, so `postgres` restores it
+        # with these files, from the same instant (backup.nix).
         backup.restoreUnits = [
           "paperless-consumer"
           "paperless-scheduler"

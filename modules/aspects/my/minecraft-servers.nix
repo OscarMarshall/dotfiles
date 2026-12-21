@@ -60,11 +60,11 @@
       ];
 
       dataset = {
-        # ZFS COW means restic won't catch a torn write mid-save, but an in-progress autosave
-        # could still land a half-written region file in a backup - so quiesce every ENABLED
-        # world (`create-think-bigger` is currently `enable = false;`, crash-looping, see its own
-        # comment - `world.server pkgs` is re-checked here rather than assumed, since nothing
-        # else tracks which worlds are actually running) around the backup.
+        # The backup reads a ZFS snapshot (backup.nix), but one taken mid-autosave could still hold
+        # a half-written region file - so quiesce every ENABLED world (`create-think-bigger` is
+        # currently `enable = false;`, crash-looping, see its own comment - `world.server pkgs` is
+        # re-checked here rather than assumed, since nothing else tracks which worlds are actually
+        # running) around the snapshot: these run just before and after it's taken.
         #
         # tmux (nix-minecraft's DEFAULT management system - the one it uses for its own stop
         # command - not rcon: `vanilla` doesn't even have rcon enabled, only `chicken-house`

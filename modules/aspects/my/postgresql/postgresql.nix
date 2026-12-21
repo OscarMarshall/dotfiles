@@ -15,22 +15,15 @@ in
   # an empty cluster (that every service would then recreate its database in) if that step was
   # skipped.
   my.postgresql = { version }: {
-    # The cluster lives on ZFS, so it gets the same automatic snapshots as every other dataset
-    # (atomic, so crash-consistent for Postgres). No `user`/`group`: their recursive `chmod g+rwX`
-    # would make Postgres refuse its data directory (0700/0750 only), and `migrateFrom`'s `cp -a`
-    # already keeps postgres's own ownership and modes.
+    # The cluster lives on ZFS, so it gets the same automatic snapshots and offsite backup as every
+    # other dataset - both atomic, so Postgres recovers from them as after a power cut (backup.nix
+    # backs up a snapshot, not the live files). A service with `postgres = "<database>"` on its
+    # own dataset gets its database back from this backup, taken at the same instant as its files.
+    # `restore-postgresql` puts back the whole cluster - every service's database - stopping
+    # Postgres (and so every service using it) while it does. No `user`/`group`: their recursive
+    # `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only), and
+    # `migrateFrom`'s `cp -a` already keeps postgres's own ownership and modes.
     dataset = {
-      # Snapshotted datasets are all backed up offsite (backup.nix), but restic copying the live
-      # cluster files could catch a database mid-write, so they're excluded - the same as
-      # backup.nix's `sqlite` does for live SQLite files. Each service's own dataset already gets a
-      # `pg_dump` of its database (`postgres = "<database>"`), and Nix recreates the roles
-      # (`ensureUsers`). Empty `restoreUnits`: `restore-postgresql` has nothing of the cluster to put
-      # back, so it mustn't stop Postgres (and every app on it) to do it.
-      backup = {
-        exclude = [ "/metalminds/postgresql/[0-9]*" ];
-        restoreUnits = [ ];
-      };
-
       migrateFrom = legacyDir;
       name = "postgresql";
       pool = "metalminds";

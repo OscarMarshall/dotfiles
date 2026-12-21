@@ -28,8 +28,6 @@ in
         group = "seerr";
         name = "seerr";
         pool = "metalminds";
-        # db/db.sqlite3, written live - see backup.nix's `sqlite`.
-        sqlite = "seerr";
         units = [ "seerr" ];
         user = "seerr";
       };

@@ -8,8 +8,9 @@
       port = 7474;
     in
     {
-      # Holds only the `pg_dump` of autobrr's database (`postgres`, see backup.nix), for snapshots and
-      # the offsite backup: everything autobrr keeps lives in that database. Its state directory
+      # Holds nothing itself: everything autobrr keeps lives in its database, and `postgres` gives
+      # this dataset `restore-autobrr`, which puts it back from the cluster's offsite backup (see
+      # backup.nix). Its state directory
       # (`/var/lib/private/autobrr`, upstream's DynamicUser) holds only the Nix-generated
       # `config.toml` and logs, so it stays on the root disk.
       dataset = {

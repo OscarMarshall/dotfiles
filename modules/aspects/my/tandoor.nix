@@ -19,7 +19,7 @@
       # `tandoor_recipes` user.
       dataset = {
         # The Postgres DB (database.createLocally, "tandoor_recipes") lives outside the dataset, so
-        # `postgres` dumps it in for the offsite backup (backup.nix).
+        # `postgres` restores it with these files, from the same instant (backup.nix).
         group = "tandoor_recipes";
         name = "tandoor";
         pool = "metalminds";
@@ -88,7 +88,7 @@
               ENABLE_SIGNUP = 1;
               # Served by Tandoor itself rather than an nginx `alias`. Like any Tandoor install, media
               # is public to anyone with a file's URL - which is why it's a subdirectory: everything
-              # under MEDIA_ROOT is served, and the backup's `.backup/db.sql` lives in `dataDir`.
+              # under MEDIA_ROOT is served, so nothing else in `dataDir` should be.
               GUNICORN_MEDIA = 1;
               MEDIA_ROOT = "${dataDir}/media";
               SOCIALACCOUNT_ONLY = 1;

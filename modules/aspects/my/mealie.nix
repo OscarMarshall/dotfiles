@@ -19,7 +19,7 @@
       # ahead of time - same override as seerr.nix's.
       dataset = {
         # The Postgres DB (database.createLocally, default "mealie") lives outside the dataset, so
-        # `postgres` dumps it in for the offsite backup (backup.nix).
+        # `postgres` restores it with these files, from the same instant (backup.nix).
         group = "mealie";
         name = "mealie";
         pool = "metalminds";

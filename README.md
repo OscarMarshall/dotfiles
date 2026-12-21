@@ -219,9 +219,8 @@ auto-applied; it fails the service instead, surfaced through the same Netdata �
 
 Every service on harmony keeps its state in its own ZFS dataset on `metalminds`; only regenerable data (caches, logs,
 Nix-generated config) stays on the root disk, which is plain ext4 with no snapshots or backup. That includes the shared
-Postgres cluster (the `postgresql` dataset); each service's own dataset also gets a dump of its database for the offsite
-backup. A service moving off the root disk sets `migrateFrom` on its dataset, for a one-time copy of its old directory
-(see `modules/aspects/my/zfs.nix`).
+Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
+one-time copy of its old directory (see `modules/aspects/my/zfs.nix`).
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
@@ -232,14 +231,16 @@ of a file can be copied straight out of `/metalminds/<dataset>/.zfs/snapshot/<sn
 ## Offsite Backups (Restic/Backblaze B2)
 
 Every ZFS dataset that gets local snapshots is also backed up offsite: `autoSnapshot = false;` (large downloadable,
-non-personal data) turns off both. A dataset's `backup` field only carries restic job overrides, as an attribute set or
-a `{ config, pkgs, ... }: {...}` function. A service that writes SQLite databases in its dataset sets
-`sqlite = "<owning user>";`, which copies each database safely before every backup and back on restore. A service whose
-Postgres database lives outside its dataset sets `postgres = "<database>";`, which dumps the database in before each
-backup and loads it back on restore — see `modules/aspects/my/zfs.nix` for the full `dataset` record shape. The
-`my.backup` aspect (`modules/aspects/my/backup.nix`) picks up every such dataset on a host and turns it into a
-`services.restic.backups` job against a [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket, with a 30-day
-Object Lock retention policy so even a compromised restic key can't delete recent backups.
+non-personal data) turns off both. Backups read ZFS snapshots of every dataset taken at the same instant, not the live
+files, so nothing is copied mid-write: SQLite databases and the whole Postgres cluster recover from them as after a
+power cut, and a service's files always match its database. A dataset's `backup` field only carries settings (restic job
+options, steps to run just before and after its snapshot, and restore settings), as an attribute set or a
+`{ config, pkgs, ... }: {...}` function. A service whose Postgres database lives in the shared cluster sets
+`postgres = "<database>";`, so restoring its dataset also restores that database from the same night — see
+`modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
+(`modules/aspects/my/backup.nix`) picks up every such dataset on a host and turns it into a `services.restic.backups`
+job against a [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket, with a 30-day Object Lock retention policy
+so even a compromised restic key can't delete recent backups.
 
 ```nix
 # modules/aspects/hosts/<hostname>/<hostname>.nix
@@ -261,7 +262,8 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 ### Backing up now
 
 Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
-nightly timer — the same dump, backup and cleanup — showing its log as it goes, and failing if the backup does.
+nightly timer — with its own snapshot, taken with the Postgres cluster's for a service that uses it — showing its log as
+it goes, and failing if the backup does.
 
 ### Restoring
 
@@ -273,11 +275,13 @@ sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset
 sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
 
-It checks the snapshot exists and no backup is running, pauses the nightly backups, captures the current state (the
-dataset's own backup step, then a ZFS snapshot, whose undo command it prints right away), stops the dataset's services,
-restores the files in place, runs the dataset's `restoreCommand` (loads a database dump back, say) and starts again
-whatever was running. `postgres` datasets get their `restoreCommand` for free; others declare it, and `restoreUnits` if
-the services to stop aren't the dataset's `units`, next to their `backupPrepareCommand`.
+It checks the snapshot exists and no backup is running, pauses the nightly backups, and for a service with a Postgres
+database pulls that database out of the same night's cluster backup (by starting a throwaway Postgres on a scratch
+copy). Then it captures the current state (a ZFS snapshot, whose undo command it prints right away), stops the dataset's
+services, restores the files in place (deleting files the backup doesn't have, unless the dataset excludes some paths),
+loads the database back, and starts again whatever the stop took down. A dataset that keeps state outside itself
+declares a `restoreCommand` to put it back, and `restoreUnits` if the services to stop aren't the dataset's `units`.
+`restore-postgresql` puts back the whole cluster, stopping every service that uses it meanwhile.
 
 `--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
 auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.

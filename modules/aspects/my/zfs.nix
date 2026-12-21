@@ -9,20 +9,20 @@
 #                 inheritance - nothing here overrides `mountpoint`, so this assumes the pool's own
 #                 mountpoint is `/<pool>`, true for every pool in this repo so far).
 #   pool        - (required) the ZFS pool this dataset belongs to.
-#   backup      - (optional, attrset or `{ config, pkgs, ... }: {...}` function) restic job option
-#                 overrides (e.g. `exclude`) for this dataset's offsite backup via my.backup
-#                 (backup.nix), as a function (same deferred-value pattern as minecraft-servers.nix's
-#                 `worlds.<name>.server`) when they need pkgs- or config-derived values (e.g.
-#                 `backupPrepareCommand`). May also carry `restoreCommand`, and `restoreUnits`, for
-#                 `restore-<name>` - see backup.nix's `restoreScript`. Every dataset with
-#                 `autoSnapshot` (below) is backed up, so this only carries settings.
-#   postgres    - (optional, str) a Postgres database, owned by the role of the same name, that the
-#                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
-#                 backup and loaded back by `restore-<name>` - see backup.nix's `postgresOpts`.
-#   sqlite      - (optional, str) the user owning the SQLite databases the service writes in this
-#                 dataset (`*.db`, `*.sqlite`, `*.sqlite3`): each is copied safely into
-#                 `.backup/` for the offsite backup, the live files are left out, and
-#                 `restore-<name>` copies them back - see backup.nix's `sqliteOpts`.
+#   backup      - (optional, attrset or `{ config, pkgs, ... }: {...}` function) settings for this
+#                 dataset's offsite backup via my.backup (backup.nix), which reads a ZFS snapshot of
+#                 it taken at the same instant as every other dataset's: restic job options (e.g.
+#                 `exclude`), `backupPrepareCommand`/`backupCleanupCommand` (run just before and
+#                 after that snapshot - to pause a service for it, or copy in state kept outside the
+#                 dataset), and `restoreCommand`/`restoreUnits` for `restore-<name>` - see
+#                 backup.nix's `restoreScript`. A function (same deferred-value pattern as
+#                 minecraft-servers.nix's `worlds.<name>.server`) when they need pkgs- or
+#                 config-derived values. Every dataset with `autoSnapshot` (below) is backed up, so
+#                 this only carries settings.
+#   postgres    - (optional, str) a database in the shared Postgres cluster, owned by the role of
+#                 the same name, that the service keeps outside this dataset: `restore-<name>`
+#                 puts it back from the cluster's own backup of the same instant as these files -
+#                 see backup.nix's `restoreScript`.
 #   properties  - (optional, attrset of str) ZFS properties (e.g. `recordsize = "16K";`), passed to
 #                 `zfs create -o` so they apply to everything written into a new dataset (including
 #                 `migrateFrom`'s copy), and re-applied with `zfs set` on every run, so a value
