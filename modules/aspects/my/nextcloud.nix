@@ -310,7 +310,10 @@
         group = "Personal";
         homepage.description = "Files, calendar & office suite";
         host = host.name;
-        icon = "nextcloud.svg";
+        # dashboard-icons' nextcloud.svg is 512x233 and touches both edges of Authentik's library
+        # card, and its square nextcloud-blue.svg is a white tile that vanishes into a light theme -
+        # so a local copy of the plain logo, centred on a square, padded viewBox.
+        icon = ./icons/nextcloud.svg;
         label = "Nextcloud";
         name = "nextcloud";
 

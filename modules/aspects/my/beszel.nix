@@ -89,6 +89,12 @@ in
                 # `users` collection. Machine logins (Terraform, the oneshots below, Claude Code)
                 # authenticate as the PocketBase superuser instead, which this doesn't affect.
                 DISABLE_PASSWORD_AUTH = "true";
+                # With password login off and Authentik the only provider, the login page starts
+                # the OAuth flow by itself - but in a popup opened from a timer, not a click, which
+                # browsers block, so the tile (and any visit) just sat on the login page. This makes
+                # it a same-window redirect instead, back to the site root (`/` in `redirect-paths`
+                # below).
+                OAUTH_DISABLE_POPUP = "true";
                 # Left off on purpose (no USER_CREATION): an Authentik login only links to an
                 # existing account with the same email - each administrator's, created by
                 # Terraform (`beszel_user` below) with the admin role an OAuth-created account
@@ -550,12 +556,17 @@ in
 
         # Not `protected`: Beszel logs in through Authentik itself (beszel-configure-oauth above),
         # and forward-auth on top would only mean signing in twice. `/api/oauth2-redirect` is the
-        # callback Beszel's OAuth guide says to register. Authentik only lets its `admin` group
-        # authorize (this is an "Infra" app - see authentik.nix's `binding-entries-for`).
+        # callback Beszel's OAuth guide says to register for its popup flow; `/` is where the
+        # same-window flow (`OAUTH_DISABLE_POPUP` above) comes back to. Authentik only lets its
+        # `admin` group authorize (this is an "Infra" app - see authentik.nix's `binding-entries-for`).
         oidc = {
           client-secret = "beszel-oidc-client-secret";
           email-verified = true;
-          redirect-paths = [ "/api/oauth2-redirect" ];
+
+          redirect-paths = [
+            "/"
+            "/api/oauth2-redirect"
+          ];
         };
 
         port = hubPort;

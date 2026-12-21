@@ -28,7 +28,10 @@ in
               inherit href;
               inherit (vh.homepage) description;
             }
-            // lib.optionalAttrs (vh ? icon) { inherit (vh) icon; }
+            // lib.optionalAttrs (vh ? icon) {
+              # A local-file icon is served off Authentik's vhost (see authentik.nix's `/app-icons/`).
+              icon = if builtins.isPath vh.icon then "https://${urlFor hosts.auth}/app-icons/${vh.name}.svg" else vh.icon;
+            }
             // lib.optionalAttrs (widget != null) {
               # Widgets default to the vhost's own href; services behind Authentik forward-auth
               # (e.g. Netdata) override `widget.url` to a direct, unauthenticated address instead.
