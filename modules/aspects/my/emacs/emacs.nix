@@ -45,7 +45,7 @@ in
   };
 
   my.emacs = { host, user, ... }: {
-    includes = [ (den._.unfree [ "aspell-dict-en-science" ]) ];
+    includes = [ (den.batteries.unfree [ "aspell-dict-en-science" ]) ];
 
     homeManager = { pkgs, ... }: {
       imports = [ (inputs.nix-doom-emacs-unstraightened.homeModule or { }) ];

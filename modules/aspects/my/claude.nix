@@ -20,7 +20,7 @@
 
   my.claude = { host, user, ... }: {
     includes = [
-      (den._.unfree [ "claude-code" ])
+      (den.batteries.unfree [ "claude-code" ])
       my.mcp-servers
       my.proton-pass
     ];

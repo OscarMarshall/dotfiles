@@ -4,7 +4,7 @@
       global ? false,
     }:
     { host, ... }: {
-      includes = [ (den._.unfree [ "plexmediaserver" ]) ];
+      includes = [ (den.batteries.unfree [ "plexmediaserver" ]) ];
 
       nixos.services.plex = {
         enable = true;

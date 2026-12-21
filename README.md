@@ -70,6 +70,15 @@ Each aspect can provide configuration for different targets using these classes:
 - **`nixos`**: NixOS-specific configuration only
 - **`homeManager`**: Home Manager configuration (cross-platform user environment)
 
+### Den Attributes
+
+Data one aspect produces for others to consume (rather than NixOS or Home Manager config) is declared as a Den attribute
+(`den.attributes.<name>`, formerly "quirks"): e.g. `virtual-host` (nginx/Homepage/DNS/Authentik), `dataset` (ZFS, Samba,
+backups), `port-forward` (Meraki), `torrent-client`, `vpn-confinement` and `preserve`. Each is declared, with its record
+shape documented, in its own file under `modules/aspects/my/`. Most are typed (`den.attributes.<name>.type`), so a
+misspelt field or a wrong value fails in the aspect that emitted it; `dataset` and `virtual-host` use `attributeRecord`
+(`modules/attribute-record.nix`), which keeps unset optional fields absent for readers that test them with `?`.
+
 ### Host Aspects
 
 Each host declares which services and features to enable:
@@ -337,7 +346,7 @@ nix run .#write-flake
 ### Add a New User
 
 1. Create `modules/aspects/users/<username>/<username>.nix`
-2. Add user to host declarations in `modules/den.nix`
+2. Declare the user in `modules/den.nix` under `den.users.<username>.hosts`, listing the hosts they have an account on
 
 ## Documentation
 

@@ -236,7 +236,7 @@
       # has a matching Proxy Provider + Application for that hostname, and the embedded outpost
       # has been told to serve it. Until now that pairing was manual (Applications > Providers in
       # the UI); this block generates one `forward_single`-mode provider + application + outpost
-      # attachment per `protected` virtual host straight from the SAME quirk data nginx.nix already
+      # attachment per `protected` virtual host straight from the SAME attribute data nginx.nix already
       # consumes, so a service can't end up `protected` in nginx but unconfigured in Authentik (or
       # vice versa).
       #

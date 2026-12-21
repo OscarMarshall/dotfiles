@@ -14,7 +14,7 @@ in
     in
     {
       # Owned by `services.immich`'s own user/group (`immich`, which both containers below run as) -
-      # zfs.nix's generic `dataset`-quirk consumer chowns it once created, and `units` orders both
+      # zfs.nix's generic `dataset`-attribute consumer chowns it once created, and `units` orders both
       # containers after that (avoids either starting before this exists/is mounted - see zfs.nix's
       # own comment on why that's a real risk).
       dataset = {

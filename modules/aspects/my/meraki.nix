@@ -29,7 +29,7 @@
 # `meraki_appliance_port_forwarding_rules` represents a network's ENTIRE
 # port-forwarding rule list in a single resource/API call - the same "replaces everything" shape as
 # Namecheap's `setHosts`, which DNS deliberately avoids. Every rule the router should keep MUST be
-# requested via the `port-forward` quirk (modules/aspects/my/port-forward.nix) - anything not
+# requested via the `port-forward` attribute (modules/aspects/my/port-forward.nix) - anything not
 # declared there is removed on the next apply.
 #
 # `uplink` is hardcoded to "both" (every WAN interface) below - correct for a single-WAN setup;

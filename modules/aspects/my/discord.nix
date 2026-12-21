@@ -1,7 +1,7 @@
 { den, ... }: {
   my.discord = { user, ... }: {
     includes = [
-      (den._.unfree [
+      (den.batteries.unfree [
         "discord"
         "discord-unwrapped"
       ])

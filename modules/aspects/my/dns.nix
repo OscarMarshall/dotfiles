@@ -35,15 +35,15 @@
 # updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to a router's
 # dynamic-DNS hostname.
 #
-# Which services get a global alias comes from the `virtual-host` quirk (the same aggregated data
+# Which services get a global alias comes from the `virtual-host` attribute (the same aggregated data
 # nginx.nix uses for `serverAliases`) - flip `global = true;` on a service's `virtual-host` entry
 # and it picks up a DNS record here automatically, nothing else to touch. This only works because
 # modules/terranix.nix shims a `warnings` option into terranix's module type - see its header
-# comment for why that's needed for a `terranix` field to consume den context (a quirk, here) at
+# comment for why that's needed for a `terranix` field to consume den context (an attribute, here) at
 # all.
 #
 # `host` is requested at the ASPECT level (`my.dns = { host, ... }: {...};`) - that's the only
-# place Den resolves entity-kind context. `virtual-host` is a quirk, which Den only delivers at
+# place Den resolves entity-kind context. `virtual-host` is an attribute, which Den only delivers at
 # the CLASS level, so it's requested on the `terranix` field itself instead
 # (`terranix = { virtual-host, ... }: {...};`); requesting it on the outer aspect wrapper alongside
 # `host` silently makes the whole aspect (including `secrets`!) inert - Den only recognizes
@@ -269,7 +269,7 @@
       ) config.flake.nixosConfigurations;
       # `services.nginx.virtualHosts` itself defaults to `{ localhost = { }; }` in nixpkgs
       # (nixos/modules/services/web-servers/nginx/default.nix) regardless of whether nginx is even
-      # enabled - not a real public hostname (it never flows through the `virtual-host` quirk /
+      # enabled - not a real public hostname (it never flows through the `virtual-host` attribute /
       # `globalHosts` that actually drives Cloudflare records above), so every host ends up
       # "claiming" it and falsely collides with any other host that merely imports the nginx
       # module. Dropped from `hostnamesByHost` above before comparing.

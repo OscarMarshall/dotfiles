@@ -142,7 +142,7 @@ in
     # sonarr.nix sets `secrets.sonarr-api-key.settings.homepage = "sonarr";`) - collected here by
     # scanning `config.age.secrets` directly, so a new API-key widget only needs that one field on
     # its own secret and nothing here has to change. This sidesteps `virtual-host` entirely: Den's
-    # `wrapClassModule` attaches a collision-validator to any field mixing a den-recognized quirk
+    # `wrapClassModule` attaches a collision-validator to any field mixing a den-recognized attribute
     # (like `virtual-host`) with a non-recognized arg, and `age.secrets` - a flat `attrsOf
     # submodule` - has no `warnings` option to absorb that validator's output, unlike `terranix`'s
     # allowlisted JSON schema (see modules/terranix.nix). `config`/`secrets` here are both NOT

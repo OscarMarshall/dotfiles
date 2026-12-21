@@ -1,4 +1,4 @@
-# The `dataset` quirk: any aspect can contribute one to request a ZFS dataset - declared once,
+# The `dataset` attribute: any aspect can contribute one to request a ZFS dataset - declared once,
 # consumed both by samba.nix (for the ones flagged `samba = true;`) and, below, by every host that
 # includes `my.zfs`, which ensures each contributed dataset actually EXISTS (`zfs create`, if
 # missing) and - optionally - is owned by a specific user/group, before anything that mounts it as
@@ -79,8 +79,56 @@
 #                 injected automatically. This is the ONLY thing that actually needs a real
 #                 dependency: a plain `dataset` declaration on its own guarantees nothing gets
 #                 created or ordered by itself.
-{ lib, ... }: {
-  den.quirks.dataset.description = "ZFS datasets required by aspects, optionally shared via Samba and/or owned by a specific user";
+#
+# Typed with `attributeRecord` (modules/attribute-record.nix): the defaults below are the ones every
+# reader already assumed, and the remaining fields stay absent when unset, since samba.nix,
+# backup.nix and this file test for them with `?`.
+{ lib, attributeRecord, ... }: {
+  den.attributes.dataset = {
+    description = "ZFS datasets required by aspects, optionally shared via Samba and/or owned by a specific user";
+
+    type = attributeRecord {
+      options = {
+        aclUsers = lib.mkOption {
+          default = [ ];
+          type = lib.types.listOf lib.types.str;
+        };
+
+        autoSnapshot = lib.mkOption {
+          default = true;
+          type = lib.types.bool;
+        };
+
+        guestAccess = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        name = lib.mkOption { type = lib.types.str; };
+        pool = lib.mkOption { type = lib.types.str; };
+
+        samba = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        units = lib.mkOption {
+          default = [ ];
+          type = lib.types.listOf lib.types.str;
+        };
+      };
+
+      name = "dataset";
+
+      optional = [
+        "backup"
+        "group"
+        "postgres"
+        "sqlite"
+        "user"
+      ];
+    };
+  };
 
   my.zfs = pools: {
     nixos =

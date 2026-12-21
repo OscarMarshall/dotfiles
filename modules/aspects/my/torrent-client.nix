@@ -1,4 +1,4 @@
-# The `torrent-client` quirk: qbittorrent.nix (the one place that actually knows qBittorrent's real
+# The `torrent-client` attribute: qbittorrent.nix (the one place that actually knows qBittorrent's real
 # connection details - namespace, host, port) contributes ONE entry describing itself; any aspect
 # that needs to point at it (Radarr/Sonarr/Bookshelf's own devopsarr terranix download-client
 # resources) reads that entry and formats it however its own config
@@ -12,6 +12,19 @@
 #          added and a consumer needs to tell them apart.
 #   host - (required) address consumers should connect to.
 #   port - (required) port consumers should connect to.
-{
-  den.quirks.torrent-client.description = "Torrent client connection details (currently just qBittorrent), consumed by *arr aspects";
+#
+# Typed (den.attributes.<name>.type), so a wrong entry fails in qbittorrent.nix rather than in
+# whichever *arr aspect reads it first.
+{ lib, ... }: {
+  den.attributes.torrent-client = {
+    description = "Torrent client connection details (currently just qBittorrent), consumed by *arr aspects";
+
+    type = lib.types.submodule {
+      options = {
+        host = lib.mkOption { type = lib.types.str; };
+        kind = lib.mkOption { type = lib.types.enum [ "qbittorrent" ]; };
+        port = lib.mkOption { type = lib.types.port; };
+      };
+    };
+  };
 }

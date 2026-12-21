@@ -1,7 +1,7 @@
 { den, ... }: {
   my.steam = {
     includes = [
-      (den._.unfree [
+      (den.batteries.unfree [
         "steam"
         "steam-unwrapped"
       ])
