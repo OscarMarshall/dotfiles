@@ -46,7 +46,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix
       - Containers: profilarr.nix
       - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
-        umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland shell), noctalia-greeter.nix (greetd greeter)
+        office.nix (LibreOffice + file-type defaults), umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland
+        shell), noctalia-greeter.nix (greetd greeter)
       - Utilities: auto-upgrade.nix, auto-login.nix
       - Applications: emacs/, git.nix, gpg.nix, ssh-client.nix, ssh-server.nix
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via

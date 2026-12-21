@@ -103,6 +103,7 @@ in
         my.ghostty
         my.halloy
         my.moonfin
+        my.office
         my.orca-slicer
         my.prism-launcher
         my.programmer-dvorak
