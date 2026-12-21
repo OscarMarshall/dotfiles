@@ -35,7 +35,10 @@
 #                 `.migrated-from` file in the dataset marks it done, so it never runs again. It
 #                 refuses (failing the unit, so `units` don't start) when the dataset already
 #                 holds data that would be overwritten. The old directory is left in place: check
-#                 the service runs from the dataset, then delete it by hand.
+#                 the service runs from the dataset, then delete it by hand - and remove
+#                 `migrateFrom` too. Left in, it would copy a stale directory into the dataset
+#                 again if the marker ever went missing (a recreated dataset) while the old
+#                 directory still exists.
 #   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
 #                 snapshots datasets with that property `true`. It also decides the offsite backup

@@ -229,7 +229,7 @@ auto-applied; it fails the service instead, surfaced through the same Netdata â†
 Every service on harmony keeps its state in its own ZFS dataset on `metalminds`; only regenerable data (caches, logs,
 Nix-generated config) stays on the root disk, which is plain ext4 with no snapshots or backup. That includes the shared
 Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
-one-time copy of its old directory (see `modules/aspects/my/zfs.nix`).
+one-time copy of its old directory, removed again once the old directory is deleted (see `modules/aspects/my/zfs.nix`).
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration

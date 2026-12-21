@@ -1,10 +1,4 @@
-{ lib, ... }:
-let
-  # Was the NixOS default (`/var/lib/postgresql/<major>`) on harmony's root disk until the
-  # `postgresql` dataset below; the guard in `preStart` still checks it.
-  legacyDir = "/var/lib/postgresql";
-in
-{
+{ lib, ... }: {
   # The host's own `services.postgresql` - shared by every service that keeps its database there
   # (Authentik, autobrr, Dawarich, Home Assistant, Immich, Mealie, Nextcloud, Paperless,
   # rreading-glasses, RomM, Tandoor) - pinned to an explicit major `version` rather than whatever
@@ -21,10 +15,8 @@ in
     # own dataset gets its database back from this backup, taken at the same instant as its files.
     # `restore-postgresql` puts back the whole cluster - every service's database - stopping
     # Postgres (and so every service using it) while it does. No `user`/`group`: their recursive
-    # `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only), and
-    # `migrateFrom`'s `cp -a` already keeps postgres's own ownership and modes.
+    # `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only).
     dataset = {
-      migrateFrom = legacyDir;
       name = "postgresql";
       pool = "metalminds";
 
@@ -54,14 +46,13 @@ in
         };
 
         # NixOS's own preStart initdb's a fresh cluster whenever the configured major's data
-        # directory is empty. Right after a `version` bump whose data wasn't pg_upgraded first, or
-        # if the data was never copied out of `legacyDir`, that would be an EMPTY cluster every
-        # service then recreates its database in, while the real data sits elsewhere - so refuse
-        # instead.
+        # directory is empty. Right after a `version` bump whose data wasn't pg_upgraded first, that
+        # would be an EMPTY cluster every service then recreates its database in, while the real
+        # data sits in the old major's directory - so refuse instead.
         systemd.services.postgresql.preStart = lib.mkBefore ''
           if ! test -e ${cfg.dataDir}/PG_VERSION \
-            && { compgen -G '${dirOf cfg.dataDir}/*/PG_VERSION' || compgen -G '${legacyDir}/*/PG_VERSION'; } > /dev/null; then
-            echo "Refusing to initdb ${cfg.dataDir}: a cluster exists in ${dirOf cfg.dataDir} or ${legacyDir} - pg_upgrade or copy it first (see modules/aspects/my/postgresql)." >&2
+            && compgen -G '${dirOf cfg.dataDir}/*/PG_VERSION' > /dev/null; then
+            echo "Refusing to initdb ${cfg.dataDir}: another cluster exists in ${dirOf cfg.dataDir} - pg_upgrade it first (see modules/aspects/my/postgresql)." >&2
             exit 1
           fi
         '';
