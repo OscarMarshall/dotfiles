@@ -132,8 +132,8 @@ declares the `proton0` namespace directly in its own aspect.
 - **Noctalia/Umbriel**: a native Wayland shell (bar, launcher, control center, notifications, lock screen) on a
   wlroots/SceneFX compositor, on tensoon
 - **Applications**: Emacs, Ghostty terminal, Zen Browser, Discord, Steam, Krita, PrusaSlicer
-- **Office**: LibreOffice (`my.office`) for documents in the Nextcloud-synced `~/Documents`, offline; same engine as
-  harmony's Collabora Online, which stays the choice for shared/co-edited documents
+- **Office**: LibreOffice (`my.office`, for oscar and adelline) for documents in the Nextcloud-synced `~/Documents`,
+  offline; same engine as harmony's Collabora Online, which stays the choice for shared/co-edited documents
 - **Framework laptop** support via nixos-hardware
 
 ### Development
