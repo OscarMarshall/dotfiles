@@ -23,6 +23,19 @@
 #                 dataset (`*.db`, `*.sqlite`, `*.sqlite3`): each is copied safely into
 #                 `.backup/` for the offsite backup, the live files are left out, and
 #                 `restore-<name>` copies them back - see backup.nix's `sqliteOpts`.
+#   properties  - (optional, attrset of str) ZFS properties (e.g. `recordsize = "16K";`), passed to
+#                 `zfs create -o` so they apply to everything written into a new dataset (including
+#                 `migrateFrom`'s copy), and re-applied with `zfs set` on every run, so a value
+#                 changed by hand doesn't stick. Properties like `recordsize` only affect data written
+#                 after they're set: adding one to an existing dataset leaves its current files as
+#                 they are.
+#   migrateFrom - (optional, str) an old state directory (e.g. `/var/lib/<service>`) whose contents
+#                 are copied into the dataset once (`cp -a`, so owners and modes are kept), before
+#                 any of `units` starts, and before `user`/`group` re-owns the copy. A
+#                 `.migrated-from` file in the dataset marks it done, so it never runs again. It
+#                 refuses (failing the unit, so `units` don't start) when the dataset already
+#                 holds data that would be overwritten. The old directory is left in place: check
+#                 the service runs from the dataset, then delete it by hand.
 #   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
 #                 snapshots datasets with that property `true`. It also decides the offsite backup
@@ -126,7 +139,24 @@
                 ''
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
-                    || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                    || ${zfs}/bin/zfs create -p ${propertyArgs "-o " d} ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                ''
+                + lib.optionalString ((d.properties or { }) != { }) ''
+                  ${zfs}/bin/zfs set ${propertyArgs "" d} ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                ''
+                + lib.optionalString (d ? migrateFrom) ''
+                  mnt=${lib.escapeShellArg "/${d.pool}/${d.name}"}
+                  from=${lib.escapeShellArg d.migrateFrom}
+                  if [ ! -e "$mnt/.migrated-from" ]; then
+                    if [ -d "$from" ] && [ -n "$(${pkgs.coreutils}/bin/ls -A "$from")" ]; then
+                      if [ -n "$(${pkgs.coreutils}/bin/ls -A "$mnt")" ]; then
+                        echo "Refusing to copy $from into $mnt: it already holds data. Merge them by hand, then create $mnt/.migrated-from." >&2
+                        exit 1
+                      fi
+                      ${pkgs.coreutils}/bin/cp -a "$from/." "$mnt/"
+                    fi
+                    echo "$from" > "$mnt/.migrated-from"
+                  fi
                 ''
                 # Other modules' tmpfiles rules can point inside a dataset (paperless's
                 # `media`/`consume`, immich's media location, ...). They hit the same shadowing as
@@ -161,6 +191,11 @@
         # style merging across dataset entries would silently DROP one dataset's `after`/`requires`
         # if two entries both named the same unit and were merged one at a time - grouping first
         # avoids that trap entirely).
+        propertyArgs =
+          prefix: d:
+          lib.concatMapStringsSep " " (p: prefix + lib.escapeShellArg "${p.name}=${p.value}") (
+            lib.attrsToList (d.properties or { })
+          );
         unitDatasetPairs = lib.concatMap (
           d:
           map (unit: {

@@ -270,6 +270,14 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 ### Configuration Patterns
 
 - **File paths**: Use `/metalminds/` prefix for the ZFS storage pool on harmony
+- **Service state lives on `metalminds`**: every service on harmony keeps its state in its own `dataset` (so it gets ZFS
+  snapshots and can be backed up), never on the root disk, which is plain ext4 with no snapshots or backup. The only
+  exception is state that can be regenerated (caches, Nix-generated config, logs, Redis queues, ACME certificates).
+  Point the service's data directory option at `/metalminds/<dataset>`. A database in the shared Postgres (whose cluster
+  is itself the `postgresql` dataset) is dumped into the service's dataset with `postgres = "<database>";`. Moving an
+  existing service: set `migrateFrom = "<old dir>";` on its dataset for a one-time copy before its `units` start, merge
+  the PR right after deploying it (a switch to a configuration without it would run the service from the old directory
+  again), check the service runs from the dataset, then delete the old directory by hand
 - **ZFS auto-snapshots**: every dataset gets them by default; opt out with `autoSnapshot = false;` on its `dataset`
   record, only for large datasets of downloadable, non-personal data (videos, music, books...). It also turns off the
   dataset's offsite backup (see "Working with Offsite Backups" below). zfs.nix's `zfs-auto-snapshot-properties` service
