@@ -229,7 +229,7 @@ auto-applied; it fails the service instead, surfaced through the same Netdata �
 Every service on harmony keeps its state in its own ZFS dataset on `metalminds`; only regenerable data (caches, logs,
 Nix-generated config) stays on the root disk, which is plain ext4 with no snapshots or backup. That includes the shared
 Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
-one-time copy of its old directory (see `modules/aspects/my/zfs.nix`).
+one-time copy of its old directory, removed again once the old directory is deleted (see `modules/aspects/my/zfs.nix`).
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
@@ -272,7 +272,8 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 
 Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
 nightly timer — with its own snapshot, taken with the Postgres cluster's for a service that uses it — showing its log as
-it goes, and failing if the backup does.
+it goes, and failing if the backup does. Only one backup or restore runs at a time: a manual one refuses while another
+is running, and the nightly one waits.
 
 ### Restoring
 
@@ -284,13 +285,13 @@ sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset
 sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
 
-It checks the snapshot exists and no backup is running, pauses the nightly backups, and for a service with a Postgres
-database pulls that database out of the same night's cluster backup (by starting a throwaway Postgres on a scratch
-copy). Then it captures the current state (a ZFS snapshot, whose undo command it prints right away), stops the dataset's
-services, restores the files in place (deleting files the backup doesn't have, unless the dataset excludes some paths),
-loads the database back, and starts again whatever the stop took down. A dataset that keeps state outside itself
-declares a `restoreCommand` to put it back, and `restoreUnits` if the services to stop aren't the dataset's `units`.
-`restore-postgresql` puts back the whole cluster, stopping every service that uses it meanwhile.
+It checks the snapshot exists and no backup or other restore is running (the nightly backup waits for it), and for a
+service with a Postgres database pulls that database out of the same night's cluster backup (by starting a throwaway
+Postgres on a scratch copy). Then it captures the current state (a ZFS snapshot, whose undo command it prints right
+away), stops the dataset's services, restores the files in place (deleting files the backup doesn't have, unless the
+dataset excludes some paths), loads the database back, and starts again whatever the stop took down. A dataset that
+keeps state outside itself declares a `restoreCommand` to put it back, and `restoreUnits` if the services to stop aren't
+the dataset's `units`. `restore-postgresql` puts back the whole cluster, stopping every service that uses it meanwhile.
 
 `--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
 auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.
