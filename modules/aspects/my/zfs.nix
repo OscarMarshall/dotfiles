@@ -136,7 +136,9 @@
       optional = [
         "backup"
         "group"
+        "migrateFrom"
         "postgres"
+        "properties"
         "sqlite"
         "user"
       ];
