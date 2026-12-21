@@ -223,17 +223,19 @@ backup. A service moving off the root disk sets `migrateFrom` on its dataset, fo
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
-sets `autoSnapshot = false;`. A value set by hand with `zfs set com.sun:auto-snapshot` is reset at the next boot, or
-when any dataset's `autoSnapshot` changes. Past versions of a file can be copied straight out of
-`/metalminds/<dataset>/.zfs/snapshot/<snapshot>/`.
+sets `autoSnapshot = false;`. The same datasets are the ones backed up offsite (below). A value set by hand with
+`zfs set com.sun:auto-snapshot` is reset at the next boot, or when any dataset's `autoSnapshot` changes. Past versions
+of a file can be copied straight out of `/metalminds/<dataset>/.zfs/snapshot/<snapshot>/`.
 
 ## Offsite Backups (Restic/Backblaze B2)
 
-Any ZFS dataset can opt into offsite backup by setting `backup = true;` (or restic job overrides, as an attribute set or
-a `{ config, pkgs, ... }: {...}` function) on its `dataset` declaration. A service whose Postgres database lives outside
-its dataset sets `postgres = "<database>";` instead, which dumps the database in before each backup and loads it back on
-restore — see `modules/aspects/my/zfs.nix` for the full `dataset` record shape. The `my.backup` aspect
-(`modules/aspects/my/backup.nix`) picks up every opted-in dataset on a host and turns it into a
+Every ZFS dataset that gets local snapshots is also backed up offsite: `autoSnapshot = false;` (large downloadable,
+non-personal data) turns off both. A dataset's `backup` field only carries restic job overrides, as an attribute set or
+a `{ config, pkgs, ... }: {...}` function. A service that writes SQLite databases in its dataset sets
+`sqlite = "<owning user>";`, which copies each database safely before every backup and back on restore. A service whose
+Postgres database lives outside its dataset sets `postgres = "<database>";`, which dumps the database in before each
+backup and loads it back on restore — see `modules/aspects/my/zfs.nix` for the full `dataset` record shape. The
+`my.backup` aspect (`modules/aspects/my/backup.nix`) picks up every such dataset on a host and turns it into a
 `services.restic.backups` job against a [Backblaze B2](https://www.backblaze.com/cloud-storage) bucket, with a 30-day
 Object Lock retention policy so even a compromised restic key can't delete recent backups.
 
