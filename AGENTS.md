@@ -266,8 +266,9 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   `den.attributes.<name>` with a `description` and a `type` (one entry's type, not the list's; `attributeRecord` from
   `modules/attribute-record.nix` for records whose readers test optional fields with `?`), emit it as an aspect key
   (`virtual-host = { ... };`), read it as a class-module argument (`{ virtual-host, ... }:`). A user-scope value reaches
-  the host only through `den.batteries.user-attributes` (included for `preserve` in `defaults.nix`). "Quirks" is the old
-  name; `den.quirks` is an alias
+  the host only through `den.batteries.user-attributes`, which `defaults.nix` sets up for `preserve` alone: add a new
+  attribute to that `attributes` list if user aspects emit it, or it never reaches the host (no error). "Quirks" is the
+  old name; `den.quirks` is an alias
 - **`secrets` class**: Use in host/user/service aspects to declare secrets — preferred over setting `age.secrets`
   directly. Forwarded into `age.secrets` on all platforms (NixOS, Home Manager) by `defaults.nix`. Example:
   `secrets.my-secret.rekeyFile = ../../../secrets/my-secret.age;`
