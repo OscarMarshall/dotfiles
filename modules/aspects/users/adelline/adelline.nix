@@ -7,6 +7,7 @@
       my.chrome
       my.discord
       my.ghostty
+      my.office
       my.steam
       my.zen-browser
       my.zoom
