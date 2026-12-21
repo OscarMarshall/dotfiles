@@ -104,11 +104,20 @@
         # actual dataset never change. Ordering this after `zfs-import.target` instead (needed
         # either way, to create a dataset that doesn't exist yet - there's no mount for
         # `RequiresMountsFor` to wait on until AFTER we've created it) sidesteps that entirely.
+        # It also runs after `zfs-mount.service`: the pools are imported with `zpool import -N`
+        # (no mounting), so otherwise at boot it could chown (and run tmpfiles in) the empty
+        # directory under a not-yet-mounted dataset. Only `after`, not `requires`: zfs-mount
+        # restarts whenever it changes (a ZFS update), and `requires` would pass that restart on to
+        # every dataset's consumers. zfs.target already starts it at boot.
         ensureDatasetService = d: {
           name = "zfs-dataset-${d.pool}-${d.name}";
 
           value = {
-            after = [ "zfs-import.target" ];
+            after = [
+              "zfs-import.target"
+              "zfs-mount.service"
+            ];
+
             description = "Ensure ZFS dataset ${d.pool}/${d.name} exists";
             requires = [ "zfs-import.target" ];
 
@@ -119,7 +128,12 @@
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
-                + lib.optionalString (hasTmpfiles d) ''
+                # Other modules' tmpfiles rules can point inside a dataset (paperless's
+                # `media`/`consume`, immich's media location, ...). They hit the same shadowing as
+                # above, so the folders they made would be hidden by the mount: Paperless then
+                # refused to start. Re-apply them on the mounted dataset (a no-op for a dataset with
+                # no rules inside it).
+                + ''
                   ${config.systemd.package}/bin/systemd-tmpfiles --create --prefix=${lib.escapeShellArg "/${d.pool}/${d.name}"}
                 ''
                 + lib.optionalString (d ? user) ''
@@ -141,23 +155,6 @@
             };
           };
         };
-        # Other modules' own tmpfiles rules can still point inside a dataset (paperless's
-        # `media`/`consume`, immich's media location, ...), and they hit the same shadowing: at boot,
-        # and on the switch that first creates the dataset, they run before it's mounted, so the
-        # directories they create are hidden by the mount (Paperless then refuses to start). So a
-        # dataset with any such rule re-applies them here once it's mounted. Only those datasets
-        # get the extra line, since changing this script restarts every unit that `requires` it.
-        hasTmpfiles =
-          d:
-          let
-            mountpoint = "/${d.pool}/${d.name}";
-          in
-          lib.any (p: p == mountpoint || lib.hasPrefix "${mountpoint}/" p) tmpfilesPaths;
-        tmpfilesPaths =
-          lib.concatMap lib.attrNames (lib.attrValues config.systemd.tmpfiles.settings)
-          ++ map (
-            rule: lib.elemAt (lib.filter (x: lib.isString x && x != "") (builtins.split "[[:space:]]+" rule)) 1
-          ) config.systemd.tmpfiles.rules;
         # One `{ unit; datasetService; }` pair per (dataset, consuming unit) - flattened first,
         # then grouped BACK by unit below, since a single unit could plausibly need to wait on more
         # than one dataset (not true of anything currently in this repo, but `lib.recursiveUpdate`-
