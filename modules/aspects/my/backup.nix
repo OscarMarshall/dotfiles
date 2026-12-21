@@ -380,9 +380,8 @@ in
           #
           # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
           # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
-          # services using that database, wherever its files are. So a dataset that only holds a
-          # backup copy of state kept elsewhere (headscale.nix's SQLite copy), or nothing but a
-          # `postgres` (authentik.nix), has no `units` but does need `restoreUnits`.
+          # services using that database, wherever its files are. So a dataset that holds nothing
+          # but a `postgres` (authentik.nix) has no `units` but does need `restoreUnits`.
           #
           # Restores deleting files the snapshot doesn't have (restic's `--delete`, within the
           # dataset only) - a Postgres cluster restored over newer files would be corrupt - unless

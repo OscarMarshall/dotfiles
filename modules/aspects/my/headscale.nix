@@ -16,35 +16,17 @@
       url = "headscale.${host.name}.${domain}";
     in
     {
-      # headscale's state (every node registration, plus the Noise key clients pin the server by)
-      # lives in /var/lib/headscale on the root disk. This dataset only holds a copy of it for the
-      # offsite backup - sqlite3's `.backup` is safe against the live DB, unlike copying the file.
+      # headscale's state - every node registration (its SQLite database) and the Noise key clients
+      # pin the server by - lives in this dataset, so it gets ZFS snapshots and the offsite backup
+      # (backup.nix), which SQLite recovers from like a power cut. It used to live in
+      # /var/lib/headscale on the root disk: `migrateFrom` copies it over once, before headscale
+      # starts (`units`). No `user`/`group`: `cp -a` keeps headscale's own owner and modes, and
+      # their `chmod -R g+rwX` would open the Noise key to the group Headplane runs in.
       dataset = {
-        backup = { pkgs, ... }: {
-          backupCleanupCommand = "rm -f /metalminds/headscale/db.sqlite /metalminds/headscale/noise_private.key";
-
-          backupPrepareCommand = ''
-            umask 077
-            ${pkgs.sqlite}/bin/sqlite3 /var/lib/headscale/db.sqlite ".backup /metalminds/headscale/db.sqlite"
-            cp /var/lib/headscale/noise_private.key /metalminds/headscale/noise_private.key
-          '';
-
-          # For `restore-headscale` (backup.nix): the copies back into place, and no stale WAL
-          # left beside the restored database for SQLite to replay over it.
-          # Both copies checked first, so a snapshot missing one leaves the live files alone.
-          restoreCommand = ''
-            for file in db.sqlite noise_private.key; do [ -s /metalminds/headscale/$file ]; done
-            rm -f /var/lib/headscale/db.sqlite-wal /var/lib/headscale/db.sqlite-shm
-            for file in db.sqlite noise_private.key; do
-              install -o headscale -g headscale -m 0600 /metalminds/headscale/$file /var/lib/headscale/$file
-            done
-          '';
-
-          restoreUnits = [ "headscale" ];
-        };
-
+        migrateFrom = "/var/lib/headscale";
         name = "headscale";
         pool = "metalminds";
+        units = [ "headscale" ];
       };
 
       nixos =
@@ -67,6 +49,8 @@
             port = 8080;
 
             settings = {
+              database.sqlite.path = "/metalminds/headscale/db.sqlite";
+
               derp = {
                 # Not self-hosting a DERP relay - `urls` (Tailscale's own public map) is enough to get
                 # NAT traversal without running yet another service.
@@ -89,6 +73,8 @@
                   "1.0.0.1"
                 ];
               };
+
+              noise.private_key_path = "/metalminds/headscale/noise_private.key";
 
               # Interactive logins (`tailscale up` with no auth key) go through Authentik, whose app for
               # this is admin-only (`group = "Infra"` below - see authentik.nix's binding-entries-for).
@@ -147,9 +133,13 @@
                 done
               '';
 
-              # The wait above counts against the start timeout (90s by default), which would
-              # otherwise kill the start - and the control plane with it - instead of falling back.
-              serviceConfig.TimeoutStartSec = "4min";
+              serviceConfig = {
+                # Upstream's `ProtectSystem = "strict"` only leaves its StateDirectory writable.
+                ReadWritePaths = [ "/metalminds/headscale" ];
+                # The wait above counts against the start timeout (90s by default), which would
+                # otherwise kill the start - and the control plane with it - instead of falling back.
+                TimeoutStartSec = "4min";
+              };
             };
 
             # harmony is the one tailnet member that can mint its own preauth key, so it joins itself
