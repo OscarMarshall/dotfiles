@@ -223,11 +223,11 @@
       },
       "jei": {
         "channel": "beta",
-        "sha512": "d2049d544dce613a090b38c3fa6a83109c44f8504fd5cf9a3d93f54d40b6b3b36ca8efaf79fa22094cdd799d3f79f21df3804fa2c7ba46bfef19db96b671c8e1",
+        "sha512": "1809a439b8958c1a2c0d47a4804c2e36e8942bc59bf38780b9ed7709b92aea72e3542d6d29e824dd5f9e62f3b927f5d778d306ee71cad77cd8cefc31604ce6fc",
         "side": "both",
         "title": "Just Enough Items (JEI)",
-        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/VqF1KLUZ/jei-26.4.1-fabric-32.5.0.17.jar",
-        "version": "32.5.0.17"
+        "url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/91ezNmj9/jei-26.4.1-fabric-32.5.0.18.jar",
+        "version": "32.5.0.18"
       },
       "krypton": {
         "channel": "release",
@@ -254,6 +254,14 @@
         "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/wOBBq4h9/libIPN-fabric-26.4-6.10.0.jar",
         "version": "fabric-26.4-6.10.0"
       },
+      "litematica": {
+        "channel": "release",
+        "sha512": "4a738bf8e59c8663ff98f24447506263bb10f259da98515dd9abc7c28f33db6648127929e884a9f7ca51eefd349d388b7976feded01a78b8e1a44453c627058f",
+        "side": "client",
+        "title": "Litematica",
+        "url": "https://cdn.modrinth.com/data/bEpr0Arc/versions/DjCTpnTQ/litematica-fabric-26.4.1-0.30.2.jar",
+        "version": "0.30.2"
+      },
       "lithium": {
         "channel": "release",
         "sha512": "fa48f8b2626f7186eb8764dd29e946f489e0b158696e69e1626a204b0036d1d95964f50f774ab18097ed4b71ffeafd6b9d1b1fb8ca10eaa1eec10d1ca2b2599a",
@@ -261,6 +269,15 @@
         "title": "Lithium",
         "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/8yeb3Imo/lithium-fabric-0.27.1%2Bmc26.4.jar",
         "version": "mc26.4-0.27.1-fabric"
+      },
+      "malilib": {
+        "channel": "release",
+        "requiredBy": ["litematica"],
+        "sha512": "34db76420cf13c4fdd1bf5f6e4fbf135af2773f2e0a601364c4a1729e129572b134c1937c8b201eda5688d4420321002118e48434b145100be89f4ac746c04ac",
+        "side": "client",
+        "title": "MaLiLib",
+        "url": "https://cdn.modrinth.com/data/GcWjdA9I/versions/yh6oUbFh/malilib-fabric-26.4.1-0.31.1.jar",
+        "version": "0.31.1"
       },
       "mezzconfig": {
         "channel": "beta",

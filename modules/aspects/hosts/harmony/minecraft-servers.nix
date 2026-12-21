@@ -115,6 +115,11 @@ let
           side = "client";
         };
 
+        litematica = {
+          optional.description = "Shows a schematic as a see-through hologram in the world, to build from block by block.";
+          side = "client";
+        };
+
         lithium = { };
 
         modmenu = {
