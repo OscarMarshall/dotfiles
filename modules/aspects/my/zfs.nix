@@ -104,11 +104,20 @@
         # actual dataset never change. Ordering this after `zfs-import.target` instead (needed
         # either way, to create a dataset that doesn't exist yet - there's no mount for
         # `RequiresMountsFor` to wait on until AFTER we've created it) sidesteps that entirely.
+        # It also runs after `zfs-mount.service`: the pools are imported with `zpool import -N`
+        # (no mounting), so otherwise at boot it could chown (and run tmpfiles in) the empty
+        # directory under a not-yet-mounted dataset. Only `after`, not `requires`: zfs-mount
+        # restarts whenever it changes (a ZFS update), and `requires` would pass that restart on to
+        # every dataset's consumers. zfs.target already starts it at boot.
         ensureDatasetService = d: {
           name = "zfs-dataset-${d.pool}-${d.name}";
 
           value = {
-            after = [ "zfs-import.target" ];
+            after = [
+              "zfs-import.target"
+              "zfs-mount.service"
+            ];
+
             description = "Ensure ZFS dataset ${d.pool}/${d.name} exists";
             requires = [ "zfs-import.target" ];
 
@@ -118,6 +127,14 @@
                   set -eu
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
+                ''
+                # Other modules' tmpfiles rules can point inside a dataset (paperless's
+                # `media`/`consume`, immich's media location, ...). They hit the same shadowing as
+                # above, so the folders they made would be hidden by the mount: Paperless then
+                # refused to start. Re-apply them on the mounted dataset (a no-op for a dataset with
+                # no rules inside it).
+                + ''
+                  ${config.systemd.package}/bin/systemd-tmpfiles --create --prefix=${lib.escapeShellArg "/${d.pool}/${d.name}"}
                 ''
                 + lib.optionalString (d ? user) ''
                   ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}

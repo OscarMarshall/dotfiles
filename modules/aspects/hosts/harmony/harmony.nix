@@ -100,10 +100,22 @@
     ];
 
     # The shared `books` dataset (used by both Bookshelf instances), `movies` (radarr.nix), `shows`
-    # (sonarr.nix), `pictures` (immich.nix), `documents` (paperless.nix), and `torrents`
+    # (sonarr.nix), `pictures` (immich.nix), `paperless` (paperless.nix), and `torrents`
     # (qbittorrent.nix) are declared in their owning aspects instead of here - see bookshelf.nix's
     # own comment on why that's the more correct owner.
-    dataset =
+    dataset = [
+      # Oscar's personal files (archived device backups, files waiting to go into Immich or
+      # Nextcloud), auto-snapshotted and so backed up offsite. Shared over Samba without guest
+      # access, since it holds IDs and account recovery codes. No `user`/`group`: zfs.nix would
+      # then chown it and add group rw on every activation, opening everything to the whole `users`
+      # group. It's owned by oscar instead, set once by hand (`chown -R oscar:users`).
+      {
+        name = "documents";
+        pool = "metalminds";
+        samba = true;
+      }
+    ]
+    ++
       map
         (name: {
           inherit name;

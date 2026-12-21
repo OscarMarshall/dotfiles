@@ -35,11 +35,11 @@
         ];
 
         group = "paperless";
-        guestAccess = true;
-        name = "documents";
+        # Its own dataset, not shared over Samba: documents go in through Paperless itself. The
+        # `documents` dataset next to it is the owner's personal file share (harmony.nix).
+        name = "paperless";
         pool = "metalminds";
         postgres = "paperless";
-        samba = true;
         units = [ "paperless-secret-key" ];
         user = "paperless";
       };
@@ -49,9 +49,10 @@
           enable = true;
           # Points dataDir straight at the mounted dataset (like immich.nix's mediaLocation) -
           # mediaDir/consumptionDir are left at their module defaults, which nest under this as
-          # `dataDir/media` and `dataDir/consume`; Paperless creates both itself on first run, same
-          # as its own Docker image does with a freshly bind-mounted, empty host directory.
-          dataDir = "/metalminds/documents";
+          # `dataDir/media` and `dataDir/consume`. The NixOS module creates those with tmpfiles
+          # rules, which zfs.nix re-applies once the dataset is mounted (Paperless's startup check
+          # fails if either is missing).
+          dataDir = "/metalminds/paperless";
           database.createLocally = true;
           # Setting `domain` (rather than `configureNginx`, left at its default `false` since
           # nginx.nix already reverse-proxies every vhost) also sets `PAPERLESS_URL`, which
