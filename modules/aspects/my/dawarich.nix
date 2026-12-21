@@ -125,7 +125,9 @@
         group = "Personal";
         homepage.description = "Location history & timeline";
         host = host.name;
-        icon = "dawarich.svg";
+        # Not the .svg: dashboard-icons' SVG is still Dawarich's old map-pin logo; its PNG is the
+        # current one.
+        icon = "dawarich.png";
         label = "Dawarich";
         # Google Takeout and other bulk imports go up as single files.
         maxBodySize = "10G";

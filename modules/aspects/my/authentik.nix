@@ -36,111 +36,136 @@
         postgres = "authentik";
       };
 
-      nixos = { config, lib, ... }: {
-        imports = [ (inputs.authentik-nix.nixosModules.default or { }) ];
+      nixos =
+        {
+          config,
+          lib,
+          pkgs,
+          virtual-host,
+          ...
+        }:
+        {
+          imports = [ (inputs.authentik-nix.nixosModules.default or { }) ];
 
-        # `host.lan-ip` (den.nix) is optional in the host schema - only harmony declares one right
-        # now, and only harmony includes `my.authentik`, but neither of those is enforced anywhere.
-        # Without this, a host missing it would fail evaluation on the bare `host.lan-ip` reference
-        # below with Nix's own generic "attribute 'lan-ip' missing" error, with nothing pointing at
-        # WHY this aspect needs one.
-        assertions = [
-          {
-            assertion = host ? lan-ip;
-            message = "my.authentik requires host.lan-ip (modules/den.nix) - it pins Authentik's own hostname to it on-box, working around its public AAAA record being unreachable from itself (see the `networking.hosts` assignment below).";
-          }
-        ];
+          # `host.lan-ip` (den.nix) is optional in the host schema - only harmony declares one right
+          # now, and only harmony includes `my.authentik`, but neither of those is enforced anywhere.
+          # Without this, a host missing it would fail evaluation on the bare `host.lan-ip` reference
+          # below with Nix's own generic "attribute 'lan-ip' missing" error, with nothing pointing at
+          # WHY this aspect needs one.
+          assertions = [
+            {
+              assertion = host ? lan-ip;
+              message = "my.authentik requires host.lan-ip (modules/den.nix) - it pins Authentik's own hostname to it on-box, working around its public AAAA record being unreachable from itself (see the `networking.hosts` assignment below).";
+            }
+          ];
 
-        # Public DNS for this hostname resolves off-box; on-box callers (immich.nix/nextcloud.nix/
-        # seerr.nix's own OIDC config, and jellyfin.nix's SSO plugin - anything using `oidc` on a
-        # `virtual-host`, see virtual-host.nix) hit it too and hairpin through the router - or
-        # worse, since this host's AAAA record points at an address that's simply unreachable from
-        # harmony, causing an on-box HTTP client that tries IPv6 first (confirmed for both
-        # jellyfin-plugin-sso's OIDC discovery fetch and, previously, coolwsd - see nextcloud.nix's
-        # own identical `networking.hosts` comment) to hang for its full request timeout rather
-        # than fail fast, instead of falling back to the working IPv4 path. Pinning to loopback
-        # here sidesteps both problems for every on-box self-reference to Authentik specifically
-        # (rather than each individual consumer aspect re-fixing it against its own target, the way
-        # nextcloud.nix does for itself); nginx still serves the right vhost by Host header, over
-        # the real Let's Encrypt cert. External browsers use public DNS and are unaffected.
-        #
-        # `host.lan-ip` (not `127.0.0.1`, unlike nextcloud.nix's own version of this fix) -
-        # confirmed live: jellyfin-plugin-sso's outbound SSRF guard (its `AllowPrivateNetworkAddresses`
-        # provider opt-in, set in jellyfin.nix's own `configuration_json`) explicitly keeps refusing
-        # loopback even with that opt-in enabled - only RFC 1918/CGNAT/IPv6-ULA ranges are permitted
-        # opt-in targets, by that guard's own design (loopback and link-local stay blocked
-        # unconditionally, everywhere, as a deliberate SSRF backstop). Harmony's LAN IP is real
-        # RFC 1918 space, so it satisfies that guard while still being unambiguously on-box - nginx
-        # binds every interface, not just loopback, so it answers here the same as it would on
-        # 127.0.0.1.
-        networking.hosts.${host.lan-ip} = [ url ];
+          # Public DNS for this hostname resolves off-box; on-box callers (immich.nix/nextcloud.nix/
+          # seerr.nix's own OIDC config, and jellyfin.nix's SSO plugin - anything using `oidc` on a
+          # `virtual-host`, see virtual-host.nix) hit it too and hairpin through the router - or
+          # worse, since this host's AAAA record points at an address that's simply unreachable from
+          # harmony, causing an on-box HTTP client that tries IPv6 first (confirmed for both
+          # jellyfin-plugin-sso's OIDC discovery fetch and, previously, coolwsd - see nextcloud.nix's
+          # own identical `networking.hosts` comment) to hang for its full request timeout rather
+          # than fail fast, instead of falling back to the working IPv4 path. Pinning to loopback
+          # here sidesteps both problems for every on-box self-reference to Authentik specifically
+          # (rather than each individual consumer aspect re-fixing it against its own target, the way
+          # nextcloud.nix does for itself); nginx still serves the right vhost by Host header, over
+          # the real Let's Encrypt cert. External browsers use public DNS and are unaffected.
+          #
+          # `host.lan-ip` (not `127.0.0.1`, unlike nextcloud.nix's own version of this fix) -
+          # confirmed live: jellyfin-plugin-sso's outbound SSRF guard (its `AllowPrivateNetworkAddresses`
+          # provider opt-in, set in jellyfin.nix's own `configuration_json`) explicitly keeps refusing
+          # loopback even with that opt-in enabled - only RFC 1918/CGNAT/IPv6-ULA ranges are permitted
+          # opt-in targets, by that guard's own design (loopback and link-local stay blocked
+          # unconditionally, everywhere, as a deliberate SSRF backstop). Harmony's LAN IP is real
+          # RFC 1918 space, so it satisfies that guard while still being unambiguously on-box - nginx
+          # binds every interface, not just loopback, so it answers here the same as it would on
+          # 127.0.0.1.
+          networking.hosts.${host.lan-ip} = [ url ];
 
-        services = {
-          authentik = {
-            enable = true;
-            environmentFile = config.age.secrets."authentik.env".path;
-
-            nginx = {
+          services = {
+            authentik = {
               enable = true;
-              enableACME = true;
-              host = url;
+              environmentFile = config.age.secrets."authentik.env".path;
+
+              nginx = {
+                enable = true;
+                enableACME = true;
+                host = url;
+              };
+
+              settings = {
+                disable_startup_analytics = true;
+
+                # Global email backend, for everything that sends mail WITHOUT its own stage-level SMTP
+                # config - notably the admin UI's "Send via email" on an invitation. Left unset, Authentik
+                # falls back to localhost:25, where harmony's own MTA refuses to relay to outside domains
+                # ("454 4.7.1 Relay access denied"), so every such email silently failed in the worker.
+                # Same Mailgun mailbox as the email-OTP stage below; the password comes in through
+                # `authentik.env` as AUTHENTIK_EMAIL__PASSWORD rather than here, keeping it out of the
+                # world-readable store.
+                email = {
+                  from = "authentik@${host.domain}";
+                  host = "smtp.mailgun.org";
+                  port = 587;
+                  use_tls = true;
+                  username = "authentik@${host.domain}";
+                };
+              };
             };
 
-            settings = {
-              disable_startup_analytics = true;
+            # nginx.nix forces `HttpOnly` onto every proxied cookie, but Authentik's frontend needs to
+            # read its CSRF cookie via JavaScript (it echoes the value back as the X-Authentik-Csrf
+            # header). With HttpOnly forced on, that read fails and Authentik rejects the empty token
+            # with "CSRF token ... incorrect length". Reset the cookie rewrite for this vhost only.
+            nginx.virtualHosts = {
+              ${url} = {
+                extraConfig = ''
+                  proxy_cookie_path / /;
+                '';
 
-              # Global email backend, for everything that sends mail WITHOUT its own stage-level SMTP
-              # config - notably the admin UI's "Send via email" on an invitation. Left unset, Authentik
-              # falls back to localhost:25, where harmony's own MTA refuses to relay to outside domains
-              # ("454 4.7.1 Relay access denied"), so every such email silently failed in the worker.
-              # Same Mailgun mailbox as the email-OTP stage below; the password comes in through
-              # `authentik.env` as AUTHENTIK_EMAIL__PASSWORD rather than here, keeping it out of the
-              # world-readable store.
-              email = {
-                from = "authentik@${host.domain}";
-                host = "smtp.mailgun.org";
-                port = 587;
-                use_tls = true;
-                username = "authentik@${host.domain}";
+                # Serves every `virtual-host.icon` given as a local file (virtual-host.nix) - an icon with
+                # no suitable public URL, e.g. one recoloured to follow light/dark mode - at
+                # `/app-icons/<name>.svg` on Authentik's own vhost, where both `meta_icon` below and
+                # homepage.nix point. Authentik's vhost because it's always public (it serves the login
+                # page): an icon on a `protected` service's own vhost would sit behind the login it's
+                # shown on. A `location` of its own, so the auth/proxy config of `/` doesn't apply.
+                locations."/app-icons/".alias = "${
+                  pkgs.linkFarm "authentik-app-icons" (
+                    map (vh: {
+                      name = "${vh.name}.svg";
+                      path = vh.icon;
+                    }) (lib.filter (vh: builtins.isPath (vh.icon or null)) virtual-host)
+                  )
+                }/";
+              };
+            }
+            # The bare domain has nothing of its own to serve, so it sends visitors to the login page
+            # (path and query intact). 308 like nginx.nix's legacy-domain redirects, so a non-GET
+            # request keeps its method. Its DNS record is in `terranix` below.
+            // lib.optionalAttrs global {
+              ${host.domain} = {
+                enableACME = true;
+
+                # nginx.nix's site-wide HSTS header carries `includeSubdomains`. Sent from the apex,
+                # it would make browsers refuse plain HTTP on every `*.${host.domain}` for a year,
+                # tailnet names under `ts.` included. A server-level `add_header` replaces every
+                # inherited one, so the rest of nginx.nix's headers are repeated here (nixpkgs' gixy
+                # check rejects the config otherwise).
+                extraConfig = ''
+                  add_header Strict-Transport-Security "max-age=31536000";
+                  add_header 'Referrer-Policy' 'origin-when-cross-origin';
+                  add_header X-Frame-Options DENY;
+                  add_header X-Content-Type-Options nosniff;
+                '';
+
+                forceSSL = true;
+                globalRedirect = url;
+                redirectCode = 308;
               };
             };
           };
-
-          # nginx.nix forces `HttpOnly` onto every proxied cookie, but Authentik's frontend needs to
-          # read its CSRF cookie via JavaScript (it echoes the value back as the X-Authentik-Csrf
-          # header). With HttpOnly forced on, that read fails and Authentik rejects the empty token
-          # with "CSRF token ... incorrect length". Reset the cookie rewrite for this vhost only.
-          nginx.virtualHosts = {
-            ${url}.extraConfig = ''
-              proxy_cookie_path / /;
-            '';
-          }
-          # The bare domain has nothing of its own to serve, so it sends visitors to the login page
-          # (path and query intact). 308 like nginx.nix's legacy-domain redirects, so a non-GET
-          # request keeps its method. Its DNS record is in `terranix` below.
-          // lib.optionalAttrs global {
-            ${host.domain} = {
-              enableACME = true;
-
-              # nginx.nix's site-wide HSTS header carries `includeSubdomains`. Sent from the apex,
-              # it would make browsers refuse plain HTTP on every `*.${host.domain}` for a year,
-              # tailnet names under `ts.` included. A server-level `add_header` replaces every
-              # inherited one, so the rest of nginx.nix's headers are repeated here (nixpkgs' gixy
-              # check rejects the config otherwise).
-              extraConfig = ''
-                add_header Strict-Transport-Security "max-age=31536000";
-                add_header 'Referrer-Policy' 'origin-when-cross-origin';
-                add_header X-Frame-Options DENY;
-                add_header X-Content-Type-Options nosniff;
-              '';
-
-              forceSSL = true;
-              globalRedirect = url;
-              redirectCode = 308;
-            };
-          };
         };
-      };
 
       secrets = { secrets, ... }: {
         # Authentik's own Mailgun mailbox (mailgun.nix owns the `mailgun_domain` this credential is
@@ -428,17 +453,25 @@
           # Reuses each service's own `virtual-host.icon` (virtual-host.nix) rather than picking
           # Authentik icons separately, translating Homepage's icon shorthands into the plain URL
           # Authentik's `meta_icon` expects. Only the forms actually in use are handled - an
-          # absolute URL as-is, "mdi-<name>" via jsdelivr's @mdi/svg CDN, and a bare dashboard-icons
-          # filename - so an icon written in one of Homepage's OTHER shorthands (`si-`, `sh-`) fails
-          # loudly here instead of silently landing on a broken image.
+          # absolute URL as-is, a local file as served by the `/app-icons/` location above,
+          # "mdi-<name>" via jsdelivr's @mdi/svg CDN, and a bare dashboard-icons filename (`.svg` or
+          # `.png`, each from its own folder there) - so an icon written in one of Homepage's OTHER
+          # shorthands (`si-`, `sh-`) fails loudly here instead of silently landing on a broken image.
           icon-url-of =
-            icon:
-            if lib.hasPrefix "https://" icon then
+            vh:
+            let
+              inherit (vh) icon;
+            in
+            if builtins.isPath icon then
+              "https://${url}/app-icons/${vh.name}.svg"
+            else if lib.hasPrefix "https://" icon then
               icon
             else if lib.hasPrefix "mdi-" icon then
               "https://cdn.jsdelivr.net/npm/@mdi/svg/svg/${lib.removePrefix "mdi-" icon}.svg"
             else if lib.hasSuffix ".svg" icon then
               "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/${icon}"
+            else if lib.hasSuffix ".png" icon then
+              "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${icon}"
             else
               throw "my.authentik: don't know how to turn icon \"${icon}\" into a meta_icon URL";
           oidc-hosts = lib.filter (vh: vh ? oidc) virtual-host;
@@ -950,7 +983,7 @@
                       protocol_provider = "\${authentik_provider_proxy.${vh.name}.id}";
                       slug = vh.name;
                     }
-                    // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh.icon; }
+                    // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
                   }) protected-hosts
@@ -1092,7 +1125,7 @@
                       protocol_provider = "\${authentik_provider_oauth2.${vh.name}-oidc.id}";
                       slug = vh.name;
                     }
-                    // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh.icon; }
+                    // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
                     // lib.optionalAttrs (vh.oidc ? launch-path) { meta_launch_url = "https://${hostname-of vh}${vh.oidc.launch-path}"; }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
