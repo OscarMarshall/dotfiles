@@ -9,20 +9,24 @@
 #                 inheritance - nothing here overrides `mountpoint`, so this assumes the pool's own
 #                 mountpoint is `/<pool>`, true for every pool in this repo so far).
 #   pool        - (required) the ZFS pool this dataset belongs to.
-#   backup      - (optional, bool, attrset or `{ config, pkgs, ... }: {...}` function) opt this dataset into
-#                 offsite backup via my.backup (backup.nix) - `true` for defaults, or restic job
-#                 option overrides (e.g. `exclude`), as a function (same deferred-value pattern as
-#                 minecraft-servers.nix's `worlds.<name>.server`) when they need pkgs- or
-#                 config-derived values (e.g. `backupPrepareCommand`). May also carry
-#                 `restoreCommand`, and `restoreUnits`, for `restore-<name>` - see backup.nix's
-#                 `restoreScript`.
+#   backup      - (optional, attrset or `{ config, pkgs, ... }: {...}` function) restic job option
+#                 overrides (e.g. `exclude`) for this dataset's offsite backup via my.backup
+#                 (backup.nix), as a function (same deferred-value pattern as minecraft-servers.nix's
+#                 `worlds.<name>.server`) when they need pkgs- or config-derived values (e.g.
+#                 `backupPrepareCommand`). May also carry `restoreCommand`, and `restoreUnits`, for
+#                 `restore-<name>` - see backup.nix's `restoreScript`. Every dataset with
+#                 `autoSnapshot` (below) is backed up, so this only carries settings.
 #   postgres    - (optional, str) a Postgres database, owned by the role of the same name, that the
 #                 service keeps outside this dataset: dumped into `.backup/db.sql` for the offsite
-#                 backup and loaded back by `restore-<name>`. Implies `backup` - see backup.nix's
-#                 `postgresOpts`.
+#                 backup and loaded back by `restore-<name>` - see backup.nix's `postgresOpts`.
+#   sqlite      - (optional, str) the user owning the SQLite databases the service writes in this
+#                 dataset (`*.db`, `*.sqlite`, `*.sqlite3`): each is copied safely into
+#                 `.backup/` for the offsite backup, the live files are left out, and
+#                 `restore-<name>` copies them back - see backup.nix's `sqliteOpts`.
 #   autoSnapshot - (optional, bool, default true) have zfs-auto-snapshot (`services.zfs.autoSnapshot`,
 #                 below) snapshot it, by setting `com.sun:auto-snapshot` on it - zfstools only
-#                 snapshots datasets with that property `true`. Set `false` only for large datasets of
+#                 snapshots datasets with that property `true`. It also decides the offsite backup
+#                 (backup.nix): `false` turns off both. Set `false` only for large datasets of
 #                 non-personal data that can be downloaded again (videos, music...); a dataset declared
 #                 more than once is off if any declaration says so. A value set by hand is reset
 #                 (`zfs inherit`; the pool sets none) at the next boot, or when any dataset's
