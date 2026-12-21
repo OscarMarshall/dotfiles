@@ -282,8 +282,13 @@ Every backed-up dataset gets a `restore-<dataset>` command on its host (run as r
 ```bash
 sudo restore-<dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
 sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
+sudo restore-<dataset> @<snapshot>  # a local ZFS snapshot (from `zfs list -t snapshot -d 1 <pool>/<dataset>`)
 sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
+
+A ZFS snapshot is the quick way back from a recent mistake: zfs-auto-snapshot keeps one every 15 minutes for the last
+hour, then hourly, daily, weekly and monthly ones, and the restore copies only what changed, from the local disks. For a
+service with a Postgres database, it takes the database from the cluster's snapshot of the same instant.
 
 It checks the snapshot exists and nothing is backing up or restoring that dataset (a nightly backup due meanwhile waits
 for it), and for a service with a Postgres database pulls that database out of the same night's cluster backup (by

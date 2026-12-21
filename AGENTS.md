@@ -516,9 +516,13 @@ restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry 
 
 **Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
 (`restore-<dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
-again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> --undo` rolls back to
-the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes that one
-too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
+again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> @<zfs-snapshot>`
+restores from one of the dataset's own ZFS snapshots instead - zfs-auto-snapshot's, every 15 minutes for the last hour -
+copying it back with `rsync --delete` so later snapshots survive, and for a `postgres` dataset dumping the database from
+a clone of the cluster's snapshot of the same name, refused unless both have the same `createtxg` (zfs-auto-snapshot
+takes them all in one transaction), and refused for a dataset with a `restoreCommand`; `restore-<dataset> --undo` rolls
+back to the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes
+that one too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
 `@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`), and `@restic-*` ones older
 than a day: zfs-auto-snapshot only prunes its own `zfs-auto-snap_*` names. Before stopping anything it checks the
 snapshot exists (for a `postgres` dataset, also the cluster backup with the same tag) and takes its dataset's lock
