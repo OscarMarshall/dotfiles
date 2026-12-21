@@ -119,6 +119,9 @@
                   ${zfs}/bin/zfs list -H ${lib.escapeShellArg "${d.pool}/${d.name}"} >/dev/null 2>&1 \
                     || ${zfs}/bin/zfs create -p ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
+                + lib.optionalString (hasTmpfiles d) ''
+                  ${config.systemd.package}/bin/systemd-tmpfiles --create --prefix=${lib.escapeShellArg "/${d.pool}/${d.name}"}
+                ''
                 + lib.optionalString (d ? user) ''
                   ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}
                   ${pkgs.coreutils}/bin/chmod -R g+rwX ${lib.escapeShellArg "/${d.pool}/${d.name}"}
@@ -138,6 +141,23 @@
             };
           };
         };
+        # Other modules' own tmpfiles rules can still point inside a dataset (paperless's
+        # `media`/`consume`, immich's media location, ...), and they hit the same shadowing: at boot,
+        # and on the switch that first creates the dataset, they run before it's mounted, so the
+        # directories they create are hidden by the mount (Paperless then refuses to start). So a
+        # dataset with any such rule re-applies them here once it's mounted. Only those datasets
+        # get the extra line, since changing this script restarts every unit that `requires` it.
+        hasTmpfiles =
+          d:
+          let
+            mountpoint = "/${d.pool}/${d.name}";
+          in
+          lib.any (p: p == mountpoint || lib.hasPrefix "${mountpoint}/" p) tmpfilesPaths;
+        tmpfilesPaths =
+          lib.concatMap lib.attrNames (lib.attrValues config.systemd.tmpfiles.settings)
+          ++ map (
+            rule: lib.elemAt (lib.filter (x: lib.isString x && x != "") (builtins.split "[[:space:]]+" rule)) 1
+          ) config.systemd.tmpfiles.rules;
         # One `{ unit; datasetService; }` pair per (dataset, consuming unit) - flattened first,
         # then grouped BACK by unit below, since a single unit could plausibly need to wait on more
         # than one dataset (not true of anything currently in this repo, but `lib.recursiveUpdate`-

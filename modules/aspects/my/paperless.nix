@@ -49,8 +49,9 @@
           enable = true;
           # Points dataDir straight at the mounted dataset (like immich.nix's mediaLocation) -
           # mediaDir/consumptionDir are left at their module defaults, which nest under this as
-          # `dataDir/media` and `dataDir/consume`; Paperless creates both itself on first run, same
-          # as its own Docker image does with a freshly bind-mounted, empty host directory.
+          # `dataDir/media` and `dataDir/consume`. The NixOS module creates those with tmpfiles
+          # rules, which zfs.nix re-applies once the dataset is mounted (Paperless's startup check
+          # fails if either is missing).
           dataDir = "/metalminds/paperless";
           database.createLocally = true;
           # Setting `domain` (rather than `configureNginx`, left at its default `false` since
