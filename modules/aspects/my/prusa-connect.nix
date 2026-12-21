@@ -35,53 +35,12 @@ in
     {
       dataset = {
         inherit name;
-
-        # Restic copies files straight off the live dataset, and the server writes its SQLite
-        # databases (config.d/authz.db, config.d/history.db, each extension's database.sqlite)
-        # constantly while printers report in - a copy taken mid-write can restore torn. So snapshot
-        # each one with SQLite's own online backup into `.backup/<path>.bak` first, and leave the
-        # live files (and their -wal/-shm/-journal) out: restore by renaming the .bak copies back.
-        # Run as the service user, so any -shm file sqlite3 creates stays openable by the server.
-        # `.timeout` matches the server's own busy_timeout: an extension's database may not be in WAL
-        # mode, and without it a copy that meets a writer fails at once and fails the whole run.
-        backup = { pkgs, ... }: {
-          backupCleanupCommand = "rm -rf ${dataDir}/.backup";
-
-          backupPrepareCommand = "${pkgs.util-linux}/bin/runuser -u prusa-connect -- ${pkgs.writeShellScript "prusa-connect-backup-prepare" ''
-            set -euo pipefail
-            umask 077
-            cd ${dataDir}
-            rm -rf .backup
-            find . -path ./.backup -prune -o -type f \( -name '*.db' -o -name '*.sqlite' \) -print |
-              while read -r db; do
-                mkdir -p ".backup/$(dirname "$db")"
-                ${pkgs.sqlite}/bin/sqlite3 -cmd '.timeout 5000' "$db" ".backup '.backup/$db.bak'"
-              done
-          ''}";
-
-          exclude = [
-            "*.db"
-            "*.db-*"
-            "*.sqlite"
-            "*.sqlite-*"
-          ];
-
-          # For `restore-prusa-connect` (backup.nix): each `.bak` back over its database, with no
-          # stale WAL left beside it for SQLite to replay. `cp -p` keeps the service user's
-          # ownership from the prepare step above.
-          restoreCommand = ''
-            cd ${dataDir}/.backup
-            find . -type f -name '*.bak' -print |
-              while read -r bak; do
-                db="${dataDir}/''${bak%.bak}"
-                rm -f "$db-wal" "$db-shm" "$db-journal"
-                cp -p "$bak" "$db"
-              done
-          '';
-        };
-
         group = "prusa-connect";
         pool = "metalminds";
+        # The server writes its SQLite databases (config.d/authz.db, config.d/history.db, each
+        # extension's database.sqlite) constantly while printers report in - backup.nix's `sqlite`
+        # copies them safely before each backup.
+        sqlite = "prusa-connect";
         units = [ "prusa-connect" ];
         user = "prusa-connect";
       };
