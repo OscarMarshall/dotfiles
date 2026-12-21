@@ -297,6 +297,9 @@ it meanwhile.
 `--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
 auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.
 
+`nix build .#checks.x86_64-linux.harmony-backups` runs harmony's real backup and restore commands in a VM, against real
+ZFS and Postgres and a local restic repository; it's part of `nix flake check`.
+
 ## Updating
 
 GitHub automation:
