@@ -78,26 +78,86 @@ in
           # `backup-<job>` (root, on the host): runs that job now, following its log, and fails if
           # the backup does. A dataset job takes its own snapshot (`snapshotScript`), a
           # Postgres-backed one together with the cluster's (and backs that up too), so its restore
-          # has a database from the same instant; both are deleted afterwards. The run itself is a
-          # transient unit holding the run lock (`runText`), so Ctrl-C only stops watching: the
-          # backup carries on, and nothing else starts until it's done.
+          # has a database from the same instant. It shares nothing with any other run - its own
+          # snapshots, links and process, not the nightly job's unit - so it runs alongside the
+          # nightly backup or another `backup-<job>`, refusing only while one of its datasets is
+          # being restored (`lockText`). The run is a transient unit, so Ctrl-C only stops
+          # watching: the backup carries on, and deletes its snapshots when it's done. A `jobs`
+          # entry (no dataset) just starts its own service.
           backupScript =
             name:
             let
               d = lib.findFirst (t: t.name == name) null targets;
               run = pkgs.writeShellApplication {
                 name = "backup-${name}-run";
-                runtimeInputs = runInputs snapJobs;
 
-                text =
-                  runText {
-                    inherit snapJobs units;
+                runtimeInputs = [
+                  pkgs.coreutils
+                  pkgs.util-linux
+                  snapshotScript
+                ];
+
+                text = ''
+                  dir=${runDir}/$1
+                  ${lockText {
+                    jobs = snapJobs;
+                    mode = "-s";
                     wait = false;
-                  }
-                  + ''exit "$failed"'';
+                    what = "backup-${name}";
+                  }}
+                  trap 'restic-zfs-snapshot release "$dir"' EXIT
+                  restic-zfs-snapshot take "$dir" ${lib.escapeShellArgs snapJobs}
+                  failed=0
+                  pids=()
+                  ${lib.concatMapStrings (job: ''
+                    if [ -e "$dir/${job}.env" ]; then
+                      # A `.zfs/snapshot/<name>` directory is mounted on first access, and can't be
+                      # bind-mounted before: open it here, so the new namespace starts with it.
+                      ls "$dir/${job}/" > /dev/null
+                      unshare --mount --propagation private ${lib.getExe (upload job)} "$dir" &
+                      pids+=("$!")
+                    else
+                      failed=1
+                    fi
+                  '') snapJobs}
+                  for pid in "''${pids[@]}"; do wait "$pid" || failed=1; done
+                  exit "$failed"
+                '';
               };
               snapJobs = lib.optionals (d != null) ([ name ] ++ lib.optional (d ? postgres) cluster.name);
-              units = map (job: "restic-backups-${job}.service") (if d != null then snapJobs else [ name ]);
+              # One job's upload, in a private mount namespace (`unshare`) where its snapshot is
+              # bind-mounted at the dataset's own path - what `BindReadOnlyPaths` does for the
+              # nightly job's unit - so restic records the real paths. The mount goes with the
+              # namespace when restic exits, leaving the snapshot free to delete.
+              upload =
+                job:
+                let
+                  opts = optsFor t;
+                  t = lib.findFirst (t: t.name == job) null targets;
+                in
+                pkgs.writeShellApplication {
+                  name = "backup-${name}-${job}";
+
+                  runtimeInputs = [
+                    pkgs.coreutils
+                    pkgs.util-linux
+                  ];
+
+                  text = ''
+                    snapshot=$(cut -d= -f2 "$1/${job}.env")
+                    mount --bind "$(readlink -f "$1/${job}")" /${t.pool}/${t.name}
+                    exec /run/current-system/sw/bin/restic-${job} backup --tag "$snapshot" ${
+                      lib.escapeShellArgs (
+                        opts.extraBackupArgs or [ ]
+                        ++ retryLock
+                        ++ lib.optional (
+                          opts ? exclude
+                        ) "--exclude-file=${pkgs.writeText "${job}-exclude" (lib.concatStringsSep "\n" opts.exclude)}"
+                        ++ [ "/${t.pool}/${t.name}" ]
+                      )
+                    }
+                  '';
+                };
             in
             pkgs.writeShellApplication {
               name = "backup-${name}";
@@ -108,10 +168,21 @@ in
               ];
 
               text = ''
-                unit=backup-${name}-$(date +%s)
-                journalctl --follow --lines 0 --unit "$unit" ${lib.concatMapStringsSep " " (unit: "--unit ${unit}") units} &
-                trap 'kill $!' EXIT
-                systemd-run --wait --collect --quiet --unit "$unit" --service-type=oneshot ${lib.getExe run}
+                ${
+                  if d != null then
+                    ''
+                      unit=backup-${name}-$(date +%s)-$$
+                      journalctl --follow --lines 0 --unit "$unit" &
+                      trap 'kill $!' EXIT
+                      systemd-run --wait --collect --quiet --unit "$unit" --service-type=oneshot ${lib.getExe run} "$unit"
+                    ''
+                  else
+                    ''
+                      journalctl --follow --lines 0 --unit restic-backups-${name}.service &
+                      trap 'kill $!' EXIT
+                      systemctl start restic-backups-${name}.service
+                    ''
+                }
                 echo "Backed up. Its snapshots: restic-${name} snapshots ${
                   lib.escapeShellArgs (
                     lib.concatMap (path: [
@@ -229,13 +300,37 @@ in
           # failure.
           hookScript = d: name: pkgs.writeShellScript "${d.name}-${name}" ("set -e\n" + (optsFor d).${name});
           jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
-          # One backup run at a time - the nightly one, a `backup-<job>`, or a `restore-<dataset>` -
-          # holds this lock from before its snapshots are taken until they're released, so no two
-          # runs ever share a job's snapshot link, its `.env`, or its (single) systemd unit. A lock
-          # on an open file, not a marker: it's released when the holder exits, however it exits,
-          # so it can't go stale. Closed (`9>&-`) for anything that could leave a process behind -
-          # snapshot hooks, the throwaway Postgres - so nothing outlives the run holding it.
-          lockFile = "${runDir}.lock";
+          # Per-dataset locks: a backup reading a dataset holds its lock shared, a restore rewriting
+          # it exclusively - so no backup uploads a half-restored dataset, and no restore changes
+          # one under a backup, while backups of a dataset (the nightly one, any `backup-<job>`)
+          # run side by side. Locks on open files (flock), released when the holder exits however
+          # it exits, so they can't go stale.
+          lockDir = "${runDir}/locks";
+          # Shell lines taking `mode` (`-s` shared, `-x` exclusive) locks on `jobs`' datasets -
+          # waiting for them, or refusing - each held until the script exits (or `lockFds` are
+          # closed).
+          lockText =
+            {
+              jobs,
+              mode,
+              wait,
+              what,
+            }:
+            ''
+              mkdir -p ${lockDir}
+              lockFds=()
+              lockJobs=(${lib.escapeShellArgs jobs})
+              for job in "''${lockJobs[@]}"; do
+                exec {fd}>"${lockDir}/$job.lock"
+                if ! flock ${mode} ${lib.optionalString (!wait) "-n"} "$fd"; then
+                  echo "${what}: $job is being ${
+                    if mode == "-x" then "backed up or restored" else "restored"
+                  }, try again once it's done" >&2
+                  exit 1
+                fi
+                lockFds+=("$fd")
+              done
+            '';
           # `backup` is either an attrset or a `{ config, pkgs, ... }: {...}` function returning restic
           # job option overrides - the same deferred-value pattern
           # minecraft-servers.nix uses for `worlds.<name>.server`, needed here because `dataset`
@@ -360,13 +455,21 @@ in
                 else
                   # `latest` pinned to an ID now: a nightly backup after a failed restore would make
                   # `latest` the half-restored state, so a retry has to name this one.
-                  found=$(restic-${d.name} snapshots --json --path ${path} "$snapshot" |
-                    jq -r '.[0] | "\(.short_id) \(.time[0:16] | sub("T"; "_")) \((.tags // []) | map(select(startswith("restic-"))) | first // "-")"')
+                  # restic refuses a `--path` filter next to an explicit ID, so an ID is checked
+                  # to be this dataset's here instead.
+                  filter=()
+                  if [ "$snapshot" = latest ]; then filter=(--path ${path}); fi
+                  found=$(restic-${d.name} snapshots --retry-lock 2h --json "''${filter[@]}" "$snapshot" |
+                    jq -r --arg path ${path} 'first(.[] | select(.paths == [$path])) | "\(.short_id) \(.time[0:16] | sub("T"; "_")) \((.tags // []) | map(select(startswith("restic-"))) | first // "-")"')
+                  if [ -z "$found" ]; then
+                    echo "restore-${d.name}: no snapshot $snapshot of ${path}" >&2
+                    exit 1
+                  fi
                   read -r snapshot time ${if pg then "tag" else "_"} <<< "$found"
                   ${lib.optionalString pg ''
                     clusterSnapshot=""
                     if [ "$tag" != - ]; then
-                      clusterSnapshot=$(restic-${cluster.name} snapshots --json --path /${cluster.pool}/${cluster.name} --tag "$tag" |
+                      clusterSnapshot=$(restic-${cluster.name} snapshots --retry-lock 2h --json --path /${cluster.pool}/${cluster.name} --tag "$tag" |
                         jq -r '.[0].short_id // empty')
                     fi
                     if [ -z "$clusterSnapshot" ]; then
@@ -377,14 +480,14 @@ in
                   prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with restic snapshot $snapshot (''${time/_/ })?"
                   retry="restore-${d.name} $snapshot"
                 fi
-                # No backup run while restoring (`runText`): one would upload the half-restored
-                # dataset as its newest snapshot. The nightly run waits for this and then backs up
-                # the restored dataset.
-                exec 9>${lockFile}
-                if ! flock -n 9; then
-                  echo "restore-${d.name}: a backup or restore is running, try again once it's done" >&2
-                  exit 1
-                fi
+                # No backup of this dataset (or of the cluster whose database it reloads) while
+                # restoring: one would upload the half-restored state as its newest snapshot.
+                ${lockText {
+                  jobs = [ d.name ] ++ lib.optional pg cluster.name;
+                  mode = "-x";
+                  wait = false;
+                  what = "restore-${d.name}";
+                }}
                 read -rp "$prompt [y/N] " answer
                 [ "$answer" = y ] || exit 1
 
@@ -406,9 +509,9 @@ in
                     zfs clone "$clusterTarget" "$scratch"
                   else
                     zfs create "$scratch"
-                    restic-${cluster.name} restore "$clusterSnapshot:/${cluster.pool}/${cluster.name}" --target "/$scratch"
+                    restic-${cluster.name} restore --retry-lock 2h "$clusterSnapshot:/${cluster.pool}/${cluster.name}" --target "/$scratch"
                   fi
-                  pg-extract-db "/$scratch" ${d.postgres} > "/$scratch/db.sql" 9>&-
+                  pg-extract-db "/$scratch" ${d.postgres} > "/$scratch/db.sql"
                 ''}
                 if ! $undo; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
@@ -439,7 +542,9 @@ in
                 if $undo; then
                   zfs rollback -r "$target"
                 else
-                  restic-${d.name} restore "$snapshot:${path}" --target ${path}${lib.optionalString (!(opts ? exclude)) " --delete"}
+                  restic-${d.name} restore --retry-lock 2h "$snapshot:${path}" --target ${path}${
+                    lib.optionalString (!(opts ? exclude)) " --delete"
+                  }
                 fi
                 ${hook "restoreCommand"}${hook "backupCleanupCommand"}${lib.optionalString pg ''
                   ${run}/dropdb --if-exists --force ${d.postgres}
@@ -462,67 +567,39 @@ in
                 if $undo; then echo "Undone."; else echo "Restored."; fi
               '';
             };
+          # Waits this long for another restic process's lock on the shared repository - the
+          # exclusive one `maintenance` takes for `forget --prune` and `check` - instead of failing.
+          retryLock = [
+            "--retry-lock"
+            "2h"
+          ];
           runDir = "/run/restic-zfs-snapshot";
-          runInputs =
-            snapJobs:
-            [
-              config.systemd.package
-              pkgs.coreutils
-              pkgs.util-linux
-            ]
-            ++ lib.optional (snapJobs != [ ]) snapshotScript;
-          # A run's script: takes the lock (waits for it, or refuses), snapshots `snapJobs`, starts
-          # `units` in one transaction and waits for them, and releases the snapshots on exit.
-          # Leaves `failed` set to 1 if any unit failed, for the caller to finish with.
-          runText =
-            {
-              snapJobs,
-              units,
-              wait,
-            }:
-            ''
-              exec 9>${lockFile}
-              ${
-                if wait then
-                  "flock 9"
-                else
-                  ''
-                    if ! flock -n 9; then
-                      echo "a backup or restore is already running, try again once it's done" >&2
-                      exit 1
-                    fi
-                  ''
-              }
-              ${lib.optionalString (snapJobs != [ ]) ''
-                trap 'restic-zfs-snapshot release ${lib.escapeShellArgs snapJobs}' EXIT
-                restic-zfs-snapshot take ${lib.escapeShellArgs snapJobs} 9>&-
-              ''}
-              failed=0
-              systemctl start ${lib.escapeShellArgs units} || failed=1
-            '';
-          # `restic-zfs-snapshot take|release <dataset job>...` (root): `take` snapshots those
-          # datasets as `@restic-<unix time>` - one `zfs snapshot` per pool, so all of a pool's
-          # at the same instant - and points each job at its snapshot; `release` deletes them.
+          # `restic-zfs-snapshot take <dir> <dataset job>...` (root) snapshots those datasets as
+          # `@restic-<unix time>` - one `zfs snapshot` per pool, so all of a pool's at the same
+          # instant - and points each job at its snapshot in `<dir>`, a directory of the run's own:
+          # `<dir>/<job>` links to it, `<dir>/<job>.env` names it. `release <dir>` deletes them.
           #
           # Restic reads a snapshot, not the live dataset: files copied while a service writes them
           # (a database mid-transaction, a file mid-save) can't be restored torn, and a
-          # Postgres-backed dataset's files match the cluster's (`restoreScript`). Each job's
-          # service sees its snapshot mounted read-only at the dataset's own path (its
-          # `BindReadOnlyPaths`, below, through the `/run/restic-zfs-snapshot/<job>` link), so
-          # restic records the real paths, compares with the previous night's backup, and
-          # restores to the right place; the snapshot's name goes to restic as a tag
-          # (`<job>.env`).
+          # Postgres-backed dataset's files match the cluster's (`restoreScript`). The upload sees
+          # the snapshot mounted read-only at the dataset's own path (the nightly job's
+          # `BindReadOnlyPaths`, below; `backup-<job>`'s own mount namespace), so restic records
+          # the real paths, compares with the previous backup, and restores to the right place;
+          # the snapshot's name goes to restic as a tag.
           #
           # A dataset's `backupPrepareCommand` runs just before the snapshot and its
           # `backupCleanupCommand` just after, even if the snapshot fails. A dataset whose prepare
           # step fails isn't snapshotted, so its backup fails (with no link to mount) instead of
-          # uploading a snapshot of whatever state it was left in.
+          # uploading a snapshot of whatever state it was left in. One `take` at a time, from the
+          # first hook to the last (`snapshot.lock`): two runs' hooks never interleave (one's
+          # `save-on` during the other's snapshot), and each run's name is a different second.
           snapshotScript = pkgs.writeShellApplication {
             name = "restic-zfs-snapshot";
 
             runtimeInputs = [
               config.boot.zfs.package
               pkgs.coreutils
+              pkgs.util-linux
             ];
 
             text = ''
@@ -530,20 +607,25 @@ in
               declare -A prepare=(${hookArray "backupPrepareCommand"} )
               declare -A cleanup=(${hookArray "backupCleanupCommand"} )
               [ $# -ge 2 ] || {
-                echo "usage: restic-zfs-snapshot take|release <dataset job>..." >&2
+                echo "usage: restic-zfs-snapshot take <dir> <dataset job>... | release <dir>" >&2
                 exit 1
               }
               mode=$1
-              shift
-              for job in "$@"; do
-                if [ -z "''${dataset[$job]:-}" ]; then
-                  echo "restic-zfs-snapshot: $job isn't a backed-up dataset" >&2
-                  exit 1
-                fi
-              done
-              mkdir -p ${runDir}
+              dir=$2
+              shift 2
               case $mode in
                 take)
+                  for job in "$@"; do
+                    if [ -z "''${dataset[$job]:-}" ]; then
+                      echo "restic-zfs-snapshot: $job isn't a backed-up dataset" >&2
+                      exit 1
+                    fi
+                  done
+                  mkdir -p ${runDir}
+                  exec 9>${runDir}/snapshot.lock
+                  flock 9
+                  rm -rf "$dir"
+                  mkdir -p "$dir"
                   name=restic-$(date +%s)
                   declare -A snapshots=()
                   prepared=()
@@ -551,16 +633,15 @@ in
                   clean() {
                     for job in "''${prepared[@]}"; do
                       if [ -n "''${cleanup[$job]:-}" ]; then
-                        "''${cleanup[$job]}" || echo "restic-zfs-snapshot: $job's cleanup failed" >&2
+                        "''${cleanup[$job]}" 9>&- || echo "restic-zfs-snapshot: $job's cleanup failed" >&2
                       fi
                     done
                     prepared=()
                   }
                   trap clean EXIT
                   for job in "$@"; do
-                    rm -f "${runDir}/$job" "${runDir}/$job.env"
                     prepared+=("$job")
-                    if [ -n "''${prepare[$job]:-}" ] && ! "''${prepare[$job]}"; then
+                    if [ -n "''${prepare[$job]:-}" ] && ! "''${prepare[$job]}" 9>&-; then
                       echo "restic-zfs-snapshot: preparing $job failed, so it isn't snapshotted and its backup fails" >&2
                       continue
                     fi
@@ -574,18 +655,30 @@ in
                   done
                   clean
                   for job in "''${taken[@]}"; do
-                    ln -sfn "/''${dataset[$job]}/.zfs/snapshot/$name" "${runDir}/$job"
-                    echo "RESTIC_ZFS_SNAPSHOT=$name" > "${runDir}/$job.env"
+                    ln -sfn "/''${dataset[$job]}/.zfs/snapshot/$name" "$dir/$job"
+                    echo "RESTIC_ZFS_SNAPSHOT=$name" > "$dir/$job.env"
                   done
+                  # The next run's snapshots get a later second, so a different name and tag.
+                  while [ "restic-$(date +%s)" = "$name" ]; do sleep 0.1; done
                   ;;
                 release)
-                  for job in "$@"; do
-                    if [ -e "${runDir}/$job.env" ]; then
-                      name=$(cut -d= -f2 "${runDir}/$job.env")
-                      zfs destroy "''${dataset[$job]}@$name" || echo "restic-zfs-snapshot: couldn't delete ''${dataset[$job]}@$name" >&2
-                    fi
-                    rm -f "${runDir}/$job" "${runDir}/$job.env"
+                  for env in "$dir"/*.env; do
+                    [ -e "$env" ] || continue
+                    job=$(basename "$env" .env)
+                    name=$(cut -d= -f2 "$env")
+                    # An upload's mount namespace can outlive restic by a moment, keeping the
+                    # snapshot busy: unmount its automount and retry for a few seconds.
+                    for try in 1 2 3 4 5 6 7 8 9 10; do
+                      umount "/''${dataset[$job]}/.zfs/snapshot/$name" 2> /dev/null || true
+                      if zfs destroy "''${dataset[$job]}@$name" 2> /dev/null; then break; fi
+                      if [ "$try" = 10 ]; then
+                        echo "restic-zfs-snapshot: couldn't delete ''${dataset[$job]}@$name" >&2
+                      else
+                        sleep 1
+                      fi
+                    done
                   done
+                  rm -rf "$dir"
                   ;;
                 *)
                   echo "restic-zfs-snapshot: unknown mode $mode" >&2
@@ -660,6 +753,7 @@ in
                 # ... }: {...}` override (`optsFor`, above) or a `jobs` entry - meant for things
                 # like `backupPrepareCommand`/`backupCleanupCommand` - must not be able to silently
                 # reintroduce its own timer or its own `forget --prune`/`check`.
+                extraBackupArgs = opts.extraBackupArgs or [ ] ++ retryLock;
                 pruneOpts = [ ];
                 runCheck = false;
                 timerConfig = null;
@@ -685,6 +779,7 @@ in
               # `forget` groups snapshots by host and paths (its default), not by tag, so the
               # `restic-<time>` tag every dataset backup carries doesn't stop it from pruning.
               maintenance = {
+                checkOpts = retryLock;
                 environmentFile = config.age.secrets.${envSecretName}.path;
                 passwordFile = config.age.secrets.${passwordSecretName}.path;
 
@@ -700,7 +795,8 @@ in
                   "--keep-daily 7"
                   "--keep-weekly 4"
                   "--keep-monthly 6"
-                ];
+                ]
+                ++ retryLock;
 
                 repository = "b2:${bucket}:/";
                 runCheck = true;
@@ -714,7 +810,8 @@ in
             # that dataset's own restic-backups-<name>.service runs. Everything else - snapshots
             # before the jobs, released after them, `maintenance` (whose EXCLUSIVE repository lock
             # would conflict with a backup still using the shared one) last - is sequenced by the
-            # run's own script (`runText`), not by unit ordering.
+            # nightly run's own script (`restic-backups-daily`), not by unit ordering. Only that
+            # run starts these units: `backup-<job>` uploads from its own process instead.
             services =
               lib.listToAttrs (
                 map (
@@ -725,11 +822,11 @@ in
 
                     # Both fail the job when its run didn't snapshot its dataset.
                     serviceConfig = {
-                      BindReadOnlyPaths = [ "${runDir}/${d.name}:/${d.pool}/${d.name}" ];
+                      BindReadOnlyPaths = [ "${runDir}/nightly/${d.name}:/${d.pool}/${d.name}" ];
 
                       EnvironmentFile = lib.mkForce [
                         config.age.secrets.${envSecretName}.path
-                        "${runDir}/${d.name}.env"
+                        "${runDir}/nightly/${d.name}.env"
                       ];
                     };
                   }
@@ -737,11 +834,12 @@ in
               )
               // {
                 # The nightly run, from a single shared timer (`restic-backups-daily.timer`, not one
-                # per restic job - see `timerConfig = null` above): under the run lock, snapshots
-                # every backed-up dataset at one instant, runs every job at once, then
-                # `maintenance` once they're all done, whether or not they succeeded, so cleanup
-                # and verification still happen for whatever did. It waits for a manual backup or a
-                # restore that holds the lock, and fails if any job (or `maintenance`) did.
+                # per restic job - see `timerConfig = null` above): snapshots every backed-up dataset
+                # at one instant into its own `nightly` directory, runs every job at once, releases
+                # the snapshots, then runs `maintenance` whether or not the jobs succeeded, so
+                # cleanup and verification still happen for whatever did. It holds every dataset's
+                # lock shared until the jobs are done (waiting out a restore in progress), runs
+                # alongside any `backup-<job>`, and fails if any job (or `maintenance`) did.
                 #
                 # `restartIfChanged = false`: it runs for as long as the backups do, and a switch
                 # restarting it mid-run would release the snapshots under the running jobs. A
@@ -755,18 +853,32 @@ in
                     ExecStart = lib.getExe (
                       pkgs.writeShellApplication {
                         name = "restic-backups-daily";
-                        runtimeInputs = runInputs (map (d: d.name) targets);
 
-                        text =
-                          runText {
-                            snapJobs = map (d: d.name) targets;
-                            units = jobServices;
+                        runtimeInputs = [
+                          config.systemd.package
+                          pkgs.coreutils
+                          pkgs.util-linux
+                        ]
+                        ++ lib.optional (targets != [ ]) snapshotScript;
+
+                        text = ''
+                          ${lockText {
+                            jobs = map (d: d.name) targets;
+                            mode = "-s";
                             wait = true;
-                          }
-                          + ''
-                            systemctl start restic-backups-maintenance.service || failed=1
-                            exit "$failed"
-                          '';
+                            what = "restic-backups-daily";
+                          }}
+                          ${lib.optionalString (targets != [ ]) ''
+                            trap 'restic-zfs-snapshot release ${runDir}/nightly' EXIT
+                            restic-zfs-snapshot take ${runDir}/nightly ${lib.escapeShellArgs (map (d: d.name) targets)}
+                          ''}
+                          failed=0
+                          systemctl start ${lib.escapeShellArgs jobServices} || failed=1
+                          ${lib.optionalString (targets != [ ]) "restic-zfs-snapshot release ${runDir}/nightly"}
+                          for fd in "''${lockFds[@]}"; do exec {fd}>&-; done
+                          systemctl start restic-backups-maintenance.service || failed=1
+                          exit "$failed"
+                        '';
                       }
                     );
 

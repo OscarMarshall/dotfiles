@@ -272,8 +272,8 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 
 Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
 nightly timer — with its own snapshot, taken with the Postgres cluster's for a service that uses it — showing its log as
-it goes, and failing if the backup does. Only one backup or restore runs at a time: a manual one refuses while another
-is running, and the nightly one waits.
+it goes, and failing if the backup does. It runs alongside the nightly backup or another manual one, from its own
+snapshot, and only refuses while one of its datasets is being restored.
 
 ### Restoring
 
@@ -285,13 +285,14 @@ sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset
 sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
 ```
 
-It checks the snapshot exists and no backup or other restore is running (the nightly backup waits for it), and for a
-service with a Postgres database pulls that database out of the same night's cluster backup (by starting a throwaway
-Postgres on a scratch copy). Then it captures the current state (a ZFS snapshot, whose undo command it prints right
-away), stops the dataset's services, restores the files in place (deleting files the backup doesn't have, unless the
-dataset excludes some paths), loads the database back, and starts again whatever the stop took down. A dataset that
-keeps state outside itself declares a `restoreCommand` to put it back, and `restoreUnits` if the services to stop aren't
-the dataset's `units`. `restore-postgresql` puts back the whole cluster, stopping every service that uses it meanwhile.
+It checks the snapshot exists and nothing is backing up or restoring that dataset (a nightly backup due meanwhile waits
+for it), and for a service with a Postgres database pulls that database out of the same night's cluster backup (by
+starting a throwaway Postgres on a scratch copy). Then it captures the current state (a ZFS snapshot, whose undo command
+it prints right away), stops the dataset's services, restores the files in place (deleting files the backup doesn't
+have, unless the dataset excludes some paths), loads the database back, and starts again whatever the stop took down. A
+dataset that keeps state outside itself declares a `restoreCommand` to put it back, and `restoreUnits` if the services
+to stop aren't the dataset's `units`. `restore-postgresql` puts back the whole cluster, stopping every service that uses
+it meanwhile.
 
 `--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own
 auto-snapshot cleanup never touches them and each one keeps every block the dataset had at the time.
