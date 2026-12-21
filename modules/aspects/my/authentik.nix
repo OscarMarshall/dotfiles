@@ -23,8 +23,8 @@
     {
       # Authentik's Postgres DB (authentik-nix's `createDatabase`, on the root disk) is the only
       # copy of every account, passkey, and group membership - none of which is in this config.
-      # This dataset exists only to hold a dump of it (`postgres`, backup.nix) for the offsite
-      # backup.
+      # This dataset holds nothing itself: its `postgres` gives it `restore-authentik`, which puts
+      # that database back from the cluster's offsite backup (backup.nix).
       dataset = {
         backup.restoreUnits = [
           "authentik"

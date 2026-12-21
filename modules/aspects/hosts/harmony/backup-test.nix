@@ -1,0 +1,257 @@
+# Drives harmony's real generated `backup-<job>` and `restore-<dataset>` scripts (my.backup,
+# backup.nix) against real ZFS and Postgres in a VM, with a local restic repository standing in for
+# B2: two backups of the same datasets at once, each from its own atomic snapshots; Ctrl-C on
+# `backup-<job>` only detaching; a restore by snapshot ID (files and database from the same
+# instant), its `--undo`, a whole-cluster restore; a restore refusing while a backup of its dataset
+# runs; and the nightly run (`restic-backups-daily`'s own script) over every harmony dataset.
+#
+# The VM's own stand-ins: a pool named like harmony's, holding every dataset harmony backs up (empty
+# but Paperless's and Postgres's), Postgres with the same extensions, units named like the ones the
+# restore scripts stop and start, a `maintenance` that only records it ran, and a restic job per
+# harmony job - with harmony's own backup arguments and snapshot mounts, so the nightly run's
+# directory is checked against what the jobs read - whose `restic` waits while /run/hold exists, to
+# hold a backup mid-upload. logseq's hook stops a unit the VM doesn't have, so it fails, which leaves
+# that dataset unbacked-up while the rest go on, as on a host.
+{ config, ... }: {
+  perSystem =
+    { lib, pkgs, ... }:
+    let
+      harmony = config.flake.nixosConfigurations.harmony.config;
+      # Every restic job harmony's nightly run starts, but `maintenance`.
+      jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
+      nightly = pkgs.writeShellScriptBin "harmony-nightly" "exec ${harmony.systemd.services.restic-backups-daily.serviceConfig.ExecStart}";
+      script =
+        name: lib.findFirst (p: (p.name or "") == name) (throw "no ${name} on harmony") harmony.environment.systemPackages;
+    in
+    {
+      checks.harmony-backups = pkgs.testers.runNixOSTest {
+        name = "harmony-backups";
+
+        nodes.machine = {
+          boot = {
+            supportedFilesystems = [ "zfs" ];
+            zfs.forceImportRoot = false;
+          };
+
+          environment.systemPackages =
+            map script [
+              "backup-paperless"
+              "restore-paperless"
+              "restore-postgresql"
+            ]
+            ++ [
+              nightly
+              pkgs.jq
+            ];
+
+          networking.hostId = "8425e349";
+
+          services = {
+            postgresql = {
+              enable = true;
+              package = pkgs.postgresql_19;
+              dataDir = "/metalminds/postgresql/19";
+              ensureDatabases = [ "paperless" ];
+
+              ensureUsers = [
+                {
+                  ensureDBOwnership = true;
+                  name = "paperless";
+                }
+              ];
+
+              extensions = ps: [
+                ps.pgvector
+                ps.vectorchord
+              ];
+
+              settings.shared_preload_libraries = "vchord.so";
+            };
+
+            restic.backups = lib.mapAttrs (_: job: {
+              inherit (job) extraBackupArgs paths;
+
+              package = pkgs.writeShellScriptBin "restic" ''
+                if [ "$1" = backup ]; then while [ -e /run/hold ]; do sleep 0.2; done; fi
+                exec ${lib.getExe pkgs.restic} "$@"
+              '';
+
+              initialize = true;
+              passwordFile = "${pkgs.writeText "restic-password" "test"}";
+              repository = "/var/lib/restic-repo";
+              timerConfig = null;
+            }) jobs;
+          };
+
+          systemd = {
+            services =
+              lib.genAttrs [ "paperless-consumer" "paperless-scheduler" "paperless-task-queue" "paperless-web" ] (_: {
+                after = [ "postgresql.target" ];
+                requires = [ "postgresql.target" ];
+                serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+              })
+              // lib.mapAttrs' (
+                name: _:
+                lib.nameValuePair "restic-backups-${name}" {
+                  serviceConfig = {
+                    inherit (harmony.systemd.services."restic-backups-${name}".serviceConfig) BindReadOnlyPaths;
+
+                    # Without harmony's B2 credentials.
+                    EnvironmentFile =
+                      lib.filter (lib.hasPrefix "/run/restic-zfs-snapshot/")
+                        harmony.systemd.services."restic-backups-${name}".serviceConfig.EnvironmentFile;
+                  };
+                }
+              ) jobs
+              // {
+                # Started by the test, once the pool exists.
+                postgresql.wantedBy = lib.mkForce [ ];
+
+                restic-backups-maintenance.serviceConfig = {
+                  ExecStart = "${pkgs.coreutils}/bin/touch /run/maintenance-ran";
+                  Type = "oneshot";
+                };
+              };
+
+            targets.postgresql.wantedBy = lib.mkForce [ ];
+          };
+
+          virtualisation = {
+            emptyDiskImages = [ 4096 ];
+            memorySize = 3072;
+          };
+        };
+
+        testScript = ''
+          def psql(db, sql):
+              return machine.succeed(f"sudo -u postgres psql -Atq -d {db} -c \"{sql}\"").strip()
+
+          def state(expected):
+              assert machine.succeed("cat /metalminds/paperless/file").strip() == expected
+              assert psql("paperless", "select v from t") == expected, psql("paperless", "select v from t")
+
+          def write(v):
+              machine.succeed(f"echo {v} > /metalminds/paperless/file")
+              psql("paperless", f"update t set v = '{v}'")
+
+          machine.wait_for_unit("multi-user.target")
+          machine.succeed(
+              "zpool create -O mountpoint=/metalminds metalminds /dev/vdb",
+              "zfs create metalminds/paperless",
+          *[f"zfs create metalminds/{name}" for name in ${
+            builtins.toJSON (
+              lib.filter (
+                n:
+                !(lib.elem n [
+                  "paperless"
+                  "postgresql"
+                ])
+              ) (lib.attrNames jobs)
+            )
+          }],
+              "zfs create -o recordsize=16K -o special_small_blocks=16K metalminds/postgresql",
+              "install -d -o postgres -g postgres -m 700 /metalminds/postgresql/19",
+              "systemctl start postgresql.target paperless-web paperless-consumer paperless-scheduler paperless-task-queue",
+          )
+          psql("paperless", "create extension vchord cascade")
+          psql("paperless", "create table t (v text, e vector(3))")
+          psql("paperless", "alter table t owner to paperless")
+          psql("paperless", "insert into t values ('v1', '[1,2,3]')")
+          psql("paperless", "create index on t using vchordrq (e vector_l2_ops)")
+          machine.succeed("echo v1 > /metalminds/paperless/file")
+          machine.succeed("restic-paperless init")
+
+          def run_dirs():
+              return machine.succeed("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null || true").split()
+
+          def env(d, job):
+              return machine.succeed(f"cut -d= -f2 {d}/{job}.env").strip()
+
+          with subtest("two runs at once: own snapshots, one instant each, distinct tags; Ctrl-C only detaches"):
+              machine.succeed("touch /run/hold")
+              machine.succeed("systemd-run --unit=client $(command -v backup-paperless)")
+              machine.wait_until_succeeds("ls /run/restic-zfs-snapshot/backup-paperless-*/postgresql.env", timeout=60)
+              [d1] = run_dirs()
+              name1 = env(d1, "paperless")
+              assert name1 == env(d1, "postgresql")
+              txg = machine.succeed(f"zfs get -H -o value createtxg metalminds/paperless@{name1} metalminds/postgresql@{name1}").split()
+              assert txg[0] == txg[1], txg
+              write("v2")
+              machine.succeed("echo extra > /metalminds/paperless/extra")
+              # A second backup of the same datasets runs alongside, from its own snapshots.
+              machine.succeed("systemd-run --unit=client2 $(command -v backup-paperless)")
+              machine.wait_until_succeeds("[ $(ls -d /run/restic-zfs-snapshot/backup-paperless-*/postgresql.env | wc -l) = 2 ]", timeout=60)
+              [d2] = [d for d in run_dirs() if d != d1]
+              name2 = env(d2, "paperless")
+              assert name2 != name1, (name1, name2)
+              # Ctrl-C on the first client: only the watching stops.
+              machine.succeed("systemctl kill -s INT client")
+              machine.wait_until_fails("systemctl is-active client")
+              machine.succeed(f"zfs list metalminds/paperless@{name1}")
+              machine.succeed("rm /run/hold")
+              machine.wait_until_fails("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null | grep -q .", timeout=120)
+              machine.wait_until_fails("systemctl is-active client2")
+              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              for name, expected in [(name1, "v1"), (name2, "v2")]:
+                  sid = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/paperless --tag {name} | jq -r '.[0].short_id'").strip()
+                  out = machine.succeed(f"restic-paperless dump {sid} /metalminds/paperless/file").strip()
+                  assert out == expected, (name, out)
+                  assert machine.succeed(f"restic-postgresql snapshots --json --path /metalminds/postgresql --tag {name} | jq length").strip() == "1"
+              sid1 = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/paperless --tag {name1} | jq -r '.[0].short_id'").strip()
+              machine.fail(f"restic-paperless dump {sid1} /metalminds/paperless/extra")
+
+          with subtest("restore-paperless: files and database from the backup, extra files gone"):
+              machine.succeed(f"echo y | restore-paperless {sid1} >&2")
+              state("v1")
+              machine.fail("test -e /metalminds/paperless/extra")
+              machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
+              assert psql("paperless", "select count(*) from pg_indexes where tablename = 't'") == "1"
+              machine.fail("zfs list -H -o name | grep restore-scratch")
+
+          with subtest("restore-paperless --undo: back to before the restore"):
+              machine.succeed("echo y | restore-paperless --undo >&2")
+              state("v2")
+              machine.succeed("test -e /metalminds/paperless/extra")
+              machine.fail("zfs list -H -t snapshot -o name | grep pre-restore")
+
+          with subtest("backup-paperless, then restore-postgresql: the whole cluster, apps restarted"):
+              write("v3")
+              machine.succeed("backup-paperless >&2")
+              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              write("v4")
+              machine.succeed("echo y | restore-postgresql >&2")
+              assert psql("paperless", "select v from t") == "v3"
+              machine.succeed("systemctl is-active postgresql paperless-web paperless-consumer")
+
+          with subtest("a restore refuses while a backup of its dataset runs, and changes nothing"):
+              machine.succeed("touch /run/hold")
+              machine.succeed("systemd-run --unit=client3 --collect $(command -v backup-paperless)")
+              machine.wait_until_succeeds("ls /run/restic-zfs-snapshot/backup-paperless-*/paperless.env", timeout=60)
+              snaps = "zfs list -H -t snapshot -o name | grep -v @restic-"
+              before = machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
+              out = machine.fail("echo y | restore-paperless 2>&1")
+              assert "is being backed up or restored" in out, out
+              assert before == machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
+              machine.succeed("rm /run/hold")
+              machine.wait_until_fails("systemctl is-active client3", timeout=120)
+              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+
+          with subtest("the nightly run: every dataset at one instant, each job from it, then maintenance"):
+              write("v5")
+              machine.execute("harmony-nightly >&2")
+              machine.succeed("test -e /run/maintenance-ran")
+              tags = set()
+              for name in ["paperless", "postgresql", "minecraft-worlds", "documents"]:
+                  out = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/{name} | jq -r 'map(.tags[0]) | last'").strip()
+                  tags.add(out)
+              assert len(tags) == 1 and None not in tags, tags
+              assert machine.succeed("restic-paperless dump --path /metalminds/paperless latest /metalminds/paperless/file").strip() == "v5"
+              # logseq's hook stops a unit the VM doesn't have, so it fails: no snapshot, no backup, and the
+              # run carries on with every other dataset.
+              assert machine.succeed("restic-paperless snapshots --json --path /metalminds/logseq | jq length").strip() == "0"
+              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              machine.fail("test -e /run/restic-zfs-snapshot/nightly")
+        '';
+      };
+    };
+}

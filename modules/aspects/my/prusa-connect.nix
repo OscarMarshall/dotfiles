@@ -37,10 +37,6 @@ in
         inherit name;
         group = "prusa-connect";
         pool = "metalminds";
-        # The server writes its SQLite databases (config.d/authz.db, config.d/history.db, each
-        # extension's database.sqlite) constantly while printers report in - backup.nix's `sqlite`
-        # copies them safely before each backup.
-        sqlite = "prusa-connect";
         units = [ "prusa-connect" ];
         user = "prusa-connect";
       };

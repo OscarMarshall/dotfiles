@@ -23,7 +23,7 @@
     {
       # Dawarich's ActiveStorage files (uploaded imports, generated exports, raw-data archives) and
       # the `imports/watched` drop folder. The location history itself is in Postgres (outside the
-      # dataset), so `postgres` dumps it in for the offsite backup (backup.nix).
+      # dataset); `postgres` restores it with these files, from the same instant (backup.nix).
       dataset = {
         inherit units;
         group = "dawarich";

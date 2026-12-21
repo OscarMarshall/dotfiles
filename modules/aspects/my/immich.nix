@@ -20,10 +20,8 @@ in
       dataset = {
         # Immich's blobs live in this dataset but its Postgres DB (services.immich.database,
         # default-enabled, database name "immich") doesn't - a files-only backup would lose all
-        # metadata/albums/faces without it, so `postgres` dumps it in for the offsite backup
-        # (backup.nix). Into `.backup/` (hidden): Immich only scans this location via its own upload
-        # workflow, not as an External Library import path, so a dotfile here is never treated as
-        # media - but hidden anyway, in case that ever changes.
+        # metadata/albums/faces without it, so `postgres` restores it with these files, from the
+        # same instant (backup.nix).
         group = "immich";
         guestAccess = true;
         name = "pictures";
@@ -79,8 +77,8 @@ in
               # Immich's own nightly `pg_dumpall` (into the media dataset's `backups/`) runs the
               # client matching the server's major, from `/usr/lib/postgresql/<major>` inside the
               # image - and Immich's base image (as of Noodle v5.11.1) only ships clients 14-18, so
-              # on Postgres 19 every run would fail. The offsite restic job's own nightly dump
-              # (`dataset.backup` above) still covers the database. Re-enable once the
+              # on Postgres 19 every run would fail. The offsite backup of the whole cluster
+              # (postgresql.nix) still covers the database. Re-enable once the
               # gallery-server image ships `postgresql-client-19` (immich-app/base-images'
               # server/Dockerfile).
               backup.database.enabled = false;

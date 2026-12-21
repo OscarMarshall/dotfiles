@@ -23,7 +23,8 @@
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
-        # `postgres` dumps it in for the offsite backup (backup.nix). `library/` and `cache/` are
+        # `postgres` restores it with these files, from the same instant (backup.nix). `library/`
+        # and `cache/` are
         # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
         # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
         backup.exclude = [

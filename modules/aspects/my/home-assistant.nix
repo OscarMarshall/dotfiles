@@ -14,7 +14,7 @@ in
       # that's a real risk).
       dataset = {
         # The recorder's history lives in the shared Postgres (database "hass", below), not this
-        # dataset - `postgres` dumps it in for the offsite backup (backup.nix).
+        # dataset - `postgres` restores it with these files, from the same instant (backup.nix).
         group = "hass";
         name = "home-assistant";
         pool = "metalminds";

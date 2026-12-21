@@ -69,37 +69,14 @@
       ];
 
       # wrangler's local runtime keeps every graph in SQLite (D1 + Durable Objects) plus files (R2)
-      # under `state/` - the only copy of the synced graphs on the server side. Copying live SQLite
-      # can tear it, so the backup stops the worker for the few seconds a local copy takes, then
-      # backs up only that copy (same idea as headscale.nix's `.backup` of its live DB). Not
-      # backup.nix's `sqlite`: the graphs' blob files have to match their SQLite, so everything is
-      # copied while the worker is stopped.
+      # under `state/` - the only copy of the synced graphs on the server side. The backup reads a
+      # ZFS snapshot (backup.nix), but the graphs' blob files have to match their SQLite, which
+      # an instant mid-sync wouldn't guarantee, so the worker is stopped for the moment the
+      # snapshot takes.
       dataset = {
         backup = { config, ... }: {
-          backupCleanupCommand = "rm -rf ${dataDir}/.backup";
-
-          backupPrepareCommand = ''
-            set -e
-            ${config.systemd.package}/bin/systemctl stop logseq-sync-worker.service
-            trap '${config.systemd.package}/bin/systemctl start logseq-sync-worker.service' EXIT
-            rm -rf ${dataDir}/.backup
-            cp -a ${dataDir}/state ${dataDir}/.backup
-          '';
-
-          # The rest of `dataDir` is the launcher's symlink farm into the Nix store.
-          exclude = [ "${dataDir}/state" ];
-
-          # For `restore-logseq` (backup.nix): the restored copy back in place of `state/`. Checked
-          # first, so a snapshot without a copy can't wipe the live graphs. `cp -a` above kept the
-          # `logseq` owner, so a plain `mv` is enough.
-          restoreCommand = ''
-            if [ ! -d ${dataDir}/.backup ]; then
-              echo "this snapshot has no copy of ${dataDir}/state" >&2
-              exit 1
-            fi
-            rm -rf ${dataDir}/state
-            mv ${dataDir}/.backup ${dataDir}/state
-          '';
+          backupCleanupCommand = "${config.systemd.package}/bin/systemctl start logseq-sync-worker.service";
+          backupPrepareCommand = "${config.systemd.package}/bin/systemctl stop logseq-sync-worker.service";
         };
 
         group = "logseq";
