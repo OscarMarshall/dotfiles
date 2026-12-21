@@ -116,14 +116,26 @@
         # filesystem that the real mount then silently shadows once it happens - permissions on the
         # actual dataset never change. Ordering this after `zfs-import.target` instead (needed
         # either way, to create a dataset that doesn't exist yet - there's no mount for
-        # `RequiresMountsFor` to wait on until AFTER we've created it) sidesteps that entirely.
+        # `RequiresMountsFor` to wait on until AFTER we've created it) sidesteps that - and after
+        # `zfs-mount.service` too: the pools are imported with `-N` (nothing mounted), so without
+        # it this could still run against the bare mountpoint directory on the root disk (copying
+        # `migrateFrom` there, chowning the wrong directory), or `zfs create` a dataset whose
+        # mount the parent's later mount then hides.
         ensureDatasetService = d: {
           name = "zfs-dataset-${d.pool}-${d.name}";
 
           value = {
-            after = [ "zfs-import.target" ];
+            after = [
+              "zfs-import.target"
+              "zfs-mount.service"
+            ];
+
             description = "Ensure ZFS dataset ${d.pool}/${d.name} exists";
-            requires = [ "zfs-import.target" ];
+
+            requires = [
+              "zfs-import.target"
+              "zfs-mount.service"
+            ];
 
             serviceConfig = {
               ExecStart = pkgs.writeShellScript "ensure-zfs-dataset-${d.pool}-${d.name}" (
