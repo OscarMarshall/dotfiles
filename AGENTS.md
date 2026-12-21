@@ -461,17 +461,17 @@ name, and `restic-zfs-snapshot-release` deletes them once every job is done. A d
 restore torn, so there's no dump or SQLite copy step: SQLite and the Postgres cluster (the `postgresql` dataset, backed
 up whole) recover from a snapshot as after a power cut. `backup` on a `dataset` record only carries settings - restic
 job options like romm.nix's `backup.exclude`, `backupPrepareCommand`/`backupCleanupCommand` (run just before and after
-the snapshot, e.g. minecraft-servers.nix's world quiescing, or headscale.nix copying in state kept on the root disk; a
-dataset whose prepare step fails isn't snapshotted, so its job fails), and `restoreCommand`/`restoreUnits` - as an
-attribute set or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones; `backup = true/false` and the old
-`sqlite` field fail evaluation, and so does a dataset nested inside another (its parent's snapshot wouldn't hold it). A
-dataset whose service keeps its Postgres database in the shared cluster sets `postgres = "<database>";`: its restore
-puts that database back from the cluster backup with the same `restic-<time>` tag, and evaluation fails if the database
-isn't owned by a same-named role (`ensureDBOwnership`) or the cluster's directory isn't a backed-up dataset. See the
-shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects
-every such dataset on a host into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares
-via the `b2` terranix provider (30-day Object Lock retention - see that file's own comments for why the restic prune
-policy has to cover at least that window).
+the snapshot, e.g. minecraft-servers.nix's world quiescing, or logseq-server.nix stopping its sync worker; a dataset
+whose prepare step fails isn't snapshotted, so its job fails), and `restoreCommand`/`restoreUnits` - as an attribute set
+or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones; `backup = true/false` and the old `sqlite` field
+fail evaluation, and so does a dataset nested inside another (its parent's snapshot wouldn't hold it). A dataset whose
+service keeps its Postgres database in the shared cluster sets `postgres = "<database>";`: its restore puts that
+database back from the cluster backup with the same `restic-<time>` tag, and evaluation fails if the database isn't
+owned by a same-named role (`ensureDBOwnership`) or the cluster's directory isn't a backed-up dataset. See the shape
+documented at the top of `modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`) collects every such
+dataset on a host into a `services.restic.backups` job against a Backblaze B2 bucket, which it also declares via the
+`b2` terranix provider (30-day Object Lock retention - see that file's own comments for why the restic prune policy has
+to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a
