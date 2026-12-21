@@ -10,7 +10,7 @@
     {
       # qBittorrent instances themselves are added through qui's own UI (stored in its SQLite
       # database under /var/lib/qui, not its TOML config), so there's nothing to wire up from the
-      # `torrent-client` quirk here - point it at qbittorrent.nix's `namespaceAddress`:8080
+      # `torrent-client` attribute here - point it at qbittorrent.nix's `namespaceAddress`:8080
       # (192.168.15.1:8080), with no credentials needed: qui connects from the default namespace's
       # side of the veth/bridge pair, already inside qBittorrent's `AuthSubnetWhitelist`.
       nixos = { config, ... }: {

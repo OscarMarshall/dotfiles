@@ -22,7 +22,7 @@ let
       name = "bookshelf-${instance}";
     in
     {
-      # The `dataset` quirk (zfs.nix) aggregates across contributors, so this instance contributes
+      # The `dataset` attribute (zfs.nix) aggregates across contributors, so this instance contributes
       # a LIST: its own `/config` dataset, AND the `/books` one shared with the OTHER Bookshelf
       # instance - both instances declare the exact same `books` entry (harmless: `ensureDatasetService`
       # only reads `pool`/`name`/`user`/`group`, identical either way, so the resulting
@@ -257,7 +257,7 @@ let
       # profile of each, at id 1. Adjust (or import) if that's no longer true by the time this
       # applies.
       #
-      # The qBittorrent download client below is built from the `torrent-client` quirk
+      # The qBittorrent download client below is built from the `torrent-client` attribute
       # (torrent-client.nix) - qbittorrent.nix is the one place that knows its real connection
       # details; this aspect just picks the entry and formats it into the
       # `readarr_download_client_qbittorrent` shape (`book_category` is Readarr's own field name
@@ -304,7 +304,7 @@ let
       # marks a download "done" (this instance's containerized Readarr process runs as a UID with no
       # real access to qbittorrent.nix's dataset - confirmed live via `/proc/<pid>/status`, since its
       # base image's own entrypoint drops whatever supplementary group `--group-add` requested).
-      # Solved centrally in zfs.nix's `dataset` quirk (its own `aclUsers` field comment has the full
+      # Solved centrally in zfs.nix's `dataset` attribute (its own `aclUsers` field comment has the full
       # story) rather than by avoiding hardlinks here. Every field below has been reconciled against
       # this instance's own actual live settings (via `tofu plan` after importing), then further
       # aligned with radarr.nix's/sonarr.nix's identical resources on a few fields that had drifted

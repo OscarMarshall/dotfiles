@@ -3,7 +3,7 @@
 # On tensoon `/` is tmpfs and `/home` is a btrfs subvolume reset to an empty snapshot on every
 # boot (see rollback-home below and modules/aspects/hosts/tensoon/disk.nix). Everything that must
 # survive a reboot is bind-mounted (or symlinked) from `/persist`. Nothing is listed here: each
-# aspect declares its own paths via the `preserve` quirk (modules/aspects/my/preserve.nix), merged
+# aspect declares its own paths via the `preserve` attribute (modules/aspects/my/preserve.nix), merged
 # in below.
 { inputs, ... }: {
   # preservation's flake takes no inputs (the module uses the consumer's pkgs), so there is no
@@ -69,12 +69,15 @@
       imports = [
         inputs.preservation.nixosModules.default
 
-        # Fold in every `preserve` quirk contribution (modules/aspects/my/preserve.nix): system
+        # Fold in every `preserve` attribute contribution (modules/aspects/my/preserve.nix): system
         # paths from host-scoped aspects land here directly, per-user home paths from
-        # homeManager aspects arrive via the `expose-preserve` pipe policy. Each entry is
-        # already a `preserveAt."/persist"` fragment, so a bare mkMerge is the whole consumer.
-        # `mkMerge [ ]` (no producers) is a no-op, so this stays inert until an aspect opts in.
-        { preservation.preserveAt."/persist" = lib.mkMerge preserve; }
+        # homeManager aspects arrive via `den.batteries.user-attributes` (modules/aspects/defaults.nix).
+        # Each entry is already a `preserveAt."/persist"` fragment, so a mkMerge is the whole
+        # consumer. `lib.unique` because that battery delivers a value once per origin: an aspect
+        # the host includes and `den.batteries.host-aspects` also projects onto a user (e.g.
+        # my.noctalia) arrives from both, as identical fragments. `mkMerge [ ]` (no producers) is a
+        # no-op, so this stays inert until an aspect opts in.
+        { preservation.preserveAt."/persist" = lib.mkMerge (lib.unique preserve); }
       ];
 
       # preservation forces systemd-in-initrd, which makes agenix decrypt during

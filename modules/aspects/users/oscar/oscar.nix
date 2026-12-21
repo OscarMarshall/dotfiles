@@ -53,13 +53,13 @@ in
     in
     {
       includes = [
-        (den._.user-shell "fish")
+        (den.batteries.user-shell "fish")
         (my.git {
           inherit name;
           email = "3111765+OscarMarshall@users.noreply.github.com";
         })
         (my.logseq { cli-only = !(scope.graphical or false); })
-        den._.primary-user
+        den.batteries.primary-user
         my.bat
         my.claude
         my.direnv

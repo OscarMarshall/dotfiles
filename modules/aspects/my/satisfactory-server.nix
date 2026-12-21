@@ -10,7 +10,7 @@ in
       # has the others.
       backup.exclude = [ "/metalminds/satisfactory-server/gamefiles" ];
       # Owned by the same dedicated `satisfactory-server` user/group declared below (matching the
-      # container's own PUID/PGID) - zfs.nix's generic `dataset`-quirk consumer chowns it once
+      # container's own PUID/PGID) - zfs.nix's generic `dataset`-attribute consumer chowns it once
       # created, and `units` orders this container after that.
       group = "satisfactory-server";
       name = "satisfactory-server";

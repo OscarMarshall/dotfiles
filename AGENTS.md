@@ -22,7 +22,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
 - **`flake.nix`**: Auto-generated flake file (DO NOT EDIT - regenerated via `nix run .#write-flake`)
 - **`modules/`**: Flake-parts modules auto-imported via import-tree
   - **`agenix-rekey.nix`**: Imports `agenix-rekey.flakeModule` for per-host secret rekeying
-  - **`den.nix`**: Defines all hosts and homes with their aspect assignments
+  - **`den.nix`**: Defines all hosts, and each user once (`den.users.<name>.hosts` names the hosts they're on)
+  - **`attribute-record.nix`**: Provides `attributeRecord`, the Den attribute type `dataset` and `virtual-host` use
   - **`dendritic.nix`**: Dendritic flake module configuration
   - **`inputs.nix`**: Common flake input declarations (inputs can be declared in any module)
   - **`namespace.nix`**: Creates the `my` aspects namespace
@@ -98,7 +99,6 @@ Each host has its own aspect (e.g., `den.aspects.harmony`) that declares:
 
 - Which `my.*` aspects to include (services, features, etc.)
 - Host-specific NixOS configuration
-- Which users have accounts on the host
 - Hardware configuration (via `hardware-configuration.nix` for NixOS hosts)
 
 Example: `modules/aspects/hosts/harmony/harmony.nix` includes aspects like nginx, minecraft-servers, qbittorrent, etc.
@@ -108,6 +108,9 @@ Example: `modules/aspects/hosts/harmony/harmony.nix` includes aspects like nginx
 Each user has their own aspect (e.g., `den.aspects.oscar`) that declares:
 
 - User display name via `user.description`
+
+Which hosts a user has an account on is declared once, in `modules/den.nix` (`den.users.<name>.hosts`).
+
 - User-specific Home Manager configuration
 - Desktop applications (when on graphical hosts via direct `host.graphical` checks)
 
@@ -169,9 +172,9 @@ The **tensoon** laptop (x86_64-linux) includes:
   greetd session
 - **Disk**: disko-managed LUKS + btrfs layout with an ephemeral (`tmpfs`) root; `my.preservation` bind-mounts/symlinks
   everything that must survive a reboot from `/persist`. It lists no paths itself: each aspect declares the state it
-  owns through the `preserve` quirk (`modules/aspects/my/preserve.nix`), and core OS state comes from `defaults.nix`;
-  both LUKS containers can also be unlocked with a FIDO2-enrolled YubiKey (`my.yubikey` provides the pcscd smartcard
-  interface)
+  owns through the `preserve` attribute (`modules/aspects/my/preserve.nix`), and core OS state comes from
+  `defaults.nix`; both LUKS containers can also be unlocked with a FIDO2-enrolled YubiKey (`my.yubikey` provides the
+  pcscd smartcard interface)
 - **Applications**: Ghostty, Zen Browser, Discord, Steam
 
 ## Building and Deploying
@@ -258,7 +261,15 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   need conditional logic based on host properties (`host.graphical`, etc.)
 - **Host routing**: Use `<host>.provides.<user>` and `<user>.provides.<host>` for bidirectional config
 - **Conditional config**: Use `lib.optionals (host.<flag> or false) [ ... ]` / `lib.mkIf` for conditional config
-- **Taking parameters**: Use `den.lib.take.exactly` or `den.lib.take.atLeast` to extract specific context parameters
+- **Taking parameters**: Declare the context arguments an aspect needs in its function signature (`{ host, ... }:`,
+  `{ host, user, ... }:`). `den.lib.take.*` and `den.lib.parametric` are deprecated pass-throughs since Den 0.12
+- **Attributes**: Data one aspect produces for others to consume (not class config) is a Den attribute: declare
+  `den.attributes.<name>` with a `description` and a `type` (one entry's type, not the list's; `attributeRecord` from
+  `modules/attribute-record.nix` for records whose readers test optional fields with `?`), emit it as an aspect key
+  (`virtual-host = { ... };`), read it as a class-module argument (`{ virtual-host, ... }:`). A user-scope value reaches
+  the host only through `den.batteries.user-attributes`, which `defaults.nix` sets up for `preserve` alone: add a new
+  attribute to that `attributes` list if user aspects emit it, or it never reaches the host (no error). "Quirks" is the
+  old name; `den.quirks` is an alias
 - **`secrets` class**: Use in host/user/service aspects to declare secrets — preferred over setting `age.secrets`
   directly. Forwarded into `age.secrets` on all platforms (NixOS, Home Manager) by `defaults.nix`. Example:
   `secrets.my-secret.rekeyFile = ../../../secrets/my-secret.age;`
@@ -352,7 +363,7 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 
 1. Create directory `modules/aspects/users/<username>/`
 2. Add `<username>.nix` with user aspect definition
-3. Include user in host declarations in `modules/den.nix`
+3. Declare the user in `modules/den.nix` under `den.users.<username>.hosts`, listing the hosts they have an account on
 
 ### Modifying Flake Inputs
 
@@ -368,7 +379,8 @@ Den aspects receive context parameters like:
 - `user`: User information (userName, aspect name)
 - `home`: Home configuration (stateVersion)
 
-Use `den.lib.take.exactly` or `den.lib.take.atLeast` to extract specific context parameters safely.
+An aspect receives them by naming them in its function signature (`{ host, user, ... }:`); one that names a parameter
+its context doesn't provide simply doesn't apply there.
 
 ### Working with Secrets (agenix-rekey)
 

@@ -8,7 +8,7 @@ in
     }:
     { host, ... }: {
       # Owned by Home Assistant's own native NixOS service user/group (`hass`, hardcoded by
-      # upstream's module rather than exposed as an option) - zfs.nix's generic `dataset`-quirk
+      # upstream's module rather than exposed as an option) - zfs.nix's generic `dataset`-attribute
       # consumer chowns it once created, and `units` orders the `home-assistant` unit after that
       # (avoids it starting before this exists/is mounted - see immich.nix's own comment on why
       # that's a real risk).

@@ -19,7 +19,7 @@ in
     { host, ... }: {
       # Owned by a dedicated `seerr` system user/group (declared below, in `nixos` - Seerr's own
       # NixOS module runs it under `DynamicUser` instead, which has no fixed name/id to chown a
-      # dataset to ahead of time, so this aspect overrides that) - zfs.nix's generic `dataset`-quirk
+      # dataset to ahead of time, so this aspect overrides that) - zfs.nix's generic `dataset`-attribute
       # consumer creates it if missing and re-chowns it (`chown -R`) on every activation, and `units`
       # orders `seerr.service` after that (same reasoning as radarr.nix's/paperless.nix's own
       # `dataset` fields) - a stable NAME is enough here precisely because the chown re-runs every

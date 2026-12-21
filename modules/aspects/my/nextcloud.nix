@@ -318,7 +318,7 @@
         name = "nextcloud";
 
         # Deliberately no `port` — Nextcloud is PHP-FPM, not a plain HTTP service to
-        # proxy_pass to. The quirk emits only forceSSL/enableACME for this vhost, and
+        # proxy_pass to. The attribute emits only forceSSL/enableACME for this vhost, and
         # Nextcloud's own module below supplies its `locations`/`root`, merging cleanly.
         #
         # Requests the matching OAuth2 Provider + Application from Authentik (authentik.nix) - see
