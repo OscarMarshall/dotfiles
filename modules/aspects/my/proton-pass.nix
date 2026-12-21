@@ -10,7 +10,7 @@ let
 in
 {
   my.proton-pass = { user, ... }: {
-    includes = [ (den._.unfree [ "proton-pass-cli" ]) ];
+    includes = [ (den.batteries.unfree [ "proton-pass-cli" ]) ];
 
     homeManager = {
       home.sessionVariables.PROTON_PASS_LINUX_KEYRING = linuxKeyProvider;

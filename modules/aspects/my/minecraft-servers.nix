@@ -53,7 +53,7 @@
     in
     {
       includes = [
-        (den._.unfree [
+        (den.batteries.unfree [
           "minecraft-server"
           "neoforge"
         ])
@@ -254,7 +254,7 @@
 
             # Static files on the world's own hostname - it already has an A record (`terranix`
             # below) pointing here, and nginx.nix supplies the ACME/TLS defaults. Set directly rather
-            # than through the `virtual-host` quirk, which would also add a Homepage tile and an
+            # than through the `virtual-host` attribute, which would also add a Homepage tile and an
             # Authentik application; the pack has to stay public anyway, since packwiz-installer
             # can't sign in.
             nginx.virtualHosts = lib.mapAttrs' (
@@ -300,7 +300,7 @@
       # other DNS record this host produces - see modules/aspects/my/dns.nix) plus a
       # `_minecraft._tcp` SRV record pointing at that same hostname on its actual game port, so
       # players can connect to `<name>.minecraft.${domain}` without specifying a port. No new
-      # quirk needed - unlike the HTTP services in dns.nix, nothing else (nginx, Homepage) needs to
+      # attribute needed - unlike the HTTP services in dns.nix, nothing else (nginx, Homepage) needs to
       # know about Minecraft worlds, so this aspect just contributes directly to the shared
       # `terranix` class alongside dns.nix's own contribution (same host, same
       # `host.cloudflare-zone-id` - see modules/den.nix). A plain attrset, not a function - see

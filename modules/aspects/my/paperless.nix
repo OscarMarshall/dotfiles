@@ -17,7 +17,7 @@
     {
       # Owned by Paperless's own native NixOS service user/group (`paperless`, confirmed via
       # `config.services.paperless.user` and its default group of the same name) - zfs.nix's
-      # generic `dataset`-quirk consumer chowns it once created, and `units` orders
+      # generic `dataset`-attribute consumer chowns it once created, and `units` orders
       # `paperless-secret-key` after that. That one unit is `requiredBy` every other paperless-*
       # service (paperless-web/-consumer/-scheduler/-task-queue), so ordering just it after the
       # dataset transitively covers the rest - same reasoning as nextcloud.nix's own single

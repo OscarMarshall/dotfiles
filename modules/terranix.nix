@@ -3,7 +3,7 @@
 # `nix run .#<hostname>-tf` / `.#<hostname>-tf.plan` / `nix develop .#<hostname>-tf` Terraform
 # workflow. See https://den.denful.dev/tutorials/terranix-demo/.
 #
-# A `terranix` field that's a FUNCTION requesting a den context arg (`host`, or a quirk like
+# A `terranix` field that's a FUNCTION requesting a den context arg (`host`, or an attribute like
 # `virtual-host`) is fine: Den's `wrapClassModule` attaches a collision-validator module (which
 # sets a `warnings` output) to any such function; terranix's own module type declares `warnings`
 # upstream (in `core/terraform-options.nix`), so evaluation succeeds. Terranix's own core
@@ -13,7 +13,7 @@
 # Exposing a secret to Terraform: set `settings.terraform` on that secret's OWN entry under the
 # aspect's `secrets` field (agenix-rekey's `age.secrets.<name>.settings` - a genuinely freeform
 # `nullOr attrs` field agenix-rekey declares but never itself reads, so it's safe to use for our
-# own bookkeeping - see https://github.com/oddlama/agenix-rekey). No separate quirk or list to keep
+# own bookkeeping - see https://github.com/oddlama/agenix-rekey). No separate attribute or list to keep
 # in sync elsewhere; the secret's own declaration is the single source of truth for whether (and
 # how) it reaches Terraform:
 #
@@ -364,7 +364,7 @@ let
       # hosts like harmony is committed to this (public) repo (see .gitignore's comment, and #516).
       # Unconditional (not gated on whether any `settings.terraform` secret actually exists) because
       # this field can't see `config.age.secrets` to gate itself on - it's evaluated in terranix's
-      # own module-type pass, which only den quirks bridge into (see this file's header comment), and
+      # own module-type pass, which only den attributes bridge into (see this file's header comment), and
       # `age.secrets` isn't one.
       terranix = {
         # Points state at `state-dir` (above) instead of the default cwd-relative
@@ -456,7 +456,7 @@ in
   # Terraform means holding provider credentials and committing a `<host>-tf/.terraform.lock.hcl`
   # (see `lock-file` above), so only hosts that actually manage something should get it.
   #
-  # `stateDataset` - optional `dataset` quirk record (`{ name; pool; backup?; }`) to keep state on;
+  # `stateDataset` - optional `dataset` attribute record (`{ name; pool; backup?; }`) to keep state on;
   # it's requested from my.zfs, so the host must include my.zfs for that pool. Without one, state
   # lives in /var/lib/terranix (persisted on ephemeral-root hosts).
   #

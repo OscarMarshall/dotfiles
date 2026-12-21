@@ -10,7 +10,7 @@ in
     }:
     { host, ... }: {
       # Owned by Radarr's own native NixOS service user/group (`radarr`, confirmed via
-      # `config.services.radarr.user`/`.group`) - zfs.nix's generic `dataset`-quirk consumer chowns
+      # `config.services.radarr.user`/`.group`) - zfs.nix's generic `dataset`-attribute consumer chowns
       # it once created, and `units` orders the `radarr.service` unit after that (avoids it starting
       # before this exists/is mounted - see zfs.nix's own comment on why that's a real risk).
       dataset = {
@@ -93,7 +93,7 @@ in
       # provider auth) - a `variable` is the only mode one secret can be read in from two different
       # places in the generated config.
       #
-      # The qBittorrent download client below is built from the `torrent-client` quirk
+      # The qBittorrent download client below is built from the `torrent-client` attribute
       # (torrent-client.nix) - qbittorrent.nix is the one place that knows its real connection
       # details; this aspect just picks the entry and formats it into the
       # `radarr_download_client_qbittorrent` shape (`movie_category` is Radarr's own field name for
@@ -109,7 +109,7 @@ in
       # plain copy on the OS's own EXDEV error - no fallback-flag config needed. What DOES need
       # fixing, for either path, is the DELETE of the original that follows once qBittorrent's own
       # seed limit marks a download "done" (`torrent-client`'s `qbittorrent.nix` owns the source) -
-      # solved centrally in zfs.nix's `dataset` quirk (its own `user`/`group`/`aclUsers` field
+      # solved centrally in zfs.nix's `dataset` attribute (its own `user`/`group`/`aclUsers` field
       # comments have the full story: a plain recursive chmod was enough for Radarr/Sonarr's own
       # native processes, which are real members of qbittorrent.nix's `qbittorrent` group, but
       # Bookshelf's containerized Readarr needed a POSIX ACL instead, since its base image's own

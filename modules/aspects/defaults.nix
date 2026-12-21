@@ -30,7 +30,7 @@ let
   };
   nixosSecrets =
     { aspect-chain, ... }:
-    den._.forward {
+    den.batteries.forward {
       adaptArgs = { config, ... }: {
         inherit config;
         inherit (config.age) secrets;
@@ -52,7 +52,7 @@ let
       home ? null,
       ...
     }:
-    den._.forward {
+    den.batteries.forward {
       adaptArgs = { config, ... }: {
         inherit config;
         inherit (config.age) secrets;
@@ -79,7 +79,6 @@ in
     default.includes = [
       den.batteries.define-user
       den.batteries.hostname
-      den.policies.expose-preserve # lift per-user `preserve` quirk entries to the host - see my/preserve.nix
       my.secrets
     ];
 
@@ -97,6 +96,9 @@ in
 
       host = {
         includes = [
+          # Lifts each user's `preserve` entries (home-directory paths) to the host, where
+          # my.preservation reads them - see my/preserve.nix.
+          (den.batteries.user-attributes { attributes = [ "preserve" ]; })
           corePreserve
           # Delivers users' `provides.to-hosts` (e.g. oscar's trusted-users, my.steam) -
           # opt-in since den#694.

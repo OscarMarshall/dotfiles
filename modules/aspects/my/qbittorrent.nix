@@ -29,7 +29,7 @@ in
     }:
     { host, ... }: {
       # Moved here from harmony.nix's own host-level `dataset` list (see its comment) - `user`/
-      # `group` here means zfs.nix's generic dataset-quirk consumer recursively chowns
+      # `group` here means zfs.nix's generic dataset-attribute consumer recursively chowns
       # `/metalminds/torrents` to qbittorrent on every activation, the same way
       # books/satisfactory-server.nix's own datasets self-heal - no manual `chown -R` needed even
       # after a uid/gid change like this one. `torrents` is a fine candidate for that despite
@@ -304,7 +304,7 @@ in
 
       nixosSecrets."Harmony-US-CA-888.conf".rekeyFile = ../../../secrets/Harmony-US-CA-888.conf.age;
 
-      # Describes qBittorrent's own connection details via the `torrent-client` quirk
+      # Describes qBittorrent's own connection details via the `torrent-client` attribute
       # (torrent-client.nix) - this is the ONE place that actually knows them (namespace address,
       # port), so every consumer (radarr.nix/sonarr.nix/bookshelf.nix's own devopsarr terranix
       # download-client resources) reads this entry and formats
@@ -315,7 +315,7 @@ in
       # consumers' connections in `192.168.15.0/24`, already covered by `AuthSubnetWhitelist` above
       # (`AuthSubnetWhitelistEnabled = true` skips qBittorrent's own login entirely for it) - so,
       # unlike when qBittorrent ran joined to gluetun's namespace and was reachable only via
-      # `127.0.0.1` from outside that same netns, no credential needs to travel through this quirk.
+      # `127.0.0.1` from outside that same netns, no credential needs to travel through this attribute.
       torrent-client = {
         inherit port;
         host = namespaceAddress;

@@ -1,4 +1,4 @@
-# The `virtual-host` quirk: any service aspect contributes one alongside its `nixos` config to get
+# The `virtual-host` attribute: any service aspect contributes one alongside its `nixos` config to get
 # a reverse-proxied vhost (nginx.nix), a Homepage dashboard tile (homepage.nix), a Cloudflare DNS
 # record (dns.nix), and/or a native OIDC application in Authentik (authentik.nix) - declared once,
 # consumed by all four. Lives in its own file since it no longer belongs to any single consumer.
@@ -11,7 +11,7 @@
 #                         (homepage.nix's own root-domain vhost is the one legitimate exception).
 #   host                - (required) `host.name` of the contributing entity. Stamped on every
 #                         record so a future multi-host setup can filter/aggregate correctly;
-#                         nginx.nix doesn't currently filter on it (quirks are already scoped
+#                         nginx.nix doesn't currently filter on it (attributes are already scoped
 #                         per-entity by den), but it's there so that mechanism keeps working if
 #                         that scoping assumption ever needs a defensive check again.
 #   port                - (optional) upstream port nginx proxy_passes to. Omit for backends that
@@ -25,6 +25,11 @@
 #                         `locations."/"` nginx.nix builds. That location exists for a `port`-less
 #                         vhost too (no proxyPass, e.g. one serving a static `root`), but not for
 #                         any `locations` the service supplies itself.
+#   bypassAuthPaths     - (optional, list of regex str) path regexes (e.g. `"^/api"`) nginx.nix
+#                         proxies to `port` in their own locations, skipping the `protected`
+#                         forward-auth gate - for endpoints called machine-to-machine with an API
+#                         key. Authentik's identity headers are blanked there, so a client can't
+#                         supply its own.
 #   open                - (optional, bool) grant the Authentik application to every `user`-group
 #                         member, not just `admin`, without filing it under an open group (Media,
 #                         Personal) that otherwise implies that - e.g. the docs site, an Infra-group
@@ -111,6 +116,70 @@
 #                         matches accounts on it (beszel.nix), or refuses such a login outright
 #                         (romm.nix). Only for services whose accounts are already keyed on the
 #                         Authentik email anyway.
-{
-  den.quirks.virtual-host.description = "Reverse-proxied virtual hosts served by nginx, optionally exposed globally and/or on the Homepage dashboard";
+#
+# Typed with `attributeRecord` (modules/attribute-record.nix): the boolean flags default to `false`,
+# as every reader already assumed, and the remaining fields stay absent when unset, since readers
+# test for them with `?`.
+{ lib, attributeRecord, ... }: {
+  den.attributes.virtual-host = {
+    description = "Reverse-proxied virtual hosts served by nginx, optionally exposed globally and/or on the Homepage dashboard";
+
+    type = attributeRecord {
+      options = {
+        bypassAuthPaths = lib.mkOption {
+          default = [ ];
+          type = lib.types.listOf lib.types.str;
+        };
+
+        global = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        hidden = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        host = lib.mkOption { type = lib.types.str; };
+        name = lib.mkOption { type = lib.types.str; };
+
+        open = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        preserveCookieFlags = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        protected = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+
+        websockets = lib.mkOption {
+          default = false;
+          type = lib.types.bool;
+        };
+      };
+
+      name = "virtual-host";
+
+      optional = [
+        "basicAuthSecret"
+        "group"
+        "homepage"
+        "icon"
+        "label"
+        "maxBodySize"
+        "oidc"
+        "port"
+        "proxyTimeout"
+        "upstreamHost"
+        "url"
+      ];
+    };
+  };
 }

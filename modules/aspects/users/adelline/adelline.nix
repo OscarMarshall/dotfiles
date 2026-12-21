@@ -1,9 +1,9 @@
 { den, my, ... }: {
   den.aspects.adelline = {
     includes = [
-      (den._.user-shell "fish")
+      (den.batteries.user-shell "fish")
       (my.fish { })
-      den._.primary-user
+      den.batteries.primary-user
       my.chrome
       my.discord
       my.ghostty

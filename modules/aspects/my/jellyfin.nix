@@ -83,7 +83,7 @@
           # Jellyfin's own log), only the client-side iframe hand-off hung. `SAMEORIGIN` instead of
           # `DENY`, for this vhost only - same override mechanism authentik.nix uses for its own
           # CSRF-cookie quirk (`nginx.virtualHosts.${url}.extraConfig`), bypassing the `virtual-host`
-          # quirk system since this is Jellyfin-specific, not something every service needs. Re-
+          # attribute system since this is Jellyfin-specific, not something every service needs. Re-
           # declares the other three headers alongside it (not just `X-Frame-Options` on its own) -
           # nginx only inherits `appendHttpConfig`'s `add_header`s into a vhost that declares NONE of
           # its own; declaring even one here means declaring all of them, same reasoning as
