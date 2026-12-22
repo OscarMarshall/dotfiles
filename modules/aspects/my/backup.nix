@@ -357,6 +357,13 @@ in
           # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
           # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
           # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`).
+          # `restore-<dataset> @<zfs-snapshot>` restores from one of the dataset's own ZFS snapshots
+          # instead, e.g. zfs-auto-snapshot's (`zfs list -t snapshot -d 1 <pool>/<dataset>`): local,
+          # every 15 minutes for the last hour, copied back with `rsync --delete` so later snapshots
+          # survive (a `zfs rollback` would destroy them). zfs-auto-snapshot takes every dataset's
+          # snapshot in one transaction, so a `postgres` dataset's database comes from the
+          # cluster's snapshot of the same name - refused unless its `createtxg` matches. A dataset
+          # with a `restoreCommand` keeps state elsewhere that only its backups copy in, so it can't.
           # `restore-<dataset> --undo` rolls back to the ZFS snapshot the latest restore took first,
           # then deletes it, so a second `--undo` takes back the restore before that one.
           # `restore-snapshots-prune` (below) deletes those snapshots after `undoDays`.
@@ -373,10 +380,10 @@ in
           #
           # A dataset with `postgres` also gets its database back from the same instant: the
           # cluster's backup with the same `restic-<time>` tag (`snapshotScript`), restored into a
-          # scratch dataset, or for `--undo` a clone of the cluster snapshot taken with the undo
-          # snapshot. `pg-extract-db` dumps the one database from it while the service still runs;
-          # once the service is stopped, the database is dropped, recreated (so tables from later
-          # migrations don't survive) and loaded.
+          # scratch dataset, or a clone of the cluster's ZFS snapshot from the same instant (for
+          # `--undo`, the one taken with the undo snapshot). `pg-extract-db` dumps the one database
+          # from it while the service still runs; once the service is stopped, the database is
+          # dropped, recreated (so tables from later migrations don't survive) and loaded.
           #
           # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
           # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
@@ -409,6 +416,7 @@ in
                 pkgs.gawk
                 pkgs.gnugrep
                 pkgs.jq
+                pkgs.rsync
                 pkgs.util-linux
               ]
               ++ lib.optional pg extractScript;
@@ -419,13 +427,18 @@ in
                   exit 1
                 fi
                 usage() {
-                  echo "usage: restore-${d.name} [restic-snapshot-id | --undo]" >&2
+                  echo "usage: restore-${d.name} [restic-snapshot-id | @zfs-snapshot | --undo]" >&2
                   exit 1
                 }
                 [ $# -le 1 ] || usage
+                zfsSnapshot=""
                 case ''${1:-latest} in
                   --undo) undo=true ;;
                   -*) usage ;;
+                  @?*)
+                    undo=false
+                    zfsSnapshot=''${1#@}
+                    ;;
                   *)
                     undo=false
                     snapshot=''${1:-latest}
@@ -451,6 +464,32 @@ in
                   ''}
                   prompt="Roll ${path}${lib.optionalString pg " and database ${d.postgres}"} back to $target, from before its latest restore, deleting every snapshot of ${path} taken since?"
                   retry="restore-${d.name} --undo"
+                elif [ -n "$zfsSnapshot" ]; then
+                  ${
+                    if opts ? restoreCommand then
+                      ''
+                        echo "restore-${d.name}: keeps state outside ${path} that only its restic backups hold, so it can't restore from a ZFS snapshot" >&2
+                        exit 1
+                      ''
+                    else
+                      ''
+                        source=${dataset}@$zfsSnapshot
+                        if ! zfs list -H -t snapshot "$source" >/dev/null 2>&1; then
+                          echo "restore-${d.name}: no ZFS snapshot $source (list them: zfs list -t snapshot -d 1 ${dataset})" >&2
+                          exit 1
+                        fi
+                        ${lib.optionalString pg ''
+                          clusterSource=${cluster.pool}/${cluster.name}@$zfsSnapshot
+                          if ! zfs list -H -t snapshot "$clusterSource" >/dev/null 2>&1 ||
+                            [ "$(zfs get -Hp -o value createtxg "$source")" != "$(zfs get -Hp -o value createtxg "$clusterSource")" ]; then
+                            echo "restore-${d.name}: no $clusterSource taken at the same instant as $source, so no matching database" >&2
+                            exit 1
+                          fi
+                        ''}
+                        prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with ZFS snapshot $zfsSnapshot ($(zfs get -H -o value creation "$source"))?"
+                        retry="restore-${d.name} @$zfsSnapshot"
+                      ''
+                  }
                 else
                   # `latest` pinned to an ID now: a nightly backup after a failed restore would make
                   # `latest` the half-restored state, so a retry has to name this one.
@@ -506,6 +545,8 @@ in
                   # The database, dumped while the service still runs.
                   if $undo; then
                     zfs clone "$clusterTarget" "$scratch"
+                  elif [ -n "$zfsSnapshot" ]; then
+                    zfs clone "$clusterSource" "$scratch"
                   else
                     zfs create "$scratch"
                     restic-${cluster.name} restore --retry-lock 2h "$clusterSnapshot:/${cluster.pool}/${cluster.name}" --target "/$scratch"
@@ -540,6 +581,12 @@ in
 
                 if $undo; then
                   zfs rollback -r "$target"
+                elif [ -n "$zfsSnapshot" ]; then
+                  # Everything, excludes included: a ZFS snapshot has the whole dataset. A file is
+                  # skipped only if its size and modification time match to the nanosecond
+                  # (`--modify-window=-1`): rsync's default whole seconds would skip a same-size file
+                  # rewritten within the second the snapshot was taken.
+                  rsync -aHAX --numeric-ids --delete --modify-window=-1 ${path}/.zfs/snapshot/"$zfsSnapshot"/ ${path}/
                 else
                   restic-${d.name} restore --retry-lock 2h "$snapshot:${path}" --target ${path}${
                     lib.optionalString (!(opts ? exclude)) " --delete"

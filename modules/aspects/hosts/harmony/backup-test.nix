@@ -2,8 +2,8 @@
 # backup.nix) against real ZFS and Postgres in a VM, with a local restic repository standing in for
 # B2: two backups of the same datasets at once, each from its own atomic snapshots; Ctrl-C on
 # `backup-<job>` only detaching; a restore by snapshot ID (files and database from the same
-# instant), its `--undo`, a whole-cluster restore; a restore refusing while a backup of its dataset
-# runs; and the nightly run (`restic-backups-daily`'s own script) over every harmony dataset.
+# instant), its `--undo`, a whole-cluster restore; a restore from a ZFS snapshot (and refusing a
+# cluster snapshot from another instant); a restore refusing while a backup of its dataset runs; and the nightly run (`restic-backups-daily`'s own script) over every harmony dataset.
 #
 # The VM's own stand-ins: a pool named like harmony's, holding every dataset harmony backs up (empty
 # but Paperless's and Postgres's), Postgres with the same extensions, units named like the ones the
@@ -235,6 +235,35 @@
               machine.succeed("rm /run/hold")
               machine.wait_until_fails("systemctl is-active client3", timeout=120)
               machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+
+          with subtest("restore-paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
+              write("z1")
+              # Both in one transaction, as zfs-auto-snapshot takes them.
+              machine.succeed("zfs snapshot metalminds/paperless@zfs-auto-snap_frequent-t metalminds/postgresql@zfs-auto-snap_frequent-t")
+              write("z2")
+              machine.succeed("touch /metalminds/paperless/extra2")
+              machine.succeed("zfs snapshot metalminds/paperless@later")
+              machine.succeed("echo y | restore-paperless @zfs-auto-snap_frequent-t >&2")
+              state("z1")
+              machine.fail("test -e /metalminds/paperless/extra2")
+              machine.succeed("zfs list -H metalminds/paperless@later")
+              machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
+              assert psql("paperless", "select count(*) from pg_indexes where tablename = 't'") == "1"
+              machine.fail("zfs list -H -o name | grep restore-scratch")
+              machine.succeed("echo y | restore-paperless --undo >&2")
+              state("z2")
+              machine.succeed("test -e /metalminds/paperless/extra2")
+
+          with subtest("restore-paperless @zfs-snapshot refuses a cluster snapshot from another instant, and changes nothing"):
+              machine.succeed("zfs snapshot metalminds/paperless@apart")
+              machine.succeed("zfs snapshot metalminds/postgresql@apart")
+              snaps = machine.succeed("zfs list -H -t snapshot -o name")
+              out = machine.fail("echo y | restore-paperless @apart 2>&1")
+              assert "taken at the same instant" in out, out
+              out = machine.fail("echo y | restore-paperless @missing 2>&1")
+              assert "no ZFS snapshot" in out, out
+              state("z2")
+              assert machine.succeed("zfs list -H -t snapshot -o name") == snaps
 
           with subtest("the nightly run: every dataset at one instant, each job from it, then maintenance"):
               write("v5")
