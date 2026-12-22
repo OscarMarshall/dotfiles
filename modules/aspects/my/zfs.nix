@@ -14,13 +14,13 @@
 #                 it taken at the same instant as every other dataset's: restic job options (e.g.
 #                 `exclude`), `backupPrepareCommand`/`backupCleanupCommand` (run just before and
 #                 after that snapshot - to pause a service for it, or copy in state kept outside the
-#                 dataset), and `restoreCommand`/`restoreUnits` for `restore-<name>` - see
+#                 dataset), and `restoreCommand`/`restoreUnits` for `restore <name>` - see
 #                 backup.nix's `restoreScript`. A function (same deferred-value pattern as
 #                 minecraft-servers.nix's `worlds.<name>.server`) when they need pkgs- or
 #                 config-derived values. Every dataset with `autoSnapshot` (below) is backed up, so
 #                 this only carries settings.
 #   postgres    - (optional, str) a database in the shared Postgres cluster, owned by the role of
-#                 the same name, that the service keeps outside this dataset: `restore-<name>`
+#                 the same name, that the service keeps outside this dataset: `restore <name>`
 #                 puts it back from the cluster's own backup of the same instant as these files -
 #                 see backup.nix's `restoreScript`.
 #   properties  - (optional, attrset of str) ZFS properties (e.g. `recordsize = "16K";`), passed to

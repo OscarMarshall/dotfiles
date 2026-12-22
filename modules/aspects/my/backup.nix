@@ -75,14 +75,14 @@ in
               lib.intersectLists (lib.attrNames datasetJobs) (lib.attrNames jobs) == [ ]
             ) "my.backup: a `jobs` entry has the same name as a backed-up dataset";
             datasetJobs // lib.mapAttrs (_: j: if lib.isFunction j then j { inherit config pkgs; } else j) jobs;
-          # `backup-<job>` (root, on the host): runs that job now, following its log, and fails if
-          # the backup does. A dataset job takes its own snapshot (`snapshotScript`), a
+          # `backup <job>` (root, on the host, through `commands` below): runs that job now,
+          # following its log, and fails if the backup does. A dataset job takes its own snapshot (`snapshotScript`), a
           # Postgres-backed one together with the cluster's (and backs that up too), so its restore
           # has a database from the same instant. It shares nothing with any other run - its own
           # snapshots, links and process, not the nightly job's unit - so it runs alongside the
-          # nightly backup or another `backup-<job>`, refusing only while one of its datasets is
+          # nightly backup or another `backup <job>`, refusing only while one of its datasets is
           # being restored (`lockText`). The run is a transient unit, so Ctrl-C only stops
-          # watching: the backup carries on, and deletes its snapshots when it's done. A `jobs`
+          # watching: the backup carries on, keeping its snapshots like the nightly run's. A `jobs`
           # entry (no dataset) just starts its own service.
           backupScript =
             name:
@@ -103,7 +103,7 @@ in
                     jobs = snapJobs;
                     mode = "-s";
                     wait = false;
-                    what = "backup-${name}";
+                    what = "backup ${name}";
                   }}
                   trap 'restic-zfs-snapshot release "$dir"' EXIT
                   restic-zfs-snapshot take "$dir" ${lib.escapeShellArgs snapJobs}
@@ -204,6 +204,106 @@ in
               found != null || !lib.any (d: d ? postgres) targets
             ) "my.backup: a dataset sets `postgres`, but the Postgres cluster's own directory isn't a backed-up dataset";
             found;
+          # `backup <job>` / `backup --all` (the nightly run, now) and `restore <dataset> ...`
+          # (root, on the host): one command each, handing off to the job's or dataset's own script
+          # (`backupScript`, `restoreScript`), with fish completions for the names - and, after a
+          # dataset, `--undo` and its ZFS snapshots. Run with no arguments, each lists its names.
+          commands =
+            let
+              datasetNames = map (d: d.name) targets;
+              dispatch =
+                {
+                  command,
+                  names,
+                  script,
+                  what,
+                  extra ? "",
+                }:
+                pkgs.writeShellApplication {
+                  name = command;
+
+                  runtimeInputs = [
+                    config.systemd.package
+                    pkgs.coreutils
+                  ];
+
+                  text = ''
+                    usage() {
+                      echo "usage: ${command} <${what}> ...${lib.optionalString (extra != "") " | ${command} --all"}" >&2
+                      echo "${what}s: ${toString names}" >&2
+                    }
+                    if [ $# = 0 ] || [ "$1" = --help ] || [ "$1" = -h ]; then
+                      usage
+                      exit 0
+                    fi
+                    name=$1
+                    shift
+                    case $name in
+                      ${extra}
+                      ${lib.concatMapStrings (name: ''
+                        ${lib.escapeShellArg name}) exec ${lib.getExe (script name)} "$@" ;;
+                      '') names}
+                      *)
+                        echo "${command}: no ${what} $name" >&2
+                        usage
+                        exit 1
+                        ;;
+                    esac
+                  '';
+                };
+              jobNames = lib.attrNames allJobs;
+            in
+            [
+              (dispatch {
+                command = "backup";
+
+                # The nightly run (`restic-backups-daily`), now, following its log.
+                extra = ''
+                  --all)
+                    journalctl --follow --lines 0 --unit restic-backups-daily.service &
+                    trap 'kill $!' EXIT
+                    exec systemctl start restic-backups-daily.service
+                    ;;
+                '';
+
+                names = jobNames;
+
+                # `backupScript` takes no arguments of its own.
+                script =
+                  name:
+                  pkgs.writeShellScriptBin "backup-${name}-checked" ''
+                    if [ $# != 0 ]; then echo "usage: backup ${name}" >&2; exit 1; fi
+                    exec ${lib.getExe (backupScript name)}
+                  '';
+
+                what = "job";
+              })
+              (pkgs.writeTextDir "share/fish/vendor_completions.d/backup.fish" ''
+                complete -c backup -f
+                complete -c backup -n "__fish_is_nth_token 1" -a ${lib.escapeShellArg (toString (jobNames ++ [ "--all" ]))}
+              '')
+            ]
+            ++ lib.optionals (targets != [ ]) [
+              (dispatch {
+                command = "restore";
+                names = datasetNames;
+                script = d: restoreScript (lib.findFirst (t: t.name == d) null targets);
+                what = "dataset";
+              })
+              (pkgs.writeTextDir "share/fish/vendor_completions.d/restore.fish" ''
+                function __restore_snapshots
+                    switch (commandline -opc)[2]
+                        ${lib.concatMapStrings (d: ''
+                          case ${d.name}
+                              zfs list -H -o name -t snapshot -d 1 ${d.pool}/${d.name} 2>/dev/null | string replace -r '.*@' '@'
+                        '') targets}
+                    end
+                end
+                complete -c restore -f
+                complete -c restore -n "__fish_is_nth_token 1" -a ${lib.escapeShellArg (toString datasetNames)}
+                complete -c restore -n "__fish_is_nth_token 2" -a "--undo (__restore_snapshots)"
+              '')
+            ];
           datasetJobs = lib.listToAttrs (
             map (
               d:
@@ -302,7 +402,7 @@ in
           jobServices = map (name: "restic-backups-${name}.service") (lib.attrNames allJobs);
           # Per-dataset locks: a backup reading a dataset holds its lock shared, a restore rewriting
           # it exclusively - so no backup uploads a half-restored dataset, and no restore changes
-          # one under a backup, while backups of a dataset (the nightly one, any `backup-<job>`)
+          # one under a backup, while backups of a dataset (the nightly one, any `backup <job>`)
           # run side by side. Locks on open files (flock), released when the holder exits however
           # it exits, so they can't go stale.
           lockDir = "${runDir}/locks";
@@ -354,17 +454,17 @@ in
               d.backup
             else
               { };
-          # `restore-<dataset>` (root, on the host): puts a dataset back the way a restic snapshot
-          # has it. `restore-<dataset> [snapshot-id]` restores that snapshot (default: the
+          # `restore <dataset>` (root, on the host): puts a dataset back the way a restic snapshot
+          # has it. `restore <dataset> [snapshot-id]` restores that snapshot (default: the
           # latest one OF THIS DATASET - every dataset shares one repository, hence `--path`).
-          # `restore-<dataset> @<zfs-snapshot>` restores from one of the dataset's own ZFS snapshots
+          # `restore <dataset> @<zfs-snapshot>` restores from one of the dataset's own ZFS snapshots
           # instead, e.g. zfs-auto-snapshot's (`zfs list -t snapshot -d 1 <pool>/<dataset>`): local,
           # every 15 minutes for the last hour, copied back with `rsync --delete` so later snapshots
           # survive (a `zfs rollback` would destroy them). zfs-auto-snapshot takes every dataset's
           # snapshot in one transaction, so a `postgres` dataset's database comes from the
           # cluster's snapshot of the same name - refused unless its `createtxg` matches. A dataset
           # with a `restoreCommand` keeps state elsewhere that only its backups copy in, so it can't.
-          # `restore-<dataset> --undo` rolls back to the ZFS snapshot the latest restore took first,
+          # `restore <dataset> --undo` rolls back to the ZFS snapshot the latest restore took first,
           # then deletes it, so a second `--undo` takes back the restore before that one.
           # `restore-snapshots-prune` (below) deletes those snapshots after `undoDays`.
           #
@@ -428,11 +528,11 @@ in
 
               text = ''
                 if [ "$(id -u)" != 0 ]; then
-                  echo "restore-${d.name}: run as root" >&2
+                  echo "restore ${d.name}: run as root" >&2
                   exit 1
                 fi
                 usage() {
-                  echo "usage: restore-${d.name} [restic-snapshot-id | @zfs-snapshot | --undo]" >&2
+                  echo "usage: restore ${d.name} [restic-snapshot-id | @zfs-snapshot | --undo]" >&2
                   exit 1
                 }
                 [ $# -le 1 ] || usage
@@ -457,42 +557,42 @@ in
                 if $undo; then
                   target=$(zfs list -H -o name -s creation -t snapshot -d 1 ${dataset} | grep '@pre-restore-[0-9]' | tail -n 1 || true)
                   if [ -z "$target" ]; then
-                    echo "restore-${d.name}: no restore to undo (none in the last ${toString undoDays} days)" >&2
+                    echo "restore ${d.name}: no restore to undo (none in the last ${toString undoDays} days)" >&2
                     exit 1
                   fi
                   ${lib.optionalString pg ''
                     clusterTarget=${cluster.pool}/${cluster.name}@pre-restore-${d.name}-''${target##*@pre-restore-}
                     if ! zfs list -H "$clusterTarget" >/dev/null 2>&1; then
-                      echo "restore-${d.name}: $clusterTarget, its database from then, is missing" >&2
+                      echo "restore ${d.name}: $clusterTarget, its database from then, is missing" >&2
                       exit 1
                     fi
                   ''}
                   prompt="Roll ${path}${lib.optionalString pg " and database ${d.postgres}"} back to $target, from before its latest restore, deleting every snapshot of ${path} taken since?"
-                  retry="restore-${d.name} --undo"
+                  retry="restore ${d.name} --undo"
                 elif [ -n "$zfsSnapshot" ]; then
                   ${
                     if opts ? restoreCommand then
                       ''
-                        echo "restore-${d.name}: keeps state outside ${path} that only its restic backups hold, so it can't restore from a ZFS snapshot" >&2
+                        echo "restore ${d.name}: keeps state outside ${path} that only its restic backups hold, so it can't restore from a ZFS snapshot" >&2
                         exit 1
                       ''
                     else
                       ''
                         source=${dataset}@$zfsSnapshot
                         if ! zfs list -H -t snapshot "$source" >/dev/null 2>&1; then
-                          echo "restore-${d.name}: no ZFS snapshot $source (list them: zfs list -t snapshot -d 1 ${dataset})" >&2
+                          echo "restore ${d.name}: no ZFS snapshot $source (list them: zfs list -t snapshot -d 1 ${dataset})" >&2
                           exit 1
                         fi
                         ${lib.optionalString pg ''
                           clusterSource=${cluster.pool}/${cluster.name}@$zfsSnapshot
                           if ! zfs list -H -t snapshot "$clusterSource" >/dev/null 2>&1 ||
                             [ "$(zfs get -Hp -o value createtxg "$source")" != "$(zfs get -Hp -o value createtxg "$clusterSource")" ]; then
-                            echo "restore-${d.name}: no $clusterSource taken at the same instant as $source, so no matching database" >&2
+                            echo "restore ${d.name}: no $clusterSource taken at the same instant as $source, so no matching database" >&2
                             exit 1
                           fi
                         ''}
                         prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with ZFS snapshot $zfsSnapshot ($(zfs get -H -o value creation "$source"))?"
-                        retry="restore-${d.name} @$zfsSnapshot"
+                        retry="restore ${d.name} @$zfsSnapshot"
                       ''
                   }
                 else
@@ -505,7 +605,7 @@ in
                   found=$(restic-${d.name} snapshots --retry-lock 2h --json "''${filter[@]}" "$snapshot" |
                     jq -r --arg path ${path} 'first(.[] | select(.paths == [$path])) | "\(.short_id) \(.time[0:16] | sub("T"; "_")) \((.tags // []) | map(select(startswith("restic-"))) | first // "-")"')
                   if [ -z "$found" ]; then
-                    echo "restore-${d.name}: no snapshot $snapshot of ${path}" >&2
+                    echo "restore ${d.name}: no snapshot $snapshot of ${path}" >&2
                     exit 1
                   fi
                   read -r snapshot time tag <<< "$found"
@@ -528,15 +628,15 @@ in
                           jq -r '.[0].short_id // empty')
                       fi
                       if [ -z "$clusterSnapshot" ]; then
-                        echo "restore-${d.name}: snapshot $snapshot has no backup of the Postgres cluster from the same run, so no matching database" >&2
+                        echo "restore ${d.name}: snapshot $snapshot has no backup of the Postgres cluster from the same run, so no matching database" >&2
                         exit 1
                       fi
                     ''}
                     from="a download from the repository"
                   fi
-                  echo "restore-${d.name}: restic snapshot $snapshot comes from $from" >&2
+                  echo "restore ${d.name}: restic snapshot $snapshot comes from $from" >&2
                   prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with restic snapshot $snapshot (''${time/_/ }), from $from?"
-                  retry="restore-${d.name} $snapshot"
+                  retry="restore ${d.name} $snapshot"
                 fi
                 # No backup of this dataset (or of the cluster whose database it reloads) while
                 # restoring: one would upload the half-restored state as its newest snapshot.
@@ -544,7 +644,7 @@ in
                   jobs = [ d.name ] ++ lib.optional pg cluster.name;
                   mode = "-x";
                   wait = false;
-                  what = "restore-${d.name}";
+                  what = "restore ${d.name}";
                 }}
                 read -rp "$prompt [y/N] " answer
                 [ "$answer" = y ] || exit 1
@@ -559,7 +659,7 @@ in
                     if zfs list -H "$scratch" >/dev/null 2>&1; then zfs destroy -r "$scratch"; fi
                   ''}
                   if zfs list -H "$files" >/dev/null 2>&1; then zfs destroy -r "$files"; fi
-                  if [ "$status" != 0 ]; then echo "restore-${d.name} failed. To try again: $retry" >&2; fi
+                  if [ "$status" != 0 ]; then echo "restore ${d.name} failed. To try again: $retry" >&2; fi
                 }
                 trap finish EXIT
 
@@ -586,16 +686,16 @@ in
                     restic-${d.name} restore --retry-lock 2h "$snapshot:${path}" --target "/$files"
                   else
                     inPlace=true
-                    echo "restore-${d.name}: no room on ${d.pool} for a copy, so restoring in place, with its services stopped for the whole download" >&2
+                    echo "restore ${d.name}: no room on ${d.pool} for a copy, so restoring in place, with its services stopped for the whole download" >&2
                   fi
                 fi
                 if ! $undo; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
                     ${hookScript d "backupPrepareCommand"} \
-                      || echo "restore-${d.name}: couldn't capture the current state, continuing - --undo won't bring back anything kept outside ${path}" >&2
+                      || echo "restore ${d.name}: couldn't capture the current state, continuing - --undo won't bring back anything kept outside ${path}" >&2
                   ''}
                   zfs snapshot ${dataset}@pre-restore-"$stamp"${lib.optionalString pg " ${cluster.pool}/${cluster.name}@pre-restore-${d.name}-\"$stamp\""}
-                  echo "Took an undo snapshot. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore-${d.name} --undo"
+                  echo "Took an undo snapshot. To undo this restore, even a failed one, until $(date -d '+${toString undoDays} days' +%F): restore ${d.name} --undo"
                   # The snapshot holds those copies now. Left in place, any the restic snapshot
                   # lacks would survive the restore and be put back as if they came from it.
                   ${hook "backupCleanupCommand"}
@@ -670,7 +770,7 @@ in
           # (a database mid-transaction, a file mid-save) can't be restored torn, and a
           # Postgres-backed dataset's files match the cluster's (`restoreScript`). The upload sees
           # the snapshot mounted read-only at the dataset's own path (the nightly job's
-          # `BindReadOnlyPaths`, below; `backup-<job>`'s own mount namespace), so restic records
+          # `BindReadOnlyPaths`, below; `backup <job>`'s own mount namespace), so restic records
           # the real paths, compares with the previous backup, and restores to the right place;
           # the snapshot's name goes to restic as a tag.
           #
@@ -804,7 +904,7 @@ in
                 ) "my.backup: dataset ${(lib.head ds).name} has backup settings but `autoSnapshot = false`, so it isn't backed up";
                 [ ]
             ) (lib.attrValues (lib.groupBy (d: "${d.pool}/${d.name}") dataset));
-          # How long `restore-<dataset> --undo` works: the undo snapshots are pruned after this
+          # How long `restore <dataset> --undo` works: the undo snapshots are pruned after this
           # many days - the same window `pruneOpts` keeps every restic snapshot for, below.
           undoDays = 31;
         in
@@ -812,7 +912,7 @@ in
         # comment. The bucket itself (`terranix`, below) is unaffected; it's a separate class,
         # not gated on this.
         lib.optionalAttrs (applicationKeyId != null) {
-          environment.systemPackages = map restoreScript targets ++ map backupScript (lib.attrNames allJobs);
+          environment.systemPackages = commands;
 
           services.restic.backups =
             lib.mapAttrs (
@@ -889,7 +989,7 @@ in
             # before the jobs, released after them, `maintenance` (whose EXCLUSIVE repository lock
             # would conflict with a backup still using the shared one) last - is sequenced by the
             # nightly run's own script (`restic-backups-daily`), not by unit ordering. Only that
-            # run starts these units: `backup-<job>` uploads from its own process instead.
+            # run starts these units: `backup <job>` uploads from its own process instead.
             services =
               lib.listToAttrs (
                 map (
@@ -917,7 +1017,7 @@ in
                 # the snapshots, then runs `maintenance` whether or not the jobs succeeded, so
                 # cleanup and verification still happen for whatever did. It holds every dataset's
                 # lock shared until the jobs are done (waiting out a restore in progress), runs
-                # alongside any `backup-<job>`, and fails if any job (or `maintenance`) did.
+                # alongside any `backup <job>`, and fails if any job (or `maintenance`) did.
                 #
                 # `restartIfChanged = false`: it runs for as long as the backups do, and a switch
                 # restarting it mid-run would release the snapshots under the running jobs. A
@@ -965,7 +1065,7 @@ in
                 };
               }
               // lib.optionalAttrs (targets != [ ]) {
-                # The undo snapshots `restore-<dataset>` takes (above) aren't named like
+                # The undo snapshots `restore <dataset>` takes (above) aren't named like
                 # zfs-auto-snapshot's own, so nothing else ever deletes them, and one pins every
                 # block the dataset had then. Nor `restic-zfs-snapshot`'s, which stay while restic
                 # has their backups (`pruneOpts` decides how long) so restores skip the download:
@@ -974,7 +1074,7 @@ in
                 # instant they were taken), so not one a backup still uploads.
                 # If the repository can't be read, none of them go.
                 restore-snapshots-prune = {
-                  description = "Delete restore-<dataset> undo snapshots older than ${toString undoDays} days, and backup snapshots restic no longer has";
+                  description = "Delete restore <dataset> undo snapshots older than ${toString undoDays} days, and backup snapshots restic no longer has";
 
                   path = [
                     config.boot.zfs.package

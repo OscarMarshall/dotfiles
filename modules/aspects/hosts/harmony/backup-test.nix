@@ -1,7 +1,7 @@
-# Drives harmony's real generated `backup-<job>` and `restore-<dataset>` scripts (my.backup,
+# Drives harmony's real generated `backup <job>` and `restore <dataset>` scripts (my.backup,
 # backup.nix) against real ZFS and Postgres in a VM, with a local restic repository standing in for
 # B2: two backups of the same datasets at once, each from its own atomic snapshots; Ctrl-C on
-# `backup-<job>` only detaching; a restore by snapshot ID (files and database from the same
+# `backup <job>` only detaching; a restore by snapshot ID (files and database from the same
 # instant), its `--undo`, a whole-cluster restore; a restore from a ZFS snapshot (and refusing a
 # cluster snapshot from another instant); a restore refusing while a backup of its dataset runs; and the nightly run (`restic-backups-daily`'s own script) over every harmony dataset.
 #
@@ -35,9 +35,10 @@
 
           environment.systemPackages =
             map script [
-              "backup-paperless"
-              "restore-paperless"
-              "restore-postgresql"
+              "backup"
+              "backup.fish"
+              "restore"
+              "restore.fish"
             ]
             ++ [
               nightly
@@ -174,7 +175,7 @@
 
           with subtest("two runs at once: own snapshots, one instant each, distinct tags; Ctrl-C only detaches"):
               machine.succeed("touch /run/hold")
-              machine.succeed("systemd-run --unit=client $(command -v backup-paperless)")
+              machine.succeed("systemd-run --unit=client $(command -v backup) paperless")
               machine.wait_until_succeeds("ls /run/restic-zfs-snapshot/backup-paperless-*/postgresql.env", timeout=60)
               [d1] = run_dirs()
               name1 = env(d1, "paperless")
@@ -184,7 +185,7 @@
               write("v2")
               machine.succeed("echo extra > /metalminds/paperless/extra")
               # A second backup of the same datasets runs alongside, from its own snapshots.
-              machine.succeed("systemd-run --unit=client2 $(command -v backup-paperless)")
+              machine.succeed("systemd-run --unit=client2 $(command -v backup) paperless")
               machine.wait_until_succeeds("[ $(ls -d /run/restic-zfs-snapshot/backup-paperless-*/postgresql.env | wc -l) = 2 ]", timeout=60)
               [d2] = [d for d in run_dirs() if d != d1]
               name2 = env(d2, "paperless")
@@ -207,8 +208,8 @@
               sid1 = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/paperless --tag {name1} | jq -r '.[0].short_id'").strip()
               machine.fail(f"restic-paperless dump {sid1} /metalminds/paperless/extra")
 
-          with subtest("restore-paperless: files and database from the backup's local snapshot, extra files gone"):
-              out = machine.succeed(f"echo y | restore-paperless {sid1} 2>&1")
+          with subtest("restore paperless: files and database from the backup's local snapshot, extra files gone"):
+              out = machine.succeed(f"echo y | restore paperless {sid1} 2>&1")
               assert f"from its local ZFS snapshot {name1}" in out, out
               state("v1")
               machine.fail("test -e /metalminds/paperless/extra")
@@ -216,69 +217,69 @@
               assert psql("paperless", "select count(*) from pg_indexes where tablename = 't'") == "1"
               machine.fail("zfs list -H -o name | grep restore-scratch")
 
-          with subtest("restore-paperless --undo: back to before the restore"):
-              machine.succeed("echo y | restore-paperless --undo >&2")
+          with subtest("restore paperless --undo: back to before the restore"):
+              machine.succeed("echo y | restore paperless --undo >&2")
               state("v2")
               machine.succeed("test -e /metalminds/paperless/extra")
               machine.fail("zfs list -H -t snapshot -o name | grep pre-restore")
 
-          with subtest("restore-paperless without the local snapshot: downloaded beside the running services, then copied"):
+          with subtest("restore paperless without the local snapshot: downloaded beside the running services, then copied"):
               machine.succeed(f"zfs destroy metalminds/paperless@{name1}", f"zfs destroy metalminds/postgresql@{name1}")
-              out = machine.succeed(f"echo y | restore-paperless {sid1} 2>&1")
+              out = machine.succeed(f"echo y | restore paperless {sid1} 2>&1")
               assert "from a download from the repository" in out, out
               state("v1")
               machine.fail("test -e /metalminds/paperless/extra")
               machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
               machine.fail("zfs list -H -o name | grep restore-scratch")
-              machine.succeed("echo y | restore-paperless --undo >&2")
+              machine.succeed("echo y | restore paperless --undo >&2")
               state("v2")
 
-          with subtest("backup-paperless, then restore-postgresql: the whole cluster, apps restarted"):
+          with subtest("backup paperless, then restore postgresql: the whole cluster, apps restarted"):
               write("v3")
-              machine.succeed("backup-paperless >&2")
+              machine.succeed("backup paperless >&2")
               write("v4")
-              machine.succeed("echo y | restore-postgresql >&2")
+              machine.succeed("echo y | restore postgresql >&2")
               assert psql("paperless", "select v from t") == "v3"
               machine.succeed("systemctl is-active postgresql paperless-web paperless-consumer")
 
           with subtest("a restore refuses while a backup of its dataset runs, and changes nothing"):
               machine.succeed("touch /run/hold")
-              machine.succeed("systemd-run --unit=client3 --collect $(command -v backup-paperless)")
+              machine.succeed("systemd-run --unit=client3 --collect $(command -v backup) paperless")
               machine.wait_until_succeeds("ls /run/restic-zfs-snapshot/backup-paperless-*/paperless.env", timeout=60)
               snaps = "zfs list -H -t snapshot -o name | grep -v @restic-"
               before = machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
-              out = machine.fail("echo y | restore-paperless 2>&1")
+              out = machine.fail("echo y | restore paperless 2>&1")
               assert "is being backed up or restored" in out, out
               assert before == machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
               machine.succeed("rm /run/hold")
               machine.wait_until_fails("systemctl is-active client3", timeout=120)
               machine.fail("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null | grep -q .")
 
-          with subtest("restore-paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
+          with subtest("restore paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
               write("z1")
               # Both in one transaction, as zfs-auto-snapshot takes them.
               machine.succeed("zfs snapshot metalminds/paperless@zfs-auto-snap_frequent-t metalminds/postgresql@zfs-auto-snap_frequent-t")
               write("z2")
               machine.succeed("touch /metalminds/paperless/extra2")
               machine.succeed("zfs snapshot metalminds/paperless@later")
-              machine.succeed("echo y | restore-paperless @zfs-auto-snap_frequent-t >&2")
+              machine.succeed("echo y | restore paperless @zfs-auto-snap_frequent-t >&2")
               state("z1")
               machine.fail("test -e /metalminds/paperless/extra2")
               machine.succeed("zfs list -H metalminds/paperless@later")
               machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
               assert psql("paperless", "select count(*) from pg_indexes where tablename = 't'") == "1"
               machine.fail("zfs list -H -o name | grep restore-scratch")
-              machine.succeed("echo y | restore-paperless --undo >&2")
+              machine.succeed("echo y | restore paperless --undo >&2")
               state("z2")
               machine.succeed("test -e /metalminds/paperless/extra2")
 
-          with subtest("restore-paperless @zfs-snapshot refuses a cluster snapshot from another instant, and changes nothing"):
+          with subtest("restore paperless @zfs-snapshot refuses a cluster snapshot from another instant, and changes nothing"):
               machine.succeed("zfs snapshot metalminds/paperless@apart")
               machine.succeed("zfs snapshot metalminds/postgresql@apart")
               snaps = machine.succeed("zfs list -H -t snapshot -o name")
-              out = machine.fail("echo y | restore-paperless @apart 2>&1")
+              out = machine.fail("echo y | restore paperless @apart 2>&1")
               assert "taken at the same instant" in out, out
-              out = machine.fail("echo y | restore-paperless @missing 2>&1")
+              out = machine.fail("echo y | restore paperless @missing 2>&1")
               assert "no ZFS snapshot" in out, out
               state("z2")
               assert machine.succeed("zfs list -H -t snapshot -o name") == snaps

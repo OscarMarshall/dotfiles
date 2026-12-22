@@ -461,7 +461,7 @@ read-only at the dataset's own path (`BindReadOnlyPaths` through `/run/restic-zf
 restic snapshot with that name. The snapshots stay after the run (only their automounts go), so a restore of that backup
 needs no download: `restore-snapshots-prune` deletes one once restic no longer has a backup of its dataset with its tag
 (forgotten by `pruneOpts`, or never finished), and only once it's a day old by the time in its name. Runs share no
-state: each has its own snapshots and directory, so the nightly run and any `backup-<job>` run side by side. Only the
+state: each has its own snapshots and directory, so the nightly run and any `backup <job>` run side by side. Only the
 snapshot step itself is one at a time (`/run/restic-zfs-snapshot/snapshot.lock`, so two runs' prepare/cleanup hooks
 never interleave and each run's name is a different second); per-dataset locks in `/run/restic-zfs-snapshot/locks/`
 (held shared by a backup, exclusively by a restore) keep backups and restores of one dataset apart, and every restic
@@ -507,22 +507,24 @@ keys, `agenix edit`, `agenix rekey` - all require the YubiKey, per "Working with
 actual backup run succeeded (`journalctl -u restic-backups-<dataset>.service` on the host, over SSH - not available to
 agents without direct host access).
 
-**Backing up now**: `my.backup` also puts a `backup-<job>` command on the host for every job (datasets and `jobs`
-alike): a dataset job runs in a transient `backup-<job>-<time>-<pid>` unit of its own, which takes its own
-`@restic-<time>` snapshot (a `postgres` dataset's together with the cluster's, backing up both), uploads each from a
-private mount namespace (`unshare`) with the snapshot bind-mounted at the dataset's path - not through the nightly job's
-unit - keeping the snapshots, like the nightly run; it follows that unit's journal and exits non-zero if the backup
-fails. It runs alongside the nightly backup or another `backup-<job>`, and refuses only while one of its datasets is
-being restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just starts its own
-`restic-backups-<job>.service`.
+**Backing up now**: `my.backup` also puts one `backup` command on the host (`backup` alone lists the jobs,
+`backup --all` starts the nightly run now and follows it, and fish completes the names), and `backup <job>` runs any job
+(datasets and `jobs` alike): a dataset job runs in a transient `backup-<job>-<time>-<pid>` unit of its own, which takes
+its own `@restic-<time>` snapshot (a `postgres` dataset's together with the cluster's, backing up both), uploads each
+from a private mount namespace (`unshare`) with the snapshot bind-mounted at the dataset's path - not through the
+nightly job's unit - keeping the snapshots, like the nightly run; it follows that unit's journal and exits non-zero if
+the backup fails. It runs alongside the nightly backup or another `backup <job>`, and refuses only while one of its
+datasets is being restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just
+starts its own `restic-backups-<job>.service`.
 
-**Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
-(`restore-<dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
-again" line can't be redirected by a nightly backup of the half-restored state; `restore-<dataset> @<zfs-snapshot>`
+**Restoring**: `my.backup` puts one `restore` command on the host (`restore` alone lists the backed-up datasets; fish
+completes them, then `--undo` and the dataset's ZFS snapshots), for every backed-up dataset
+(`restore <dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
+again" line can't be redirected by a nightly backup of the half-restored state; `restore <dataset> @<zfs-snapshot>`
 restores from one of the dataset's own ZFS snapshots instead - zfs-auto-snapshot's, every 15 minutes for the last hour -
 copying it back with `rsync --delete` so later snapshots survive, and for a `postgres` dataset dumping the database from
 a clone of the cluster's snapshot of the same name, refused unless both have the same `createtxg` (zfs-auto-snapshot
-takes them all in one transaction), and refused for a dataset with a `restoreCommand`; `restore-<dataset> --undo` rolls
+takes them all in one transaction), and refused for a dataset with a `restoreCommand`; `restore <dataset> --undo` rolls
 back to the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes
 that one too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
 `@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`), and `@restic-*` ones restic
@@ -545,11 +547,11 @@ the dataset's `backupPrepareCommand` (best effort), takes the undo snapshot (a `
 with newer files left in it would be corrupt - unless the dataset has an `exclude`, whose paths are in no snapshot)),
 runs `restoreCommand` then `backupCleanupCommand`, drops, recreates and loads a `postgres` dataset's database (so tables
 from later migrations don't survive), and starts again whatever the stop took down that was running: the units and what
-depends on them (stopping Postgres for `restore-postgresql` stops every service using it). Both hook fields are stripped
+depends on them (stopping Postgres for `restore postgresql` stops every service using it). Both hook fields are stripped
 before the options reach restic. Agents can build the scripts (`nix build` on `environment.systemPackages`, which runs
 shellcheck) but not run one on the host: that needs root there. `nix build .#checks.x86_64-linux.harmony-backups`
 (`modules/aspects/hosts/harmony/backup-test.nix`, also part of `nix flake check`) runs harmony's real
-`backup-paperless`, `restore-paperless` and `restore-postgresql` in a VM against real ZFS and Postgres, with a local
+`backup paperless`, `restore paperless` and `restore postgresql` in a VM against real ZFS and Postgres, with a local
 restic repository for B2, and harmony's real nightly script over every harmony dataset - run it after changing
 backup.nix.
 
