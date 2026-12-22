@@ -128,6 +128,15 @@
       };
 
       terranix = { host, ... }: {
+        # Adopts the official repository Jellyfin registers itself (see
+        # `jellyfin_plugin_repository.official`); a no-op once it's in state.
+        import = [
+          {
+            id = "Jellyfin Stable";
+            to = "jellyfin_plugin_repository.official";
+          }
+        ];
+
         provider.jellyfin = {
           api_key = "\${var.JELLYFIN_API_KEY}";
           endpoint = "https://jellyfin.${host.name}.${host.domain}";
@@ -193,24 +202,21 @@
               };
             };
 
-          # `depends_on` on every THIRD-PARTY plugin (repository_url isn't a resource reference -
-          # it's a plain string, giving Terraform no implicit ordering against the matching
-          # `jellyfin_plugin_repository` below) - confirmed live: without it, Terraform created a
-          # repository and tried installing its plugin in the same parallel apply, and Jellyfin's
-          # own package catalog hadn't picked up the brand-new repository yet ("GET /Packages
-          # returned status 500", "No package named X found ... register the plugin repository
-          # first"). Fanart/Open Subtitles don't need this - they resolve against Jellyfin's own
-          # pre-registered official repository, not one this config creates.
+          # `repository` takes the `jellyfin_plugin_repository` resource itself (provider >= 0.10;
+          # it replaced the plain-string `repository_url`), so Terraform orders each plugin after its
+          # repository on its own - confirmed live under the old string form: a repository created in
+          # the same parallel apply as its plugin wasn't in Jellyfin's package catalog yet ("No
+          # package named X found ... register the plugin repository first"). Changing it only
+          # updates state, never reinstalls; refresh fills it in for state from `repository_url`.
           jellyfin_plugin = {
             fanart = {
               name = "Fanart";
-              repository_url = officialManifestUrl;
+              repository = "\${jellyfin_plugin_repository.official}";
             };
 
             intro_skipper = {
-              depends_on = [ "jellyfin_plugin_repository.intro-skipper" ];
               name = "Intro Skipper";
-              repository_url = introSkipperManifestUrl;
+              repository = "\${jellyfin_plugin_repository.intro-skipper}";
             };
 
             # `lifecycle.ignore_changes`: Jellyfin registers a LOADED plugin under its own
@@ -218,29 +224,23 @@
             # advertises for catalog installs - confirmed live in Jellyfin's own logs ("Loaded
             # assembly Moonfin.Server ... Loaded plugin: Moonfin 2.0.3.0"), even though the
             # Moonfin repository's manifest, and the install call that actually worked, both call
-            # it "Moonbase". Both `name` and `repository_url` force replacement on any mismatch,
-            # and neither one is populated correctly by `tofu import` (which is how this resource
-            # ended up in state after the plain `apply` path got stuck in an endless
-            # install-always-needs-a-restart loop against the WRONG name) - same "no value here
-            # avoids this" class of bug as `sso_authentication` below and `library_options` above.
+            # it "Moonbase". `name` forces replacement on any mismatch, and isn't populated
+            # correctly by `tofu import` (which is how this resource ended up in state after the
+            # plain `apply` path got stuck in an endless install-always-needs-a-restart loop against
+            # the WRONG name) - same "no value here avoids this" class of bug as
+            # `sso_authentication` below and `library_options` above.
             #
             # Moonbase's own Seerr integration is configured below via `jellyfin_plugin_configuration.
             # moonbase` (its own comment covers the full-replacement `configuration_json` hazard).
             moonbase = {
-              depends_on = [ "jellyfin_plugin_repository.moonfin" ];
-
-              lifecycle.ignore_changes = [
-                "name"
-                "repository_url"
-              ];
-
+              lifecycle.ignore_changes = [ "name" ];
               name = "Moonbase";
-              repository_url = moonfinManifestUrl;
+              repository = "\${jellyfin_plugin_repository.moonfin}";
             };
 
             open_subtitles = {
               name = "Open Subtitles";
-              repository_url = officialManifestUrl;
+              repository = "\${jellyfin_plugin_repository.official}";
             };
 
             # See `securityManifestUrl`. `version = "latest"` only matters at install (the provider
@@ -248,9 +248,8 @@
             # later); left out, it would install the older release the provider was tested against
             # (2.6.5.1), missing 2.8.0's CVE dependency fix.
             security = {
-              depends_on = [ "jellyfin_plugin_repository.security" ];
               name = "Jellyfin Security";
-              repository_url = securityManifestUrl;
+              repository = "\${jellyfin_plugin_repository.security}";
               version = "latest";
             };
 
@@ -265,10 +264,9 @@
             # apply - "no value here avoids this, the state itself is wrong", same class of bug as
             # `library_options` above.
             sso_authentication = {
-              depends_on = [ "jellyfin_plugin_repository.sso-auth" ];
               lifecycle.ignore_changes = [ "name" ];
               name = "Community SSO for Jellyfin";
-              repository_url = ssoAuthManifestUrl;
+              repository = "\${jellyfin_plugin_repository.sso-auth}";
             };
           };
 
@@ -460,6 +458,15 @@
               enabled = true;
               name = "Moonfin";
               url = moonfinManifestUrl;
+            };
+
+            # Jellyfin registers its own official repository itself, so it's adopted via the
+            # top-level `import` below rather than created - needed only so Fanart/Open Subtitles
+            # have a resource to pass as `repository`.
+            official = {
+              enabled = true;
+              name = "Jellyfin Stable";
+              url = officialManifestUrl;
             };
 
             security = {
