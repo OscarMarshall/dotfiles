@@ -169,7 +169,6 @@
               # OAuth/OIDC login, and what its session cookie's `Domain` is pinned to - see `url`
               # above for why that forces a single canonical hostname.
               AUTH_URL = "https://${url}/api/v2/auth";
-              ENABLE_WEB_READER = "true";
               # Storyteller drops root to a baked-in `storyteller` user (uid/gid 1000) by default,
               # and its entrypoint only ever chowns its OWN `/data` volume to match `PUID`/`PGID` -
               # never any other mounted volume (per its self-hosting docs' own "Permission
@@ -201,11 +200,12 @@
             # host RAM unbounded; `noexec`/`nosuid`/`nodev` harden it since Next.js only ever reads
             # and writes cached image files there, never executes or device-mounts anything from it.
             extraOptions = [ "--tmpfs=/app/.next/standalone/applications/web/.next/cache:mode=1777,size=512m,noexec,nosuid,nodev" ];
-            # Pinned to the current `latest` tag's digest at the time this was written --
-            # storyteller-platform doesn't cut stable releases, so there's nothing more specific to
-            # pin to. Re-resolve via the GitLab registry API if bumping:
-            #   curl -s "https://gitlab.com/api/v4/projects/67994333/registry/repositories/8429296/tags/latest"
-            image = "registry.gitlab.com/storyteller-platform/storyteller:latest@sha256:664bede324528b619bfe2439084ec7965ee317468f845dfdd5ee020a583eab0f";
+            # The v3 beta line, not `latest` (still v2.14.x): v3 adds API tokens, which OPDS readers
+            # such as KOReader need to sign in now that password login is off (v2's OPDS took only a
+            # password). renovate.json's Storyteller rule follows newer `web-v3.*` tags, betas
+            # included, and leaves them for a human to merge. v3's database migrations are one-way:
+            # going back to v2 means restoring `/metalminds/storyteller` from a backup.
+            image = "registry.gitlab.com/storyteller-platform/storyteller:web-v3.0.0-beta.69@sha256:0cd0b0f5320bf14cff0fdc20f8416af6a1195190368ac6fe370ba5a82a23a20e";
 
             ports =
               let
