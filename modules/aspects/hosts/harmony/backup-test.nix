@@ -304,7 +304,6 @@
               machine.succeed("systemctl is-active romm romm-worker postgresql")
               machine.fail("zfs list -H -o name | grep restore-scratch")
 
-          with subtest("restore-paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
           with subtest("restore paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
               write("z1")
               # Both in one transaction, as zfs-auto-snapshot takes them.
