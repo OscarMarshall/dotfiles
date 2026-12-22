@@ -19,12 +19,14 @@
       # headscale's state - every node registration (its SQLite database) and the Noise key clients
       # pin the server by - lives in this dataset, so it gets ZFS snapshots and the offsite backup
       # (backup.nix), which SQLite recovers from like a power cut. `units` keeps headscale from
-      # starting before it's mounted. No `user`/`group`: their `chmod g+rwX` would open the Noise key
-      # to the group Headplane runs in, and headscale already owns its files.
+      # starting before it's mounted. Owned by `headscale` (Headplane runs as that user too; the
+      # group has no other members), so a freshly created dataset is writable as well.
       dataset = {
+        group = "headscale";
         name = "headscale";
         pool = "metalminds";
         units = [ "headscale" ];
+        user = "headscale";
       };
 
       nixos =
