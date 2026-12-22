@@ -397,6 +397,11 @@ in
           restoreScript =
             d:
             let
+              # Copies a directory over the dataset. A file is skipped only if its size and
+              # modification time match to the nanosecond (`--modify-window=-1`): rsync's default
+              # whole seconds would skip a same-size file rewritten within the second the snapshot
+              # was taken.
+              copy = from: "rsync -aHAX --numeric-ids --delete --modify-window=-1 ${from} ${path}/";
               dataset = "${d.pool}/${d.name}";
               hook = name: lib.optionalString (opts ? ${name}) "${hookScript d name}\n";
               opts = optsFor d;
@@ -503,19 +508,34 @@ in
                     echo "restore-${d.name}: no snapshot $snapshot of ${path}" >&2
                     exit 1
                   fi
-                  read -r snapshot time ${if pg then "tag" else "_"} <<< "$found"
-                  ${lib.optionalString pg ''
-                    clusterSnapshot=""
-                    if [ "$tag" != - ]; then
-                      clusterSnapshot=$(restic-${cluster.name} snapshots --retry-lock 2h --json --path /${cluster.pool}/${cluster.name} --tag "$tag" |
-                        jq -r '.[0].short_id // empty')
-                    fi
-                    if [ -z "$clusterSnapshot" ]; then
-                      echo "restore-${d.name}: snapshot $snapshot has no backup of the Postgres cluster from the same run, so no matching database" >&2
-                      exit 1
-                    fi
-                  ''}
-                  prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with restic snapshot $snapshot (''${time/_/ })?"
+                  read -r snapshot time tag <<< "$found"
+                  # The ZFS snapshot the backup was uploaded from, kept until restic forgets the
+                  # backup (`restore-snapshots-prune`): the same files, without the download.
+                  if ${
+                    if opts ? restoreCommand then
+                      "false"
+                    else
+                      ''[ "$tag" != - ] && zfs list -H -t snapshot ${dataset}@"$tag" >/dev/null 2>&1${lib.optionalString pg " && zfs list -H -t snapshot ${cluster.pool}/${cluster.name}@\"$tag\" >/dev/null 2>&1"}''
+                  }; then
+                    zfsSnapshot=$tag
+                    ${lib.optionalString pg "clusterSource=${cluster.pool}/${cluster.name}@$tag"}
+                    from="its local ZFS snapshot $tag"
+                  else
+                    ${lib.optionalString pg ''
+                      clusterSnapshot=""
+                      if [ "$tag" != - ]; then
+                        clusterSnapshot=$(restic-${cluster.name} snapshots --retry-lock 2h --json --path /${cluster.pool}/${cluster.name} --tag "$tag" |
+                          jq -r '.[0].short_id // empty')
+                      fi
+                      if [ -z "$clusterSnapshot" ]; then
+                        echo "restore-${d.name}: snapshot $snapshot has no backup of the Postgres cluster from the same run, so no matching database" >&2
+                        exit 1
+                      fi
+                    ''}
+                    from="a download from the repository"
+                  fi
+                  echo "restore-${d.name}: restic snapshot $snapshot comes from $from" >&2
+                  prompt="Overwrite ${path}${lib.optionalString pg " and database ${d.postgres}"} with restic snapshot $snapshot (''${time/_/ }), from $from?"
                   retry="restore-${d.name} $snapshot"
                 fi
                 # No backup of this dataset (or of the cluster whose database it reloads) while
@@ -532,11 +552,13 @@ in
                 ${lib.optionalString pg ''
                   scratch=${cluster.pool}/restore-scratch-${d.name}-$stamp
                 ''}
+                files=${d.pool}/restore-scratch-${d.name}-files-$stamp
                 finish() {
                   status=$?
                   ${lib.optionalString pg ''
                     if zfs list -H "$scratch" >/dev/null 2>&1; then zfs destroy -r "$scratch"; fi
                   ''}
+                  if zfs list -H "$files" >/dev/null 2>&1; then zfs destroy -r "$files"; fi
                   if [ "$status" != 0 ]; then echo "restore-${d.name} failed. To try again: $retry" >&2; fi
                 }
                 trap finish EXIT
@@ -553,6 +575,20 @@ in
                   fi
                   pg-extract-db "/$scratch" ${d.postgres} > "/$scratch/db.sql"
                 ''}
+                # A download goes to a scratch dataset while the services still run, and is copied
+                # over once they're stopped, so they're down for the copy, not the download - unless
+                # the pool hasn't room for it (restic's size of the snapshot, plus a tenth).
+                inPlace=false
+                if ! $undo && [ -z "$zfsSnapshot" ]; then
+                  need=$(restic-${d.name} stats --retry-lock 2h --json --mode restore-size "$snapshot" | jq '.total_size')
+                  if [ $(( need + need / 10 )) -lt "$(zfs get -Hp -o value available ${d.pool})" ]; then
+                    zfs create "$files"
+                    restic-${d.name} restore --retry-lock 2h "$snapshot:${path}" --target "/$files"
+                  else
+                    inPlace=true
+                    echo "restore-${d.name}: no room on ${d.pool} for a copy, so restoring in place, with its services stopped for the whole download" >&2
+                  fi
+                fi
                 if ! $undo; then
                   ${lib.optionalString (opts ? backupPrepareCommand) ''
                     ${hookScript d "backupPrepareCommand"} \
@@ -582,11 +618,16 @@ in
                 if $undo; then
                   zfs rollback -r "$target"
                 elif [ -n "$zfsSnapshot" ]; then
-                  # Everything, excludes included: a ZFS snapshot has the whole dataset. A file is
-                  # skipped only if its size and modification time match to the nanosecond
-                  # (`--modify-window=-1`): rsync's default whole seconds would skip a same-size file
-                  # rewritten within the second the snapshot was taken.
-                  rsync -aHAX --numeric-ids --delete --modify-window=-1 ${path}/.zfs/snapshot/"$zfsSnapshot"/ ${path}/
+                  # Everything, excludes included: a ZFS snapshot has the whole dataset.
+                  ${copy ''${path}/.zfs/snapshot/"$zfsSnapshot"/''}
+                elif ! $inPlace; then
+                  # The paths `exclude` keeps out of every backup are kept as they are.
+                  ${copy ''"/$files/" ${
+                    lib.concatMapStringsSep " " (e: "--exclude=${lib.escapeShellArg "/${lib.removePrefix "${path}/" e}"}") (
+                      opts.exclude or [ ]
+                    )
+                  }''}
+                  zfs destroy -r "$files"
                 else
                   restic-${d.name} restore --retry-lock 2h "$snapshot:${path}" --target ${path}${
                     lib.optionalString (!(opts ? exclude)) " --delete"
@@ -708,21 +749,12 @@ in
                   while [ "restic-$(date +%s)" = "$name" ]; do sleep 0.1; done
                   ;;
                 release)
+                  # The snapshots stay, for restores without a download, until restic forgets their
+                  # backups (`restore-snapshots-prune`); only their automounts go.
                   for env in "$dir"/*.env; do
                     [ -e "$env" ] || continue
                     job=$(basename "$env" .env)
-                    name=$(cut -d= -f2 "$env")
-                    # An upload's mount namespace can outlive restic by a moment, keeping the
-                    # snapshot busy: unmount its automount and retry for a few seconds.
-                    for try in 1 2 3 4 5 6 7 8 9 10; do
-                      umount "/''${dataset[$job]}/.zfs/snapshot/$name" 2> /dev/null || true
-                      if zfs destroy "''${dataset[$job]}@$name" 2> /dev/null; then break; fi
-                      if [ "$try" = 10 ]; then
-                        echo "restic-zfs-snapshot: couldn't delete ''${dataset[$job]}@$name" >&2
-                      else
-                        sleep 1
-                      fi
-                    done
+                    umount "/''${dataset[$job]}/.zfs/snapshot/$(cut -d= -f2 "$env")" 2> /dev/null || true
                   done
                   rm -rf "$dir"
                   ;;
@@ -932,23 +964,36 @@ in
                   };
                 };
               }
-              // {
+              // lib.optionalAttrs (targets != [ ]) {
                 # The undo snapshots `restore-<dataset>` takes (above) aren't named like
                 # zfs-auto-snapshot's own, so nothing else ever deletes them, and one pins every
-                # block the dataset had then. Nor `restic-zfs-snapshot`'s, left behind only when a
-                # run was cut short (a power cut, or a release while a job still had one mounted):
-                # a day is plenty.
+                # block the dataset had then. Nor `restic-zfs-snapshot`'s, which stay while restic
+                # has their backups (`pruneOpts` decides how long) so restores skip the download:
+                # one goes once restic has no backup of its dataset with its tag - forgotten, or
+                # never finished. Only those older than a day (by the time in their name, the
+                # instant they were taken), so not one a backup still uploads.
+                # If the repository can't be read, none of them go.
                 restore-snapshots-prune = {
-                  description = "Delete restore-<dataset> undo snapshots older than ${toString undoDays} days, and stale backup snapshots";
-                  path = [ config.boot.zfs.package ];
+                  description = "Delete restore-<dataset> undo snapshots older than ${toString undoDays} days, and backup snapshots restic no longer has";
+
+                  path = [
+                    config.boot.zfs.package
+                    pkgs.jq
+                  ];
 
                   script = ''
+                    # A failed listing stops here, rather than reading as no backups at all.
+                    set -o pipefail
                     now=$(date +%s)
+                    # "<path> <tag>" for every restic backup in the repository every dataset shares.
+                    backups=$(/run/current-system/sw/bin/restic-${(lib.head targets).name} snapshots --no-lock --json |
+                      jq -r '.[] | .paths[0] as $path | (.tags // [])[] | "\($path) \(.)"')
                     for dataset in ${lib.escapeShellArgs (map (d: "${d.pool}/${d.name}") targets)}; do
                       zfs list -H -p -o name,creation -t snapshot -d 1 "$dataset" |
                         while read -r name created; do
                           if { [[ $name == *@pre-restore-* ]] && [ "$created" -lt $(( now - ${toString undoDays} * 24 * 60 * 60 )) ]; } ||
-                            { [[ $name == *@restic-* ]] && [ "$created" -lt $(( now - 24 * 60 * 60 )) ]; }; then
+                            { [[ $name == *@restic-* ]] && [ "''${name##*@restic-}" -lt $(( now - 24 * 60 * 60 )) ] &&
+                              ! grep -qxF "/$dataset ''${name#*@}" <<< "$backups"; }; then
                             zfs destroy "$name"
                           fi
                         done

@@ -36,8 +36,10 @@
           environment.systemPackages =
             map script [
               "backup-paperless"
+              "backup-romm"
               "restore-paperless"
               "restore-postgresql"
+              "restore-romm"
             ]
             ++ [
               nightly
@@ -51,12 +53,20 @@
               enable = true;
               package = pkgs.postgresql_19;
               dataDir = "/metalminds/postgresql/19";
-              ensureDatabases = [ "paperless" ];
+
+              ensureDatabases = [
+                "paperless"
+                "romm"
+              ];
 
               ensureUsers = [
                 {
                   ensureDBOwnership = true;
                   name = "paperless";
+                }
+                {
+                  ensureDBOwnership = true;
+                  name = "romm";
                 }
               ];
 
@@ -85,11 +95,25 @@
 
           systemd = {
             services =
-              lib.genAttrs [ "paperless-consumer" "paperless-scheduler" "paperless-task-queue" "paperless-web" ] (_: {
-                after = [ "postgresql.target" ];
-                requires = [ "postgresql.target" ];
-                serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
-              })
+              lib.genAttrs
+                [
+                  "paperless-consumer"
+                  "paperless-scheduler"
+                  "paperless-task-queue"
+                  "paperless-web"
+                  # What `restore-romm` stops: a dataset with `exclude`s, and a `postgres` one.
+                  "romm"
+                  "romm-scan-worker"
+                  "romm-scheduler"
+                  "romm-streaming-worker"
+                  "romm-watcher"
+                  "romm-worker"
+                ]
+                (_: {
+                  after = [ "postgresql.target" ];
+                  requires = [ "postgresql.target" ];
+                  serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+                })
               // lib.mapAttrs' (
                 name: _:
                 lib.nameValuePair "restic-backups-${name}" {
@@ -110,6 +134,11 @@
                 restic-backups-maintenance.serviceConfig = {
                   ExecStart = "${pkgs.coreutils}/bin/touch /run/maintenance-ran";
                   Type = "oneshot";
+                };
+
+                restore-snapshots-prune = {
+                  inherit (harmony.systemd.services.restore-snapshots-prune) path script;
+                  serviceConfig.Type = "oneshot";
                 };
               };
 
@@ -191,7 +220,9 @@
               machine.succeed("rm /run/hold")
               machine.wait_until_fails("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null | grep -q .", timeout=120)
               machine.wait_until_fails("systemctl is-active client2")
-              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              # Both runs' snapshots stay, for restores without a download.
+              for name in [name1, name2]:
+                  machine.succeed(f"zfs list -H metalminds/paperless@{name} metalminds/postgresql@{name}")
               for name, expected in [(name1, "v1"), (name2, "v2")]:
                   sid = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/paperless --tag {name} | jq -r '.[0].short_id'").strip()
                   out = machine.succeed(f"restic-paperless dump {sid} /metalminds/paperless/file").strip()
@@ -200,8 +231,9 @@
               sid1 = machine.succeed(f"restic-paperless snapshots --json --path /metalminds/paperless --tag {name1} | jq -r '.[0].short_id'").strip()
               machine.fail(f"restic-paperless dump {sid1} /metalminds/paperless/extra")
 
-          with subtest("restore-paperless: files and database from the backup, extra files gone"):
-              machine.succeed(f"echo y | restore-paperless {sid1} >&2")
+          with subtest("restore-paperless: files and database from the backup's local snapshot, extra files gone"):
+              out = machine.succeed(f"echo y | restore-paperless {sid1} 2>&1")
+              assert f"from its local ZFS snapshot {name1}" in out, out
               state("v1")
               machine.fail("test -e /metalminds/paperless/extra")
               machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
@@ -214,10 +246,20 @@
               machine.succeed("test -e /metalminds/paperless/extra")
               machine.fail("zfs list -H -t snapshot -o name | grep pre-restore")
 
+          with subtest("restore-paperless without the local snapshot: downloaded beside the running services, then copied"):
+              machine.succeed(f"zfs destroy metalminds/paperless@{name1}", f"zfs destroy metalminds/postgresql@{name1}")
+              out = machine.succeed(f"echo y | restore-paperless {sid1} 2>&1")
+              assert "from a download from the repository" in out, out
+              state("v1")
+              machine.fail("test -e /metalminds/paperless/extra")
+              machine.succeed("systemctl is-active paperless-web paperless-consumer paperless-scheduler paperless-task-queue postgresql")
+              machine.fail("zfs list -H -o name | grep restore-scratch")
+              machine.succeed("echo y | restore-paperless --undo >&2")
+              state("v2")
+
           with subtest("backup-paperless, then restore-postgresql: the whole cluster, apps restarted"):
               write("v3")
               machine.succeed("backup-paperless >&2")
-              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
               write("v4")
               machine.succeed("echo y | restore-postgresql >&2")
               assert psql("paperless", "select v from t") == "v3"
@@ -234,7 +276,34 @@
               assert before == machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
               machine.succeed("rm /run/hold")
               machine.wait_until_fails("systemctl is-active client3", timeout=120)
-              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              machine.fail("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null | grep -q .")
+
+          with subtest("restore-romm by download: what the backup lacks goes, its excluded paths stay as they are"):
+              machine.succeed(
+                  "systemctl start romm romm-scan-worker romm-scheduler romm-streaming-worker romm-watcher romm-worker",
+                  "mkdir -p /metalminds/romm/library /metalminds/romm/assets",
+                  "echo rom > /metalminds/romm/library/game.rom",
+                  "echo s1 > /metalminds/romm/assets/save",
+              )
+              machine.succeed("backup-romm >&2")
+              tag = machine.succeed("zfs list -H -o name -s creation -t snapshot -d 1 metalminds/romm | grep @restic- | tail -n 1").strip().split("@")[1]
+              rid = machine.succeed(f"restic-romm snapshots --json --path /metalminds/romm --tag {tag} | jq -r '.[0].short_id'").strip()
+              machine.fail(f"restic-romm dump {rid} /metalminds/romm/library/game.rom")  # excluded from the backup
+              machine.succeed(f"zfs destroy metalminds/romm@{tag}", f"zfs destroy metalminds/postgresql@{tag}")
+              machine.succeed(
+                  "echo s2 > /metalminds/romm/assets/save",
+                  "echo extra > /metalminds/romm/extra",
+                  "echo rom2 > /metalminds/romm/library/new.rom",
+              )
+              out = machine.succeed(f"echo y | restore-romm {rid} 2>&1")
+              assert "from a download from the repository" in out, out
+              assert machine.succeed("cat /metalminds/romm/assets/save").strip() == "s1"
+              machine.fail("test -e /metalminds/romm/extra")
+              # In no backup, so kept exactly as they were: the old ROM and the new one.
+              assert machine.succeed("cat /metalminds/romm/library/game.rom").strip() == "rom"
+              assert machine.succeed("cat /metalminds/romm/library/new.rom").strip() == "rom2"
+              machine.succeed("systemctl is-active romm romm-worker postgresql")
+              machine.fail("zfs list -H -o name | grep restore-scratch")
 
           with subtest("restore-paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
               write("z1")
@@ -278,8 +347,23 @@
               # logseq's hook stops a unit the VM doesn't have, so it fails: no snapshot, no backup, and the
               # run carries on with every other dataset.
               assert machine.succeed("restic-paperless snapshots --json --path /metalminds/logseq | jq length").strip() == "0"
-              machine.fail("zfs list -H -t snapshot -o name | grep @restic-")
+              [tag] = tags
+              machine.succeed(f"zfs list -H metalminds/paperless@{tag} metalminds/postgresql@{tag}")
               machine.fail("test -e /run/restic-zfs-snapshot/nightly")
+
+          with subtest("restore-snapshots-prune: a backup snapshot goes once restic has no backup of it, and only then"):
+              # Named for 1970, so older than a day: one restic never had, one it has.
+              machine.succeed("zfs snapshot metalminds/paperless@restic-1000", "zfs snapshot metalminds/paperless@restic-2000")
+              machine.succeed("restic-paperless backup --tag restic-2000 /metalminds/paperless >&2")
+              machine.succeed("systemctl start restore-snapshots-prune")
+              machine.fail("zfs list -H metalminds/paperless@restic-1000")
+              machine.succeed("zfs list -H metalminds/paperless@restic-2000")
+              # Too young to judge: still kept though restic doesn't have it.
+              young = machine.succeed("echo restic-$(date +%s)").strip()
+              machine.succeed(f"zfs snapshot metalminds/paperless@{young}")
+              machine.succeed("systemctl start restore-snapshots-prune")
+              machine.succeed(f"zfs list -H metalminds/paperless@{young}")
+              machine.succeed(f"zfs list -H metalminds/paperless@{tag}")
         '';
       };
     };

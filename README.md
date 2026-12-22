@@ -290,6 +290,10 @@ A ZFS snapshot is the quick way back from a recent mistake: zfs-auto-snapshot ke
 hour, then hourly, daily, weekly and monthly ones, and the restore copies only what changed, from the local disks. For a
 service with a Postgres database, it takes the database from the cluster's snapshot of the same instant.
 
+A restic backup's own ZFS snapshot stays on the host as long as restic keeps the backup, so restoring one usually needs
+no download. When it does, the backup is downloaded beside the running services first, so they're only stopped for the
+final copy.
+
 It checks the snapshot exists and nothing is backing up or restoring that dataset (a nightly backup due meanwhile waits
 for it), and for a service with a Postgres database pulls that database out of the same night's cluster backup (by
 starting a throwaway Postgres on a scratch copy). Then it captures the current state (a ZFS snapshot, whose undo command

@@ -458,26 +458,28 @@ downloadable non-personal data - see "ZFS auto-snapshots" above): one rule decid
 Backups read a ZFS snapshot, not the live files: each night `restic-backups-daily.service` snapshots every backed-up
 dataset as `@restic-<unix time>` in one `zfs snapshot` per pool (so at one instant), each job sees its snapshot
 read-only at the dataset's own path (`BindReadOnlyPaths` through `/run/restic-zfs-snapshot/nightly/<job>`) and tags its
-restic snapshot with that name, and the snapshots are deleted once every job is done, before `maintenance` runs. Runs
-share no state: each has its own snapshots and directory, so the nightly run and any `backup-<job>` run side by side.
-Only the snapshot step itself is one at a time (`/run/restic-zfs-snapshot/snapshot.lock`, so two runs' prepare/cleanup
-hooks never interleave and each run's name is a different second); per-dataset locks in
-`/run/restic-zfs-snapshot/locks/` (held shared by a backup, exclusively by a restore) keep backups and restores of one
-dataset apart, and every restic command waits up to 2 hours (`--retry-lock`) for `maintenance`'s exclusive repository
-lock. A database or file copied mid-write can't restore torn, so there's no dump or SQLite copy step: SQLite and the
-Postgres cluster (the `postgresql` dataset, backed up whole) recover from a snapshot as after a power cut. `backup` on a
-`dataset` record only carries settings - restic job options like romm.nix's `backup.exclude`,
-`backupPrepareCommand`/`backupCleanupCommand` (run just before and after the snapshot, e.g. minecraft-servers.nix's
-world quiescing, or logseq-server.nix stopping its sync worker; a dataset whose prepare step fails isn't snapshotted, so
-its job fails), and `restoreCommand`/`restoreUnits` - as an attribute set or a `{ config, pkgs, ... }: {...}` function
-for pkgs-derived ones; `backup = true/false` and the old `sqlite` field fail evaluation, and so does a dataset nested
-inside another (its parent's snapshot wouldn't hold it). A dataset whose service keeps its Postgres database in the
-shared cluster sets `postgres = "<database>";`: its restore puts that database back from the cluster backup with the
-same `restic-<time>` tag, and evaluation fails if the database isn't owned by a same-named role (`ensureDBOwnership`) or
-the cluster's directory isn't a backed-up dataset. See the shape documented at the top of `modules/aspects/my/zfs.nix`.
-`my.backup` (`modules/aspects/my/backup.nix`) collects every such dataset on a host into a `services.restic.backups` job
-against a Backblaze B2 bucket, which it also declares via the `b2` terranix provider (30-day Object Lock retention - see
-that file's own comments for why the restic prune policy has to cover at least that window).
+restic snapshot with that name. The snapshots stay after the run (only their automounts go), so a restore of that backup
+needs no download: `restore-snapshots-prune` deletes one once restic no longer has a backup of its dataset with its tag
+(forgotten by `pruneOpts`, or never finished), and only once it's a day old by the time in its name. Runs share no
+state: each has its own snapshots and directory, so the nightly run and any `backup-<job>` run side by side. Only the
+snapshot step itself is one at a time (`/run/restic-zfs-snapshot/snapshot.lock`, so two runs' prepare/cleanup hooks
+never interleave and each run's name is a different second); per-dataset locks in `/run/restic-zfs-snapshot/locks/`
+(held shared by a backup, exclusively by a restore) keep backups and restores of one dataset apart, and every restic
+command waits up to 2 hours (`--retry-lock`) for `maintenance`'s exclusive repository lock. A database or file copied
+mid-write can't restore torn, so there's no dump or SQLite copy step: SQLite and the Postgres cluster (the `postgresql`
+dataset, backed up whole) recover from a snapshot as after a power cut. `backup` on a `dataset` record only carries
+settings - restic job options like romm.nix's `backup.exclude`, `backupPrepareCommand`/`backupCleanupCommand` (run just
+before and after the snapshot, e.g. minecraft-servers.nix's world quiescing, or logseq-server.nix stopping its sync
+worker; a dataset whose prepare step fails isn't snapshotted, so its job fails), and `restoreCommand`/`restoreUnits` -
+as an attribute set or a `{ config, pkgs, ... }: {...}` function for pkgs-derived ones; `backup = true/false` and the
+old `sqlite` field fail evaluation, and so does a dataset nested inside another (its parent's snapshot wouldn't hold
+it). A dataset whose service keeps its Postgres database in the shared cluster sets `postgres = "<database>";`: its
+restore puts that database back from the cluster backup with the same `restic-<time>` tag, and evaluation fails if the
+database isn't owned by a same-named role (`ensureDBOwnership`) or the cluster's directory isn't a backed-up dataset.
+See the shape documented at the top of `modules/aspects/my/zfs.nix`. `my.backup` (`modules/aspects/my/backup.nix`)
+collects every such dataset on a host into a `services.restic.backups` job against a Backblaze B2 bucket, which it also
+declares via the `b2` terranix provider (30-day Object Lock retention - see that file's own comments for why the restic
+prune policy has to cover at least that window).
 
 Two credentials, not one: an account-level B2 key (shared across every host - `accountApplicationKeyId`, a plain `let`
 constant in `backup.nix` itself, not a per-host parameter) authenticates the Terraform provider that creates buckets; a
@@ -509,9 +511,9 @@ agents without direct host access).
 alike): a dataset job runs in a transient `backup-<job>-<time>-<pid>` unit of its own, which takes its own
 `@restic-<time>` snapshot (a `postgres` dataset's together with the cluster's, backing up both), uploads each from a
 private mount namespace (`unshare`) with the snapshot bind-mounted at the dataset's path - not through the nightly job's
-unit - and deletes the snapshots afterwards; it follows that unit's journal and exits non-zero if the backup fails. It
-runs alongside the nightly backup or another `backup-<job>`, and refuses only while one of its datasets is being
-restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just starts its own
+unit - keeping the snapshots, like the nightly run; it follows that unit's journal and exits non-zero if the backup
+fails. It runs alongside the nightly backup or another `backup-<job>`, and refuses only while one of its datasets is
+being restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just starts its own
 `restic-backups-<job>.service`.
 
 **Restoring**: `my.backup` puts a `restore-<dataset>` command on the host for every backed-up dataset
@@ -523,9 +525,14 @@ a clone of the cluster's snapshot of the same name, refused unless both have the
 takes them all in one transaction), and refused for a dataset with a `restoreCommand`; `restore-<dataset> --undo` rolls
 back to the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes
 that one too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
-`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`), and `@restic-*` ones older
-than a day: zfs-auto-snapshot only prunes its own `zfs-auto-snap_*` names. Before stopping anything it checks the
-snapshot exists (for a `postgres` dataset, also the cluster backup with the same tag) and takes its dataset's lock
+`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`), and `@restic-*` ones restic
+has no backup of (see above; if the repository can't be read, it keeps them all): zfs-auto-snapshot only prunes its own
+`zfs-auto-snap_*` names. A restic restore whose backup's `@restic-<time>` snapshot is still on the host (with the
+cluster's, for a `postgres` dataset) restores from that instead, as `@<zfs-snapshot>` does; otherwise it downloads the
+backup into a scratch dataset (`<pool>/restore-scratch-<dataset>-files-*`) while the services still run, and after
+stopping them copies it over with rsync (excluded paths kept as they are), so they're down for the copy, not the
+download - or restores in place, as below, when the pool hasn't room for the copy. Before stopping anything it checks
+the snapshot exists (for a `postgres` dataset, also the cluster backup with the same tag) and takes its dataset's lock
 exclusively (a `postgres` dataset's, the cluster's too), refusing while a backup or another restore of it is running; a
 nightly run due meanwhile waits, then backs up the restored dataset. A `postgres` dataset's database is extracted first,
 while the service still runs: the cluster backup is restored into a scratch dataset (`<pool>/restore-scratch-*`, or for
@@ -533,9 +540,9 @@ while the service still runs: the cluster backup is restored into a scratch data
 it (no network port, own socket directory, recovering as after a power cut) and dumps that one database. It then runs
 the dataset's `backupPrepareCommand` (best effort), takes the undo snapshot (a `postgres` dataset's together with
 `<cluster>@pre-restore-<dataset>-<time>`) and runs `backupCleanupCommand`, stops `restoreUnits` (default: the dataset's
-`units`; a bare name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores in place with
+`units`; a bare name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores (in place: with
 `restic restore <id>:<dataset> --target <dataset>` (with `--delete`, so files the snapshot lacks go - a Postgres cluster
-with newer files left in it would be corrupt - unless the dataset has an `exclude`, whose paths are in no snapshot),
+with newer files left in it would be corrupt - unless the dataset has an `exclude`, whose paths are in no snapshot)),
 runs `restoreCommand` then `backupCleanupCommand`, drops, recreates and loads a `postgres` dataset's database (so tables
 from later migrations don't survive), and starts again whatever the stop took down that was running: the units and what
 depends on them (stopping Postgres for `restore-postgresql` stops every service using it). Both hook fields are stripped
