@@ -519,28 +519,35 @@ starts its own `restic-backups-<job>.service`.
 
 **Restoring**: `my.backup` puts one `restore` command on the host (`restore` alone lists the backed-up datasets; fish
 completes them, then `--undo` and the dataset's ZFS snapshots), for every backed-up dataset
-(`restore <dataset> [snapshot-id]`, default the dataset's latest, pinned to its ID up front so a failed restore's "try
-again" line can't be redirected by a nightly backup of the half-restored state; `restore <dataset> @<zfs-snapshot>`
-restores from one of the dataset's own ZFS snapshots instead - zfs-auto-snapshot's, every 15 minutes for the last hour -
-copying it back with `rsync --delete` so later snapshots survive, and for a `postgres` dataset dumping the database from
-a clone of the cluster's snapshot of the same name, refused unless both have the same `createtxg` (zfs-auto-snapshot
-takes them all in one transaction), and refused for a dataset with a `restoreCommand`; `restore <dataset> --undo` rolls
-back to the newest `@pre-restore-*` ZFS snapshot - deleting every snapshot of the dataset taken since - then deletes
-that one too, so a second `--undo` takes back the restore before it). `restore-snapshots-prune.service` (daily) deletes
-`@pre-restore-*` snapshots older than `undoDays` (31, matching restic's `--keep-within`), and `@restic-*` ones restic
-has no backup of (see above; if the repository can't be read, it keeps them all): zfs-auto-snapshot only prunes its own
-`zfs-auto-snap_*` names. A restic restore whose backup's `@restic-<time>` snapshot is still on the host (with the
-cluster's, for a `postgres` dataset) restores from that instead, as `@<zfs-snapshot>` does; otherwise it downloads the
-backup into a scratch dataset (`<pool>/restore-scratch-<dataset>-files-*`) while the services still run, and after
-stopping them copies it over with rsync (excluded paths kept as they are), so they're down for the copy, not the
-download - or restores in place, as below, when the pool hasn't room for the copy. Before stopping anything it checks
-the snapshot exists (for a `postgres` dataset, also the cluster backup with the same tag) and takes its dataset's lock
-exclusively (a `postgres` dataset's, the cluster's too), refusing while a backup or another restore of it is running; a
-nightly run due meanwhile waits, then backs up the restored dataset. A `postgres` dataset's database is extracted first,
-while the service still runs: the cluster backup is restored into a scratch dataset (`<pool>/restore-scratch-*`, or for
-`--undo` a clone of the cluster snapshot taken with the undo snapshot), `pg-extract-db` starts a throwaway Postgres on
-it (no network port, own socket directory, recovering as after a power cut) and dumps that one database. It then runs
-the dataset's `backupPrepareCommand` (best effort), takes the undo snapshot (a `postgres` dataset's together with
+(`restore <dataset> [--any | --backup] [<time> | latest | <restic-id> | @<zfs-snapshot>]`. With no point it lists the
+dataset's restore points, oldest first, and restores nothing: its local ZFS snapshots (`snapshot`), its backups' kept
+`@restic-*` snapshots (`backup`) and restic backups whose snapshot is gone from the host (`download`), leaving out undo
+snapshots and, for a `postgres` dataset, any point without the cluster's snapshot from the same transaction or backup
+with the same tag. A time (anything `date -d` reads, several words allowed) or `latest` picks the newest point at or
+before it - `--backup` from the backups only, the default for a dataset with a `backupPrepareCommand` (`--any` puts the
+plain snapshots back); a hex word the repository knows is a restic ID. Whatever is picked is pinned to its exact name or
+ID before anything changes, so a failed restore's "try again" line can't be redirected by a later backup of the
+half-restored state. `restore <dataset> @<zfs-snapshot>` restores from one of the dataset's own ZFS snapshots instead -
+zfs-auto-snapshot's, every 15 minutes for the last hour - copying it back with `rsync --delete` so later snapshots
+survive, and for a `postgres` dataset dumping the database from a clone of the cluster's snapshot of the same name,
+refused unless both have the same `createtxg` (zfs-auto-snapshot takes them all in one transaction), and refused for a
+dataset with a `restoreCommand`; `restore <dataset> --undo` rolls back to the newest `@pre-restore-*` ZFS snapshot -
+deleting every snapshot of the dataset taken since - then deletes that one too, so a second `--undo` takes back the
+restore before it). `restore-snapshots-prune.service` (daily) deletes `@pre-restore-*` snapshots older than `undoDays`
+(31, matching restic's `--keep-within`), and `@restic-*` ones restic has no backup of (see above; if the repository
+can't be read, it keeps them all): zfs-auto-snapshot only prunes its own `zfs-auto-snap_*` names. A restic restore whose
+backup's `@restic-<time>` snapshot is still on the host (with the cluster's, for a `postgres` dataset) restores from
+that instead, as `@<zfs-snapshot>` does; otherwise it downloads the backup into a scratch dataset
+(`<pool>/restore-scratch-<dataset>-files-*`) while the services still run, and after stopping them copies it over with
+rsync (excluded paths kept as they are), so they're down for the copy, not the download - or restores in place, as
+below, when the pool hasn't room for the copy. Before stopping anything it checks the snapshot exists (for a `postgres`
+dataset, also the cluster backup with the same tag) and takes its dataset's lock exclusively (a `postgres` dataset's,
+the cluster's too), refusing while a backup or another restore of it is running; a nightly run due meanwhile waits, then
+backs up the restored dataset. A `postgres` dataset's database is extracted first, while the service still runs: the
+cluster backup is restored into a scratch dataset (`<pool>/restore-scratch-*`, or for `--undo` a clone of the cluster
+snapshot taken with the undo snapshot), `pg-extract-db` starts a throwaway Postgres on it (no network port, own socket
+directory, recovering as after a power cut) and dumps that one database. It then runs the dataset's
+`backupPrepareCommand` (best effort), takes the undo snapshot (a `postgres` dataset's together with
 `<cluster>@pre-restore-<dataset>-<time>`) and runs `backupCleanupCommand`, stops `restoreUnits` (default: the dataset's
 `units`; a bare name means `.service`, a suffixed one like `nextcloud-cron.timer` is kept), restores (in place: with
 `restic restore <id>:<dataset> --target <dataset>` (with `--delete`, so files the snapshot lacks go - a Postgres cluster

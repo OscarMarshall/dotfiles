@@ -282,11 +282,18 @@ being restored.
 dataset names, `--undo` and each dataset's ZFS snapshots):
 
 ```bash
-sudo restore <dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
-sudo restore <dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
-sudo restore <dataset> @<snapshot>  # a local ZFS snapshot (from `zfs list -t snapshot -d 1 <pool>/<dataset>`)
-sudo restore <dataset> --undo       # take back the latest restore; again for the one before
+sudo restore <dataset>                    # list its restore points, oldest first; restores nothing
+sudo restore <dataset> 2026-12-21 14:00   # the newest point at or before that time (any `date -d` time)
+sudo restore <dataset> latest             # the newest point
+sudo restore <dataset> @<snapshot>        # one local snapshot, as listed
+sudo restore <dataset> <restic-id>        # one restic backup, as listed
+sudo restore <dataset> --undo             # take back the latest restore; again for the one before
 ```
+
+Restore points are the dataset's local ZFS snapshots (`snapshot`), its backups' own snapshots kept on the host
+(`backup`), and older backups only in B2 (`download`). `--backup` leaves out the plain snapshots; for a dataset whose
+backups run a step first (Minecraft saving its worlds, Logseq pausing its sync), that's the default, and `--any` puts
+them back. The prompt says which point was picked before anything changes.
 
 A ZFS snapshot is the quick way back from a recent mistake: zfs-auto-snapshot keeps one every 15 minutes for the last
 hour, then hourly, daily, weekly and monthly ones, and the restore copies only what changed, from the local disks. For a

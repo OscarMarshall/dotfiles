@@ -303,7 +303,7 @@ in
                 end
                 complete -c restore -f
                 complete -c restore -n "__fish_is_nth_token 1" -a ${lib.escapeShellArg (toString datasetNames)}
-                complete -c restore -n "__fish_is_nth_token 2" -a "--undo (__restore_snapshots)"
+                complete -c restore -n "not __fish_is_nth_token 1" -a "--undo --any --backup latest (__restore_snapshots)"
               '')
             ];
           datasetJobs = lib.listToAttrs (
@@ -534,23 +534,114 @@ in
                   exit 1
                 fi
                 usage() {
-                  echo "usage: restore ${d.name} [restic-snapshot-id | @zfs-snapshot | --undo]" >&2
+                  echo "usage: restore ${d.name} [--any | --backup] [<time> | latest | <restic-id> | @<zfs-snapshot>]" >&2
+                  echo "       restore ${d.name} --undo" >&2
                   exit 1
                 }
-                [ $# -le 1 ] || usage
+                # Which restore points a time (or `latest`, or the list) picks from: every local
+                # snapshot and backup, or only the backups' own - the default for a dataset whose
+                # backups run a prepare step first, which zfs-auto-snapshot's snapshots never had.
+                only=${if opts ? backupPrepareCommand then "backup" else "any"}
+                undo=false
                 zfsSnapshot=""
-                case ''${1:-latest} in
-                  --undo) undo=true ;;
-                  -*) usage ;;
-                  @?*)
-                    undo=false
-                    zfsSnapshot=''${1#@}
-                    ;;
-                  *)
-                    undo=false
-                    snapshot=''${1:-latest}
-                    ;;
-                esac
+                snapshot=""
+                words=()
+                while [ $# -gt 0 ]; do
+                  case $1 in
+                    --undo) undo=true ;;
+                    --any) only=any ;;
+                    --backup) only=backup ;;
+                    -*) usage ;;
+                    *) words+=("$1") ;;
+                  esac
+                  shift
+                done
+                # A time may be several words: `restore ${d.name} 2026-12-21 14:00`.
+                point="''${words[*]}"
+                if $undo && [ -n "$point" ]; then usage; fi
+
+                # Every restore point of this dataset, oldest first, as "<unix time> <kind> <ref>":
+                # its local ZFS snapshots (`snapshot`, or `backup` for a backup's own), then
+                # restic backups whose snapshot is gone from the host (`download`). Undo snapshots
+                # are `--undo`'s. A `postgres` dataset only has the points whose database is
+                # there too: the cluster's snapshot from the same transaction, or its backup with
+                # the same tag. A repository that can't be read leaves just the local points.
+                points() {
+                  ${lib.optionalString pg ''
+                    declare -A clusterTxg=()
+                    while read -r name txg; do clusterTxg[''${name#*@}]=$txg; done < <(
+                      zfs list -H -p -t snapshot -o name,createtxg -d 1 ${cluster.pool}/${cluster.name}
+                    )
+                  ''}
+                  declare -A here=()
+                  while read -r name created${lib.optionalString pg " txg"}; do
+                    snap=''${name#*@}
+                    case $snap in pre-restore-*) continue ;; esac
+                    ${lib.optionalString pg ''[ "''${clusterTxg[$snap]:-}" = "$txg" ] || continue''}
+                    here[$snap]=1
+                    case $snap in
+                      restic-*) printf '%s backup %s\n' "''${snap#restic-}" "$snap" ;;
+                      *) if [ "$only" = any ]; then printf '%s snapshot %s\n' "$created" "$snap"; fi ;;
+                    esac
+                  done < <(zfs list -H -p -t snapshot -o name,creation${lib.optionalString pg ",createtxg"} -d 1 ${dataset})
+                  if ! backups=$(restic-${d.name} snapshots --retry-lock 2h --json --path ${path}); then
+                    echo "restore ${d.name}: couldn't read the repository, so only this host's snapshots count" >&2
+                    return
+                  fi
+                  ${lib.optionalString pg ''
+                    clusterTags=$(restic-${cluster.name} snapshots --retry-lock 2h --json --path /${cluster.pool}/${cluster.name} |
+                      jq -r '.[] | (.tags // [])[]')
+                  ''}
+                  while IFS=$'\t' read -r id tag time; do
+                    if [ "$tag" = - ]; then
+                      ${if pg then "continue" else ''when=$(date -d "$time" +%s)''}
+                    else
+                      if [ -n "''${here[$tag]:-}" ]; then continue; fi
+                      ${lib.optionalString pg ''grep -qxF "$tag" <<< "$clusterTags" || continue''}
+                      when=''${tag#restic-}
+                    fi
+                    printf '%s download %s\n' "$when" "$id"
+                  done < <(jq -r '.[] | [.short_id, ((.tags // []) | map(select(startswith("restic-"))) | first // "-"), .time] | @tsv' <<< "$backups")
+                }
+
+                if ! $undo; then
+                  case $point in
+                    "")
+                      echo "Restore points of ${path}, oldest first${
+                        lib.optionalString (opts ? backupPrepareCommand) " (its backups' only, unless --any: they run a prepare step first)"
+                      }:"
+                      points | sort -n -k 1,1 | while read -r when kind ref; do
+                        if [ "$kind" != download ]; then ref=@$ref; fi
+                        printf '  %s  %-8s  %s\n' "$(date -d "@$when" '+%F %H:%M')" "$kind" "$ref"
+                      done
+                      echo "Restore one with: restore ${d.name} <time> (the newest point at or before it), latest, or what's on its right."
+                      exit 0
+                      ;;
+                    @?*) zfsSnapshot=''${point#@} ;;
+                    *)
+                      # A restic ID if the repository knows it; otherwise a time.
+                      if [[ $point =~ ^[0-9a-f]{8,64}$ ]] &&
+                        restic-${d.name} snapshots --retry-lock 2h --json "$point" 2> /dev/null | jq -e 'length > 0' > /dev/null; then
+                        snapshot=$point
+                      else
+                        if [ "$point" = latest ]; then
+                          cutoff=$(date +%s)
+                        elif ! cutoff=$(date -d "$point" +%s 2> /dev/null); then
+                          echo "restore ${d.name}: $point isn't a time, latest, a restic ID or an @snapshot" >&2
+                          exit 1
+                        fi
+                        chosen=$(points | sort -n -k 1,1 | awk -v cutoff="$cutoff" '$1 <= cutoff' | tail -n 1)
+                        if [ -z "$chosen" ]; then
+                          echo "restore ${d.name}: no restore point at or before $(date -d "@$cutoff" '+%F %T')" >&2
+                          exit 1
+                        fi
+                        read -r when kind ref <<< "$chosen"
+                        echo "restore ${d.name}: the newest restore point at or before $(date -d "@$cutoff" '+%F %T') is the $kind from $(date -d "@$when" '+%F %T')" >&2
+                        if [ "$kind" = download ]; then snapshot=$ref; else zfsSnapshot=$ref; fi
+                      fi
+                      ;;
+                  esac
+                fi
                 umask 077
                 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 
@@ -598,13 +689,9 @@ in
                       ''
                   }
                 else
-                  # `latest` pinned to an ID now: a nightly backup after a failed restore would make
-                  # `latest` the half-restored state, so a retry has to name this one.
-                  # restic refuses a `--path` filter next to an explicit ID, so an ID is checked
-                  # to be this dataset's here instead.
-                  filter=()
-                  if [ "$snapshot" = latest ]; then filter=(--path ${path}); fi
-                  found=$(restic-${d.name} snapshots --retry-lock 2h --json "''${filter[@]}" "$snapshot" |
+                  # restic refuses a `--path` filter next to an explicit ID, so the ID is checked to
+                  # be this dataset's here instead.
+                  found=$(restic-${d.name} snapshots --retry-lock 2h --json "$snapshot" |
                     jq -r --arg path ${path} 'first(.[] | select(.paths == [$path])) | "\(.short_id) \(.time[0:16] | sub("T"; "_")) \((.tags // []) | map(select(startswith("restic-"))) | first // "-")"')
                   if [ -z "$found" ]; then
                     echo "restore ${d.name}: no snapshot $snapshot of ${path}" >&2
