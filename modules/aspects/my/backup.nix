@@ -481,9 +481,9 @@ in
           # A dataset with `postgres` also gets its database back from the same instant: the
           # cluster's backup with the same `restic-<time>` tag (`snapshotScript`), restored into a
           # scratch dataset, or a clone of the cluster's ZFS snapshot from the same instant (for
-          # `--undo`, the one taken with the undo snapshot). `pg-extract-db` dumps the one database from it while the service still runs;
-          # once the service is stopped, the database is dropped, recreated (so tables from later
-          # migrations don't survive) and loaded.
+          # `--undo`, the one taken with the undo snapshot). `pg-extract-db` dumps the one database
+          # from it while the service still runs; once the service is stopped, the database is
+          # dropped, recreated (so tables from later migrations don't survive) and loaded.
           #
           # `restoreUnits` and `units` answer different questions: `units` waits for the dataset at
           # boot, `restoreUnits` is whatever uses the data being replaced - for a database, the
