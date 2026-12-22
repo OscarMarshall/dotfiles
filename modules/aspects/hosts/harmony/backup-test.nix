@@ -238,7 +238,7 @@
               write("v3")
               machine.succeed("backup paperless >&2")
               write("v4")
-              machine.succeed("echo y | restore postgresql >&2")
+              machine.succeed("echo y | restore postgresql latest >&2")
               assert psql("paperless", "select v from t") == "v3"
               machine.succeed("systemctl is-active postgresql paperless-web paperless-consumer")
 
@@ -248,7 +248,7 @@
               machine.wait_until_succeeds("ls /run/restic-zfs-snapshot/backup-paperless-*/paperless.env", timeout=60)
               snaps = "zfs list -H -t snapshot -o name | grep -v @restic-"
               before = machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
-              out = machine.fail("echo y | restore paperless 2>&1")
+              out = machine.fail("echo y | restore paperless latest 2>&1")
               assert "is being backed up or restored" in out, out
               assert before == machine.succeed("cat /metalminds/paperless/file") + psql("paperless", "select v from t") + machine.succeed(snaps)
               machine.succeed("rm /run/hold")
@@ -314,6 +314,43 @@
               machine.succeed("systemctl start restore-snapshots-prune")
               machine.succeed(f"zfs list -H metalminds/paperless@{young}")
               machine.succeed(f"zfs list -H metalminds/paperless@{tag}")
+
+          with subtest("restore points: listed, filtered, and picked by time - a local snapshot or a download"):
+              out = machine.succeed("restore paperless")
+              assert "@zfs-auto-snap_frequent-t" in out, out
+              assert f"download  {sid1}" in out, out  # its local snapshot was deleted above
+              assert f"backup    @{name2}" in out, out
+              # No cluster snapshot from the same transaction, so no database: not a point.
+              for gone in ["@later", "@apart", "pre-restore"]:
+                  assert gone not in out, (gone, out)
+              assert " snapshot " not in machine.succeed("restore paperless --backup"), "--backup lists backups only"
+              # logseq's backups run a prepare step, so its list leaves out other snapshots unless --any.
+              machine.succeed("zfs snapshot metalminds/logseq@zfs-auto-snap_frequent-l")
+              assert "zfs-auto-snap_frequent-l" not in machine.succeed("restore logseq")
+              assert "zfs-auto-snap_frequent-l" in machine.succeed("restore logseq --any")
+
+              write("t1")
+              machine.succeed("zfs snapshot metalminds/paperless@zfs-auto-snap_frequent-t1 metalminds/postgresql@zfs-auto-snap_frequent-t1")
+              t1 = int(machine.succeed("zfs get -H -p -o value creation metalminds/paperless@zfs-auto-snap_frequent-t1"))
+              machine.succeed("sleep 2")
+              write("t2")
+              # A time is the newest point at or before it, and may be several words.
+              out = machine.succeed(f"echo y | restore paperless $(date -d @{t1 + 1} '+%F %T') 2>&1")
+              assert "is the snapshot from" in out, out
+              state("t1")
+              machine.succeed("echo y | restore paperless --undo >&2")
+              state("t2")
+              # Just after the first backup, before any later point: its download.
+              n1 = int(name1.removeprefix("restic-"))
+              out = machine.succeed(f"echo y | restore paperless $(date -d @{n1} '+%F %T') 2>&1")
+              assert "is the download from" in out, out
+              state("v1")
+              machine.succeed("echo y | restore paperless --undo >&2")
+              state("t2")
+              out = machine.fail("restore paperless 1970-01-01 2>&1")
+              assert "no restore point at or before" in out, out
+              out = machine.fail("restore paperless notatime 2>&1")
+              assert "isn't a time" in out, out
         '';
       };
     };
