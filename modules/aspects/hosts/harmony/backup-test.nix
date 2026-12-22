@@ -440,10 +440,16 @@
                   "sleep 1.1",
                   "echo b > /metalminds/pictures/album/new.jpg",
                   "chmod 644 /metalminds/pictures/album/new.jpg",
+                  "mkdir -m 755 /metalminds/pictures/album/new-dir",
+                  "touch /metalminds/pictures/album/run.sh",
+                  "chmod 744 /metalminds/pictures/album/run.sh",
                   "ensure-pictures",
               )
-              # The new file is fixed; nothing that was already right was touched.
-              assert machine.succeed("stat -c '%U:%G %a' /metalminds/pictures/album/new.jpg").strip() == "immich:immich 664"
+              # What's new is fixed - `g+rwX`: a folder gets group rwx, a file group rw, and group x
+              # only if it had an x bit - and nothing that was already right was touched.
+              for name, mode in [("new.jpg", "664"), ("new-dir", "775"), ("run.sh", "774")]:
+                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/pictures/album/{name}").strip()
+                  assert got == f"immich:immich {mode}", (name, got)
               after = machine.succeed(ctimes)
               # (The album's own ctime moves with the new file in it.)
               unchanged = [line for line in before.splitlines() if not line.endswith("/album")]
