@@ -270,20 +270,22 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 
 ### Backing up now
 
-Every backup job also gets a `backup-<job>` command (`sudo backup-mealie`) that runs it now instead of waiting for the
-nightly timer — with its own snapshot, taken with the Postgres cluster's for a service that uses it — showing its log as
-it goes, and failing if the backup does. It runs alongside the nightly backup or another manual one, from its own
-snapshot, and only refuses while one of its datasets is being restored.
+`sudo backup <job>` (`sudo backup mealie`; `backup` alone lists the jobs, and `sudo backup --all` runs the whole nightly
+backup now) runs a backup job now instead of waiting for the nightly timer — with its own snapshot, taken with the
+Postgres cluster's for a service that uses it — showing its log as it goes, and failing if the backup does. It runs
+alongside the nightly backup or another manual one, from its own snapshot, and only refuses while one of its datasets is
+being restored.
 
 ### Restoring
 
-Every backed-up dataset gets a `restore-<dataset>` command on its host (run as root):
+`restore` puts back any backed-up dataset on its host (run as root; `restore` alone lists them, and fish completes
+dataset names, `--undo` and each dataset's ZFS snapshots):
 
 ```bash
-sudo restore-<dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
-sudo restore-<dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
-sudo restore-<dataset> @<snapshot>  # a local ZFS snapshot (from `zfs list -t snapshot -d 1 <pool>/<dataset>`)
-sudo restore-<dataset> --undo       # take back the latest restore; again for the one before
+sudo restore <dataset>              # the latest snapshot of that dataset (shown by ID before you confirm)
+sudo restore <dataset> <snapshot>   # a specific one (from `sudo restic-<dataset> snapshots`)
+sudo restore <dataset> @<snapshot>  # a local ZFS snapshot (from `zfs list -t snapshot -d 1 <pool>/<dataset>`)
+sudo restore <dataset> --undo       # take back the latest restore; again for the one before
 ```
 
 A ZFS snapshot is the quick way back from a recent mistake: zfs-auto-snapshot keeps one every 15 minutes for the last
@@ -300,7 +302,7 @@ starting a throwaway Postgres on a scratch copy). Then it captures the current s
 it prints right away), stops the dataset's services, restores the files in place (deleting files the backup doesn't
 have, unless the dataset excludes some paths), loads the database back, and starts again whatever the stop took down. A
 dataset that keeps state outside itself declares a `restoreCommand` to put it back, and `restoreUnits` if the services
-to stop aren't the dataset's `units`. `restore-postgresql` puts back the whole cluster, stopping every service that uses
+to stop aren't the dataset's `units`. `restore postgresql` puts back the whole cluster, stopping every service that uses
 it meanwhile.
 
 `--undo` works for 31 days: a daily job (`restore-snapshots-prune`) deletes older undo snapshots, since ZFS's own

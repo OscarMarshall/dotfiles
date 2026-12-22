@@ -13,7 +13,7 @@
     # other dataset - both atomic, so Postgres recovers from them as after a power cut (backup.nix
     # backs up a snapshot, not the live files). A service with `postgres = "<database>"` on its
     # own dataset gets its database back from this backup, taken at the same instant as its files.
-    # `restore-postgresql` puts back the whole cluster - every service's database - stopping
+    # `restore postgresql` puts back the whole cluster - every service's database - stopping
     # Postgres (and so every service using it) while it does. No `user`/`group`: their recursive
     # `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only).
     dataset = {
