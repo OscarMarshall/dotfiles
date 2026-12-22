@@ -101,3 +101,47 @@ jobs:
 
       - name: Build tensoon
         run: nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
+
+  # A pinned package's "nixpkgs has moved on" warning (e.g. qbittorrent.nix's) is only a Nix
+  # evaluation warning: it never fails a build, so a Dependabot nixpkgs bump still auto-merges and
+  # harmony's auto-upgrade logs it where nobody looks. Turn it into a GitHub issue (which emails the
+  # owner) instead, once per open issue. Its own job so only this gets `issues: write`, not the
+  # build job that runs PR code.
+  pinned-package-warnings:
+    name: Report pinned-package warnings
+    if: github.event_name == 'push'
+    needs: build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Lix
+        uses: samueldr/lix-gha-installer-action@a0fee77b2a98bb7c5c0ed7ae6d6ad4903dbdad0d # v2026-06-15
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+
+      # One issue per (pinned, upstream) version pair, deduped across open AND closed issues:
+      # closing it acknowledges that version without being re-asked on every push, and the next
+      # upstream version still opens a new one.
+      - name: Open an issue for a newer qBittorrent in nixpkgs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          warning="$(nix eval --json .#nixosConfigurations.harmony.config.warnings \
+            | jq -r '.[] | select(test("qbittorrent-nox is pinned"))')"
+          if [ -z "$warning" ]; then
+            exit 0
+          fi
+          title="$(printf '%s\n' "$warning" | head -n 1 | sed 's/\. .*//')"
+          if gh issue list --state all --limit 1000 --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "Already reported: $title"
+            exit 0
+          fi
+          gh issue create --title "$title" --body "$warning
+
+          Found by the Test workflow on $GITHUB_SHA. harmony stays on the pinned version until the
+          nixpkgs-qbittorrent pin and \`pinnedVersion\` in modules/aspects/my/qbittorrent.nix are bumped."
