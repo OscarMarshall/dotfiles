@@ -16,6 +16,8 @@
   perSystem =
     { lib, pkgs, ... }:
     let
+      # harmony's own ensure script for a dataset with `user`/`group` (zfs.nix).
+      ensurePictures = pkgs.writeShellScriptBin "ensure-pictures" "exec ${harmony.systemd.services.zfs-dataset-metalminds-pictures.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
       jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
@@ -41,6 +43,7 @@
               "restore.fish"
             ]
             ++ [
+              ensurePictures
               nightly
               pkgs.jq
             ];
@@ -148,6 +151,16 @@
               };
 
             targets.postgresql.wantedBy = lib.mkForce [ ];
+          };
+
+          # The owner of harmony's `pictures` dataset, for its ensure script.
+          users = {
+            groups.immich = { };
+
+            users.immich = {
+              group = "immich";
+              isSystemUser = true;
+            };
           };
 
           virtualisation = {
@@ -411,6 +424,31 @@
               assert "no restore point at or before" in out, out
               out = machine.fail("restore paperless notatime 2>&1")
               assert "isn't a time" in out, out
+
+          with subtest("a dataset's user/group: only what needs it is re-owned, so other files keep their ctime"):
+              machine.succeed(
+                  "mkdir -p /metalminds/pictures/album",
+                  "echo a > /metalminds/pictures/album/old.jpg",
+                  "chown immich:immich /metalminds/pictures/album /metalminds/pictures/album/old.jpg",
+                  "chmod 775 /metalminds/pictures/album",
+                  "chmod 664 /metalminds/pictures/album/old.jpg",
+                  "ensure-pictures",
+              )
+              ctimes = "find /metalminds/pictures -printf '%C@ %p\\n' | sort"
+              before = machine.succeed(ctimes)
+              machine.succeed(
+                  "sleep 1.1",
+                  "echo b > /metalminds/pictures/album/new.jpg",
+                  "chmod 644 /metalminds/pictures/album/new.jpg",
+                  "ensure-pictures",
+              )
+              # The new file is fixed; nothing that was already right was touched.
+              assert machine.succeed("stat -c '%U:%G %a' /metalminds/pictures/album/new.jpg").strip() == "immich:immich 664"
+              after = machine.succeed(ctimes)
+              # (The album's own ctime moves with the new file in it.)
+              unchanged = [line for line in before.splitlines() if not line.endswith("/album")]
+              for line in unchanged:
+                  assert line in after, (line, after)
         '';
       };
     };
