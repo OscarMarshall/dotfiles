@@ -18,6 +18,20 @@ they're read aloud, and you can switch between reading and listening without los
 3. Sign in with **Authentik**.
 4. Tap a book to **download** it, then open it to read and listen — it works offline once downloaded.
 
+## On a Kobo, Kindle or other e-ink reader (KOReader)
+
+Storyteller's own app doesn't run on e-ink readers, but [KOReader](https://koreader.rocks) can download books from it.
+
+1. In Storyteller, open **Preferences → Devices & tokens** and create an **API token** with **Reading** access. Copy it
+   somewhere safe.
+2. In KOReader, open **OPDS catalog**, add a catalog and enter:
+   - **URL:** `https://storyteller.@domain@/opds/v1`
+   - **Username:** your Storyteller username
+   - **Password:** the API token (your Authentik password won't work here)
+3. To keep your place in sync with the Storyteller apps, install the community
+   [Storyteller Sync plugin](https://github.com/Sirozha1337/storytellersync.koplugin), choose **Login** in its menu and
+   scan the QR code with your phone.
+
 ## Where the books come from
 
 Books are added by @admin@. If there's one you'd like, [ask](../help.md) — Storyteller needs both the ebook and the
