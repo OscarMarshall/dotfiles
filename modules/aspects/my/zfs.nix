@@ -51,7 +51,9 @@
 #                 hand.
 #   samba       - (optional, bool) share it via Samba - see samba.nix.
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
-#   user/group  - (optional) recursively chown the dataset to this user:group on every activation -
+#   user/group  - (optional) recursively chown the dataset to this user:group on every activation
+#                 (only the entries not already so, which keeps every other file's ctime - and so
+#                 restic's "unchanged" - as it was; likewise the `chmod` below) -
 #                 for a dataset a container-based service needs to write into as some UID/GID other
 #                 than root (e.g. a shared library directory two containers both write into). Both
 #                 fields must be given together, or neither. Recursive (not just the dataset root)
@@ -218,9 +220,19 @@
                 + ''
                   ${config.systemd.package}/bin/systemd-tmpfiles --create --prefix=${lib.escapeShellArg "/${d.pool}/${d.name}"}
                 ''
+                # Only the entries that need it: `chown`/`chmod` bump a file's ctime even when nothing
+                # changes, and restic re-reads every file whose ctime moved - a no-op `chown -R` of
+                # `pictures` turned its next backup into a 2.5-hour read of all 378 GB. Symlinks are
+                # left alone, as `chown -R`/`chmod -R` left them (`-h`: never the file one points to).
+                # The `chmod` test is `g+rwX` spelled out: group rw, and x for a directory or for a
+                # file with any x bit.
                 + lib.optionalString (d ? user) ''
-                  ${pkgs.coreutils}/bin/chown -R ${lib.escapeShellArg "${d.user}:${d.group}"} ${lib.escapeShellArg "/${d.pool}/${d.name}"}
-                  ${pkgs.coreutils}/bin/chmod -R g+rwX ${lib.escapeShellArg "/${d.pool}/${d.name}"}
+                  ${pkgs.findutils}/bin/find ${lib.escapeShellArg "/${d.pool}/${d.name}"} \
+                    \( ! -user ${lib.escapeShellArg d.user} -o ! -group ${lib.escapeShellArg d.group} \) \
+                    -exec ${pkgs.coreutils}/bin/chown -h ${lib.escapeShellArg "${d.user}:${d.group}"} {} +
+                  ${pkgs.findutils}/bin/find ${lib.escapeShellArg "/${d.pool}/${d.name}"} ! -type l \
+                    \( \( -type d ! -perm -g=rwx \) -o \( ! -type d ! -perm -g=rw \) -o \( ! -type d -perm /a=x ! -perm -g=x \) \) \
+                    -exec ${pkgs.coreutils}/bin/chmod g+rwX {} +
                 ''
                 + lib.optionalString ((d.aclUsers or [ ]) != [ ]) (
                   ''
