@@ -15,6 +15,16 @@
       url = "headplane.${host.name}.${host.domain}";
     in
     {
+      # Headplane's own records (`hp_persist.db`), moved off the root disk once by `migrateFrom`
+      # before Headplane starts. Like headscale's dataset, no `user`/`group`: `cp -a` keeps the
+      # `headscale` owner it runs as.
+      dataset = {
+        migrateFrom = "/var/lib/headplane";
+        name = "headplane";
+        pool = "metalminds";
+        units = [ "headplane" ];
+      };
+
       nixos = { config, pkgs, ... }: {
         services = {
           headplane = {
@@ -32,6 +42,7 @@
               server = {
                 inherit port;
                 cookie_secret_path = config.age.secrets.headplane-cookie-secret.path;
+                data_path = "/metalminds/headplane";
                 host = "127.0.0.1";
 
                 proxy_auth = {

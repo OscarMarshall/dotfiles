@@ -18,12 +18,10 @@
     {
       # headscale's state - every node registration (its SQLite database) and the Noise key clients
       # pin the server by - lives in this dataset, so it gets ZFS snapshots and the offsite backup
-      # (backup.nix), which SQLite recovers from like a power cut. It used to live in
-      # /var/lib/headscale on the root disk: `migrateFrom` copies it over once, before headscale
-      # starts (`units`). No `user`/`group`: `cp -a` keeps headscale's own owner and modes, and
-      # their `chmod -R g+rwX` would open the Noise key to the group Headplane runs in.
+      # (backup.nix), which SQLite recovers from like a power cut. `units` keeps headscale from
+      # starting before it's mounted. No `user`/`group`: their `chmod g+rwX` would open the Noise key
+      # to the group Headplane runs in, and headscale already owns its files.
       dataset = {
-        migrateFrom = "/var/lib/headscale";
         name = "headscale";
         pool = "metalminds";
         units = [ "headscale" ];
