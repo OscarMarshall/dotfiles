@@ -261,8 +261,10 @@ in
                 extra = ''
                   --all)
                     journalctl --follow --lines 0 --unit restic-backups-daily.service &
+                    # Not `exec`: the shell has to stay to run this trap, or the log follower outlives
+                    # the run (`systemctl start` waits for the oneshot to finish).
                     trap 'kill $!' EXIT
-                    exec systemctl start restic-backups-daily.service
+                    systemctl start restic-backups-daily.service
                     ;;
                 '';
 

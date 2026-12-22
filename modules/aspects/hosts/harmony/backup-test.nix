@@ -130,6 +130,12 @@
                 # Started by the test, once the pool exists.
                 postgresql.wantedBy = lib.mkForce [ ];
 
+                # A stand-in for `backup --all` to start; the nightly subtest runs the real script.
+                restic-backups-daily = {
+                  script = "sleep 2; echo daily-done; touch /run/daily-ran";
+                  serviceConfig.Type = "oneshot";
+                };
+
                 restic-backups-maintenance.serviceConfig = {
                   ExecStart = "${pkgs.coreutils}/bin/touch /run/maintenance-ran";
                   Type = "oneshot";
@@ -349,6 +355,11 @@
               [tag] = tags
               machine.succeed(f"zfs list -H metalminds/paperless@{tag} metalminds/postgresql@{tag}")
               machine.fail("test -e /run/restic-zfs-snapshot/nightly")
+
+          with subtest("backup --all: starts the nightly unit, waits for it, and leaves no log follower behind"):
+              machine.succeed("backup --all >&2")
+              machine.succeed("test -e /run/daily-ran")
+              machine.fail("pgrep -f 'journalctl --follow --lines 0 --unit restic-backups-daily'")
 
           with subtest("restore-snapshots-prune: a backup snapshot goes once restic has no backup of it, and only then"):
               # Named for 1970, so older than a day: one restic never had, one it has.
