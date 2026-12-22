@@ -9,7 +9,18 @@
       port = 9696;
     in
     {
-      nixos = { config, ... }: {
+      # Prowlarr's own state (its SQLite databases and config.xml), moved off the root disk once by
+      # `migrateFrom` before prowlarr starts.
+      dataset = {
+        group = "prowlarr";
+        migrateFrom = "/var/lib/private/prowlarr";
+        name = "prowlarr";
+        pool = "metalminds";
+        units = [ "prowlarr" ];
+        user = "prowlarr";
+      };
+
+      nixos = { config, lib, ... }: {
         services = {
           flaresolverr.enable = true;
 
@@ -41,6 +52,30 @@
 
               server = { inherit port; };
             };
+          };
+        };
+
+        # Upstream runs Prowlarr as a `DynamicUser`, whose files a dataset can't be owned by, and its
+        # custom `dataDir` is a bind mount started at boot, before the dataset (or its one-time copy)
+        # need exist. So: a fixed `prowlarr` user, pointed straight at the dataset.
+        systemd.services.prowlarr = {
+          serviceConfig = {
+            DynamicUser = lib.mkForce false;
+            ExecStart = lib.mkForce "${lib.getExe config.services.prowlarr.package} -nobrowser -data=/metalminds/prowlarr";
+            Group = "prowlarr";
+            StateDirectory = lib.mkForce [ ];
+            User = "prowlarr";
+          };
+
+          unitConfig.RequiresMountsFor = lib.mkForce [ "/metalminds/prowlarr" ];
+        };
+
+        users = {
+          groups.prowlarr = { };
+
+          users.prowlarr = {
+            group = "prowlarr";
+            isSystemUser = true;
           };
         };
       };
