@@ -52,12 +52,20 @@
               enable = true;
               package = pkgs.postgresql_19;
               dataDir = "/metalminds/postgresql/19";
-              ensureDatabases = [ "paperless" ];
+
+              ensureDatabases = [
+                "paperless"
+                "romm"
+              ];
 
               ensureUsers = [
                 {
                   ensureDBOwnership = true;
                   name = "paperless";
+                }
+                {
+                  ensureDBOwnership = true;
+                  name = "romm";
                 }
               ];
 
@@ -86,11 +94,25 @@
 
           systemd = {
             services =
-              lib.genAttrs [ "paperless-consumer" "paperless-scheduler" "paperless-task-queue" "paperless-web" ] (_: {
-                after = [ "postgresql.target" ];
-                requires = [ "postgresql.target" ];
-                serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
-              })
+              lib.genAttrs
+                [
+                  "paperless-consumer"
+                  "paperless-scheduler"
+                  "paperless-task-queue"
+                  "paperless-web"
+                  # What `restore romm` stops: a dataset with `exclude`s, and a `postgres` one.
+                  "romm"
+                  "romm-scan-worker"
+                  "romm-scheduler"
+                  "romm-streaming-worker"
+                  "romm-watcher"
+                  "romm-worker"
+                ]
+                (_: {
+                  after = [ "postgresql.target" ];
+                  requires = [ "postgresql.target" ];
+                  serviceConfig.ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+                })
               // lib.mapAttrs' (
                 name: _:
                 lib.nameValuePair "restic-backups-${name}" {
@@ -255,6 +277,34 @@
               machine.wait_until_fails("systemctl is-active client3", timeout=120)
               machine.fail("ls -d /run/restic-zfs-snapshot/backup-paperless-* 2>/dev/null | grep -q .")
 
+          with subtest("restore romm by download: what the backup lacks goes, its excluded paths stay as they are"):
+              machine.succeed(
+                  "systemctl start romm romm-scan-worker romm-scheduler romm-streaming-worker romm-watcher romm-worker",
+                  "mkdir -p /metalminds/romm/library /metalminds/romm/assets",
+                  "echo rom > /metalminds/romm/library/game.rom",
+                  "echo s1 > /metalminds/romm/assets/save",
+              )
+              machine.succeed("backup romm >&2")
+              tag = machine.succeed("zfs list -H -o name -s creation -t snapshot -d 1 metalminds/romm | grep @restic- | tail -n 1").strip().split("@")[1]
+              rid = machine.succeed(f"restic-romm snapshots --json --path /metalminds/romm --tag {tag} | jq -r '.[0].short_id'").strip()
+              machine.fail(f"restic-romm dump {rid} /metalminds/romm/library/game.rom")  # excluded from the backup
+              machine.succeed(f"zfs destroy metalminds/romm@{tag}", f"zfs destroy metalminds/postgresql@{tag}")
+              machine.succeed(
+                  "echo s2 > /metalminds/romm/assets/save",
+                  "echo extra > /metalminds/romm/extra",
+                  "echo rom2 > /metalminds/romm/library/new.rom",
+              )
+              out = machine.succeed(f"echo y | restore romm {rid} 2>&1")
+              assert "from a download from the repository" in out, out
+              assert machine.succeed("cat /metalminds/romm/assets/save").strip() == "s1"
+              machine.fail("test -e /metalminds/romm/extra")
+              # In no backup, so kept exactly as they were: the old ROM and the new one.
+              assert machine.succeed("cat /metalminds/romm/library/game.rom").strip() == "rom"
+              assert machine.succeed("cat /metalminds/romm/library/new.rom").strip() == "rom2"
+              machine.succeed("systemctl is-active romm romm-worker postgresql")
+              machine.fail("zfs list -H -o name | grep restore-scratch")
+
+          with subtest("restore-paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
           with subtest("restore paperless @zfs-snapshot: files and database from one instant, later snapshots kept"):
               write("z1")
               # Both in one transaction, as zfs-auto-snapshot takes them.
