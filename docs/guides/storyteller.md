@@ -20,7 +20,8 @@ they're read aloud, and you can switch between reading and listening without los
 
 ## On a Kobo, Kindle or other e-ink reader (KOReader)
 
-Storyteller's own app doesn't run on e-ink readers, but [KOReader](https://koreader.rocks) can download books from it.
+Storyteller's own app doesn't run on Kobo or Kindle readers, but [KOReader](https://koreader.rocks) can download books
+from it. (Android e-ink readers such as Boox can use the phone app instead, as above.)
 
 1. In Storyteller, open **Preferences → Devices & tokens** and create an **API token** with **Reading** access. Copy it
    somewhere safe.
@@ -28,6 +29,10 @@ Storyteller's own app doesn't run on e-ink readers, but [KOReader](https://korea
    - **URL:** `https://storyteller.@domain@/opds/v1`
    - **Username:** your Storyteller username
    - **Password:** the API token (your Authentik password won't work here)
+
+   If KOReader says you're not signed in and your username has capital letters, open **Preferences → Profile** in
+   Storyteller and save your profile once: that stores the username in lowercase, which is what KOReader sign-in needs.
+
 3. To keep your place in sync with the Storyteller apps, install the community
    [Storyteller Sync plugin](https://github.com/Sirozha1337/storytellersync.koplugin), choose **Login** in its menu and
    scan the QR code with your phone.
