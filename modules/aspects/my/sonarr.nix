@@ -26,11 +26,10 @@
           units = [ "sonarr" ];
           user = "sonarr";
         }
-        # Sonarr's own state (its SQLite databases and config.xml), moved off the root disk once
-        # by `migrateFrom` before sonarr starts.
+        # Sonarr's own state (its SQLite databases and config.xml), so it gets ZFS snapshots and the
+        # offsite backup. Ownership only: no `groupWritable`, so its API key stays private to sonarr.
         {
           group = "sonarr";
-          migrateFrom = "/var/lib/sonarr/.config/NzbDrone";
           name = "sonarr";
           pool = "metalminds";
           units = [ "sonarr" ];

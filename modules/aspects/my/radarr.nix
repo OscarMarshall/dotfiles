@@ -25,11 +25,10 @@ in
           units = [ "radarr" ];
           user = "radarr";
         }
-        # Radarr's own state (its SQLite databases and config.xml), moved off the root disk once
-        # by `migrateFrom` before radarr starts.
+        # Radarr's own state (its SQLite databases and config.xml), so it gets ZFS snapshots and the
+        # offsite backup. Ownership only: no `groupWritable`, so its API key stays private to radarr.
         {
           group = "radarr";
-          migrateFrom = "/var/lib/radarr/.config/Radarr";
           name = "radarr";
           pool = "metalminds";
           units = [ "radarr" ];

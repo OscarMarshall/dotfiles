@@ -9,11 +9,10 @@
       port = 9696;
     in
     {
-      # Prowlarr's own state (its SQLite databases and config.xml), moved off the root disk once by
-      # `migrateFrom` before prowlarr starts.
+      # Prowlarr's own state (its SQLite databases and config.xml), so it gets ZFS snapshots and the
+      # offsite backup.
       dataset = {
         group = "prowlarr";
-        migrateFrom = "/var/lib/private/prowlarr";
         name = "prowlarr";
         pool = "metalminds";
         units = [ "prowlarr" ];
