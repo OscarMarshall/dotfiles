@@ -17,9 +17,9 @@
     { lib, pkgs, ... }:
     let
       # harmony's own ensure scripts for datasets with `user`/`group` (zfs.nix): `home-assistant`
-      # without `groupWritable`, `pictures` with it.
+      # without `groupWritable`, `immich` with it.
       ensureHomeAssistant = pkgs.writeShellScriptBin "ensure-home-assistant" "exec ${harmony.systemd.services.zfs-dataset-metalminds-home-assistant.serviceConfig.ExecStart}";
-      ensurePictures = pkgs.writeShellScriptBin "ensure-pictures" "exec ${harmony.systemd.services.zfs-dataset-metalminds-pictures.serviceConfig.ExecStart}";
+      ensureImmich = pkgs.writeShellScriptBin "ensure-immich" "exec ${harmony.systemd.services.zfs-dataset-metalminds-immich.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
       jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
@@ -46,7 +46,7 @@
             ]
             ++ [
               ensureHomeAssistant
-              ensurePictures
+              ensureImmich
               nightly
               pkgs.jq
             ];
@@ -156,7 +156,7 @@
             targets.postgresql.wantedBy = lib.mkForce [ ];
           };
 
-          # The owners of harmony's `home-assistant` and `pictures` datasets, for their ensure scripts.
+          # The owners of harmony's `home-assistant` and `immich` datasets, for their ensure scripts.
           users = {
             groups = {
               hass = { };
@@ -440,28 +440,28 @@
 
           with subtest("a dataset's user/group: only what needs it is re-owned, so other files keep their ctime"):
               machine.succeed(
-                  "mkdir -p /metalminds/pictures/album",
-                  "echo a > /metalminds/pictures/album/old.jpg",
-                  "chown immich:immich /metalminds/pictures/album /metalminds/pictures/album/old.jpg",
-                  "chmod 775 /metalminds/pictures/album",
-                  "chmod 664 /metalminds/pictures/album/old.jpg",
-                  "ensure-pictures",
+                  "mkdir -p /metalminds/immich/album",
+                  "echo a > /metalminds/immich/album/old.jpg",
+                  "chown immich:immich /metalminds/immich/album /metalminds/immich/album/old.jpg",
+                  "chmod 775 /metalminds/immich/album",
+                  "chmod 664 /metalminds/immich/album/old.jpg",
+                  "ensure-immich",
               )
-              ctimes = "find /metalminds/pictures -printf '%C@ %p\\n' | sort"
+              ctimes = "find /metalminds/immich -printf '%C@ %p\\n' | sort"
               before = machine.succeed(ctimes)
               machine.succeed(
                   "sleep 1.1",
-                  "echo b > /metalminds/pictures/album/new.jpg",
-                  "chmod 644 /metalminds/pictures/album/new.jpg",
-                  "mkdir -m 755 /metalminds/pictures/album/new-dir",
-                  "touch /metalminds/pictures/album/run.sh",
-                  "chmod 744 /metalminds/pictures/album/run.sh",
-                  "ensure-pictures",
+                  "echo b > /metalminds/immich/album/new.jpg",
+                  "chmod 644 /metalminds/immich/album/new.jpg",
+                  "mkdir -m 755 /metalminds/immich/album/new-dir",
+                  "touch /metalminds/immich/album/run.sh",
+                  "chmod 744 /metalminds/immich/album/run.sh",
+                  "ensure-immich",
               )
               # What's new is fixed - `g+rwX`: a folder gets group rwx, a file group rw, and group x
               # only if it had an x bit - and nothing that was already right was touched.
               for name, mode in [("new.jpg", "664"), ("new-dir", "775"), ("run.sh", "774")]:
-                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/pictures/album/{name}").strip()
+                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/immich/album/{name}").strip()
                   assert got == f"immich:immich {mode}", (name, got)
               after = machine.succeed(ctimes)
               # (The album's own ctime moves with the new file in it.)
