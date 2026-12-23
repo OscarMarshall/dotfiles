@@ -288,10 +288,10 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   snapshots and can be backed up), never on the root disk, which is plain ext4 with no snapshots or backup. The only
   exception is state that can be regenerated (caches, Nix-generated config, logs, Redis queues, ACME certificates).
   Point the service's data directory option at `/metalminds/<dataset>`; for a service that stores absolute paths to its
-  own data (Jellyfin, Tautulli), set `bindTo = "<old dir>";` on the dataset instead, which bind-mounts it at the old
-  path inside its `units`. A database in the shared Postgres (whose cluster is itself the `postgresql` dataset) is named
-  on the service's dataset with `postgres = "<database>";`, so its restore brings the database back with the files. A
-  service running as a non-root user sets `user`/`group` on its dataset, so a recreated dataset is writable too; add
+  own data (Jellyfin), set `bindTo = "<old dir>";` on the dataset instead, which bind-mounts it at the old path inside
+  its `units`. A database in the shared Postgres (whose cluster is itself the `postgresql` dataset) is named on the
+  service's dataset with `postgres = "<database>";`, so its restore brings the database back with the files. A service
+  running as a non-root user sets `user`/`group` on its dataset, so a recreated dataset is writable too; add
   `groupWritable = true;` only when other users write into it through the group (a Samba share, `torrents`), never for
   an app's own state (it would open its databases and API keys to the group). Moving an existing service: set
   `migrateFrom = "<old dir>";` on its dataset for a one-time copy before its `units` start, merge the PR right after

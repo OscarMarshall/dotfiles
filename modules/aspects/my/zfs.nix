@@ -91,7 +91,7 @@
 #   bindTo      - (optional, str) bind-mount the dataset at this path inside each of `units`
 #                 (systemd `BindPaths`), so a service keeps seeing its old directory while the files
 #                 live on the dataset. For a service that stores absolute paths to its own data in
-#                 its database or config (Jellyfin, Tautulli), where pointing its data-directory
+#                 its database or config (Jellyfin), where pointing its data-directory
 #                 option at the dataset would leave those paths dangling. Usually paired with
 #                 `migrateFrom` set to the same path. Only those units see the dataset there: the
 #                 directory itself stays on the root disk, as an empty mount point.
