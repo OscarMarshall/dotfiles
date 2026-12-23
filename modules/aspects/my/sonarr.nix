@@ -17,6 +17,7 @@
       dataset = {
         autoSnapshot = false;
         group = "sonarr";
+        groupWritable = true;
         guestAccess = true;
         name = "shows";
         pool = "metalminds";

@@ -16,7 +16,9 @@
   perSystem =
     { lib, pkgs, ... }:
     let
-      # harmony's own ensure script for a dataset with `user`/`group` (zfs.nix).
+      # harmony's own ensure scripts for datasets with `user`/`group` (zfs.nix): `home-assistant`
+      # without `groupWritable`, `pictures` with it.
+      ensureHomeAssistant = pkgs.writeShellScriptBin "ensure-home-assistant" "exec ${harmony.systemd.services.zfs-dataset-metalminds-home-assistant.serviceConfig.ExecStart}";
       ensurePictures = pkgs.writeShellScriptBin "ensure-pictures" "exec ${harmony.systemd.services.zfs-dataset-metalminds-pictures.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
@@ -43,6 +45,7 @@
               "restore.fish"
             ]
             ++ [
+              ensureHomeAssistant
               ensurePictures
               nightly
               pkgs.jq
@@ -153,13 +156,23 @@
             targets.postgresql.wantedBy = lib.mkForce [ ];
           };
 
-          # The owner of harmony's `pictures` dataset, for its ensure script.
+          # The owners of harmony's `home-assistant` and `pictures` datasets, for their ensure scripts.
           users = {
-            groups.immich = { };
+            groups = {
+              hass = { };
+              immich = { };
+            };
 
-            users.immich = {
-              group = "immich";
-              isSystemUser = true;
+            users = {
+              hass = {
+                group = "hass";
+                isSystemUser = true;
+              };
+
+              immich = {
+                group = "immich";
+                isSystemUser = true;
+              };
             };
           };
 
@@ -455,6 +468,19 @@
               unchanged = [line for line in before.splitlines() if not line.endswith("/album")]
               for line in unchanged:
                   assert line in after, (line, after)
+
+          with subtest("a dataset without groupWritable: only re-owned, its group gains no write"):
+              machine.succeed(
+                  "mkdir -m 755 /metalminds/home-assistant/dir",
+                  "echo a > /metalminds/home-assistant/dir/secrets.yaml",
+                  "chmod 644 /metalminds/home-assistant/dir/secrets.yaml",
+                  "ensure-home-assistant",
+              )
+              # An app's own state stays as private as the app made it: the owner is fixed, the modes
+              # aren't opened to the group.
+              for name, mode in [("dir", "755"), ("dir/secrets.yaml", "644")]:
+                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/home-assistant/{name}").strip()
+                  assert got == f"hass:hass {mode}", (name, got)
         '';
       };
     };

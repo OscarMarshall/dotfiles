@@ -16,6 +16,7 @@ in
       dataset = {
         autoSnapshot = false;
         group = "radarr";
+        groupWritable = true;
         guestAccess = true;
         name = "movies";
         pool = "metalminds";

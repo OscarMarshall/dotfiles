@@ -14,9 +14,10 @@
     # backs up a snapshot, not the live files). A service with `postgres = "<database>"` on its
     # own dataset gets its database back from this backup, taken at the same instant as its files.
     # `restore postgresql` puts back the whole cluster - every service's database - stopping
-    # Postgres (and so every service using it) while it does. No `user`/`group`: their recursive
-    # `chmod g+rwX` would make Postgres refuse its data directory (0700/0750 only).
+    # Postgres (and so every service using it) while it does. Owned by `postgres`, so a recreated
+    # dataset is writable too; never `groupWritable`, which Postgres would refuse (0700/0750 only).
     dataset = {
+      group = "postgres";
       name = "postgresql";
       pool = "metalminds";
 
@@ -32,6 +33,7 @@
       };
 
       units = [ "postgresql" ];
+      user = "postgres";
     };
 
     nixos =

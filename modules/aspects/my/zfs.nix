@@ -53,25 +53,24 @@
 #   guestAccess - (optional, bool) allow guest (unauthenticated) Samba access - see samba.nix.
 #   user/group  - (optional) recursively chown the dataset to this user:group on every activation
 #                 (only the entries not already so, which keeps every other file's ctime - and so
-#                 restic's "unchanged" - as it was; likewise the `chmod` below) -
-#                 for a dataset a container-based service needs to write into as some UID/GID other
-#                 than root (e.g. a shared library directory two containers both write into). Both
-#                 fields must be given together, or neither. Recursive (not just the dataset root)
-#                 so a uid/gid repin self-heals existing content too, not just newly-created files -
-#                 the tradeoff is a full tree walk on every activation, not just when the dataset is
-#                 first created, so avoid this for datasets expected to hold a very large number of
-#                 files. Also recursively `chmod g+rwX`s alongside the chown, for the same
-#                 self-healing reason: a *different* app reaching in as a GROUP member (rather than
-#                 as this dataset's own owning user - e.g. radarr/sonarr/bookshelf's own `readarr`/
-#                 `radarr`/`sonarr` users, added to qbittorrent.nix's `qbittorrent` group so they can
-#                 import completed downloads) needs actual write access to delete/rename files here,
-#                 not just the read access a bare `chown` already gives via the same group - discovered
-#                 the hard way when Readarr's own completed-download import (a same-fs rename where
-#                 possible, else copy-then-delete-original across the `torrents`/`books` dataset
-#                 boundary - see bookshelf.nix's/radarr.nix's/sonarr.nix's own `hardlinks_copy`
-#                 comment) failed to delete the original: qbittorrent.nix's own `torrents` dataset had
-#                 `qbittorrent:qbittorrent` ownership but `rwxr-xr-x` (755) permissions the whole time,
-#                 which starves even qbittorrent's OWN group of write.
+#                 restic's "unchanged" - as it was). Set them for any dataset whose service runs as a
+#                 non-root user and doesn't create its own folder: a `migrateFrom` copy keeps the old
+#                 owner, but only once, so a recreated dataset would otherwise be root's. Both fields
+#                 must be given together, or neither. Recursive (not just the dataset root) so a
+#                 uid/gid repin self-heals existing content too - the tradeoff is a full tree walk on
+#                 every activation, so avoid this for datasets expected to hold a very large number
+#                 of files.
+#   groupWritable - (optional, bool, default false; only with `user`/`group`) also recursively
+#                 `chmod g+rwX` (again only the entries missing it), for a dataset other users reach
+#                 as GROUP members and must write into: a Samba share you write to through the
+#                 group, or the `torrents` downloads radarr/sonarr import from - discovered the hard
+#                 way when Readarr's completed-download import (a same-fs rename where possible,
+#                 else copy-then-delete-original across the `torrents`/`books` dataset boundary - see
+#                 bookshelf.nix's/radarr.nix's/sonarr.nix's own `hardlinks_copy` comment) failed to
+#                 delete the original: `torrents` had `qbittorrent:qbittorrent` ownership but 755
+#                 permissions, which starves even qbittorrent's OWN group of write. Off by default:
+#                 it would open an app's own state (databases, API keys) to everyone in its group,
+#                 and Postgres refuses a group-writable data directory.
 #   aclUsers    - (optional, list of str) recursively grant each listed username `rwX` via a POSIX
 #                 ACL, in addition to (not instead of) `user`/`group`. For an identity that reaches
 #                 this dataset as neither the owning user nor (effectively) the owning group - needed
@@ -114,6 +113,11 @@
 
         autoSnapshot = lib.mkOption {
           default = true;
+          type = lib.types.bool;
+        };
+
+        groupWritable = lib.mkOption {
+          default = false;
           type = lib.types.bool;
         };
 
@@ -230,6 +234,8 @@
                   ${pkgs.findutils}/bin/find ${lib.escapeShellArg "/${d.pool}/${d.name}"} \
                     \( ! -user ${lib.escapeShellArg d.user} -o ! -group ${lib.escapeShellArg d.group} \) \
                     -exec ${pkgs.coreutils}/bin/chown -h ${lib.escapeShellArg "${d.user}:${d.group}"} {} +
+                ''
+                + lib.optionalString (d ? user && d.groupWritable) ''
                   ${pkgs.findutils}/bin/find ${lib.escapeShellArg "/${d.pool}/${d.name}"} ! -type l \
                     \( \( -type d ! -perm -g=rwx \) -o \( ! -type d ! -perm -g=rw \) -o \( ! -type d -perm /a=x ! -perm -g=x \) \) \
                     -exec ${pkgs.coreutils}/bin/chmod g+rwX {} +
