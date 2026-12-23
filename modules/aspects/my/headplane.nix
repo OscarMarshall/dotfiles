@@ -15,12 +15,11 @@
       url = "headplane.${host.name}.${host.domain}";
     in
     {
-      # Headplane's own records (`hp_persist.db`), moved off the root disk once by `migrateFrom`
-      # before Headplane starts. Owned by `headscale`, the user Headplane runs as, so a freshly
-      # created dataset is writable as well.
+      # Headplane's own records (`hp_persist.db`), so they get ZFS snapshots and the offsite backup.
+      # Owned by `headscale`, the user Headplane runs as, so a freshly created dataset is writable
+      # as well.
       dataset = {
         group = "headscale";
-        migrateFrom = "/var/lib/headplane";
         name = "headplane";
         pool = "metalminds";
         units = [ "headplane" ];
