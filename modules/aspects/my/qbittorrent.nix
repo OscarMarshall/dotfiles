@@ -56,6 +56,7 @@ in
         aclUsers = [ "readarr" ];
         autoSnapshot = false;
         group = "qbittorrent";
+        groupWritable = true;
         guestAccess = true;
         name = "torrents";
         pool = "metalminds";

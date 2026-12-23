@@ -35,6 +35,7 @@
         ];
 
         group = "paperless";
+        groupWritable = true;
         # Its own dataset, not shared over Samba: documents go in through Paperless itself. The
         # `documents` dataset next to it is the owner's personal file share (harmony.nix).
         name = "paperless";
