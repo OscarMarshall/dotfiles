@@ -14,21 +14,34 @@
       # `config.services.sonarr.user`/`.group`) - zfs.nix's generic `dataset`-attribute consumer chowns
       # it once created, and `units` orders the `sonarr.service` unit after that (avoids it starting
       # before this exists/is mounted - see zfs.nix's own comment on why that's a real risk).
-      dataset = {
-        autoSnapshot = false;
-        group = "sonarr";
-        groupWritable = true;
-        guestAccess = true;
-        name = "shows";
-        pool = "metalminds";
-        samba = true;
-        units = [ "sonarr" ];
-        user = "sonarr";
-      };
+      dataset = [
+        {
+          autoSnapshot = false;
+          group = "sonarr";
+          groupWritable = true;
+          guestAccess = true;
+          name = "shows";
+          pool = "metalminds";
+          samba = true;
+          units = [ "sonarr" ];
+          user = "sonarr";
+        }
+        # Sonarr's own state (its SQLite databases and config.xml), moved off the root disk once
+        # by `migrateFrom` before sonarr starts.
+        {
+          group = "sonarr";
+          migrateFrom = "/var/lib/sonarr/.config/NzbDrone";
+          name = "sonarr";
+          pool = "metalminds";
+          units = [ "sonarr" ];
+          user = "sonarr";
+        }
+      ];
 
       nixos = { config, ... }: {
         services.sonarr = {
           enable = true;
+          dataDir = "/metalminds/sonarr";
           environmentFiles = [ config.age.secrets."sonarr.env".path ];
 
           # Sonarr only reaches this vhost via nginx (its port isn't opened in the firewall), and

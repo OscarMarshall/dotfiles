@@ -13,21 +13,34 @@ in
       # `config.services.radarr.user`/`.group`) - zfs.nix's generic `dataset`-attribute consumer chowns
       # it once created, and `units` orders the `radarr.service` unit after that (avoids it starting
       # before this exists/is mounted - see zfs.nix's own comment on why that's a real risk).
-      dataset = {
-        autoSnapshot = false;
-        group = "radarr";
-        groupWritable = true;
-        guestAccess = true;
-        name = "movies";
-        pool = "metalminds";
-        samba = true;
-        units = [ "radarr" ];
-        user = "radarr";
-      };
+      dataset = [
+        {
+          autoSnapshot = false;
+          group = "radarr";
+          groupWritable = true;
+          guestAccess = true;
+          name = "movies";
+          pool = "metalminds";
+          samba = true;
+          units = [ "radarr" ];
+          user = "radarr";
+        }
+        # Radarr's own state (its SQLite databases and config.xml), moved off the root disk once
+        # by `migrateFrom` before radarr starts.
+        {
+          group = "radarr";
+          migrateFrom = "/var/lib/radarr/.config/Radarr";
+          name = "radarr";
+          pool = "metalminds";
+          units = [ "radarr" ];
+          user = "radarr";
+        }
+      ];
 
       nixos = { config, ... }: {
         services.radarr = {
           enable = true;
+          dataDir = "/metalminds/radarr";
           environmentFiles = [ config.age.secrets."radarr.env".path ];
 
           # Radarr only reaches this vhost via nginx (its port isn't opened in the firewall), and
