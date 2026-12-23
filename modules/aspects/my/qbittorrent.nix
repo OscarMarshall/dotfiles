@@ -5,6 +5,10 @@ let
   # referenced here for the `virtual-host` upstream, without needing `config` in a scope that
   # doesn't have it.
   namespaceAddress = "192.168.15.1";
+  # The version MyAnonamouse's client whitelist is known to accept - checked against the pinned
+  # package below, and compared with the main nixpkgs input's own qbittorrent-nox to warn when that
+  # has moved on, so a bump here is a deliberate decision once MAM allows it.
+  pinnedVersion = "5.3.1";
   port = 8080;
   # ProtonVPN's fixed NAT-PMP gateway address inside the WireGuard tunnel itself - same for every
   # ProtonVPN WireGuard config, unrelated to `namespaceAddress` above (which is VPN-Confinement's
@@ -15,12 +19,12 @@ let
   wgInterface = "${namespace}0";
 in
 {
-  # Pinned to the nixpkgs commit that shipped qbittorrent-nox 5.2.3, the last 5.2.x release -
-  # MyAnonamouse doesn't allow 5.3.0 on its client whitelist. A bare commit URL (rather than a
-  # branch) means neither `nix flake update` nor Dependabot can move it; bump the commit by hand
-  # once MAM allows a newer version. No `nixpkgs.follows` on purpose: following would discard the
-  # pin entirely.
-  flake-file.inputs.nixpkgs-qbittorrent.url = "github:nixos/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679";
+  # Pinned to a nixpkgs commit that ships qbittorrent-nox `pinnedVersion` - MyAnonamouse is strict
+  # about which client versions it allows. A bare commit URL (rather than a branch) means neither
+  # `nix flake update` nor Dependabot can move it; bump the commit (and `pinnedVersion`) by hand once
+  # MAM allows a newer version - the evaluation warning below says when nixpkgs has one. No
+  # `nixpkgs.follows` on purpose: following would discard the pin entirely.
+  flake-file.inputs.nixpkgs-qbittorrent.url = "github:nixos/nixpkgs/5845f98838c97f955775009bea141c8e442b692c";
 
   my.qbittorrent =
     {
@@ -52,6 +56,7 @@ in
         aclUsers = [ "readarr" ];
         autoSnapshot = false;
         group = "qbittorrent";
+        groupWritable = true;
         guestAccess = true;
         name = "torrents";
         pool = "metalminds";
@@ -67,10 +72,21 @@ in
           pkgs,
           ...
         }:
+        let
+          package = inputs.nixpkgs-qbittorrent.legacyPackages.${pkgs.stdenv.hostPlatform.system}.qbittorrent-nox;
+          upstreamVersion = pkgs.qbittorrent-nox.version;
+        in
         {
+          assertions = [
+            {
+              assertion = package.version == pinnedVersion;
+              message = "nixpkgs-qbittorrent provides qbittorrent-nox ${package.version}, not the pinned ${pinnedVersion}.";
+            }
+          ];
+
           services.qbittorrent = {
+            inherit package;
             enable = true;
-            package = inputs.nixpkgs-qbittorrent.legacyPackages.${pkgs.stdenv.hostPlatform.system}.qbittorrent-nox;
             group = "qbittorrent";
             profileDir = "/var/lib/qBittorrent";
 
@@ -300,6 +316,12 @@ in
 
             wireguardConfigFile = config.age.secrets."Harmony-US-CA-888.conf".path;
           };
+
+          warnings = lib.optional (lib.versionOlder pinnedVersion upstreamVersion) ''
+            qbittorrent-nox is pinned to ${pinnedVersion}, but nixpkgs now ships ${upstreamVersion}. Check
+            MyAnonamouse's client whitelist before bumping the nixpkgs-qbittorrent pin in
+            modules/aspects/my/qbittorrent.nix.
+          '';
         };
 
       nixosSecrets."Harmony-US-CA-888.conf".rekeyFile = ../../../secrets/Harmony-US-CA-888.conf.age;

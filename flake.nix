@@ -96,7 +96,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-unstable";
-    nixpkgs-qbittorrent.url = "github:nixos/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679";
+    nixpkgs-qbittorrent.url = "github:nixos/nixpkgs/5845f98838c97f955775009bea141c8e442b692c";
     noctalia = {
       url = "github:noctalia-dev/noctalia";
       inputs.nixpkgs.follows = "nixpkgs";

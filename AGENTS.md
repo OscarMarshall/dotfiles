@@ -194,6 +194,9 @@ the system type:
 - Dependabot handles GitHub Actions and Nix (`flake.lock`) updates.
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
+- qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
+  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR (mod-only bumps
   auto-merge; Minecraft upgrades are labelled `minecraft-game-version` and wait for review).
 - **Update Minecraft mods**: `nix run .#update-minecraft-mods` (see "Working with Minecraft Mods" below)
@@ -286,11 +289,14 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
   exception is state that can be regenerated (caches, Nix-generated config, logs, Redis queues, ACME certificates).
   Point the service's data directory option at `/metalminds/<dataset>`. A database in the shared Postgres (whose cluster
   is itself the `postgresql` dataset) is named on the service's dataset with `postgres = "<database>";`, so its restore
-  brings the database back with the files. Moving an existing service: set `migrateFrom = "<old dir>";` on its dataset
-  for a one-time copy before its `units` start, merge the PR right after deploying it (a switch to a configuration
-  without it would run the service from the old directory again), check the service runs from the dataset, then delete
-  the old directory by hand and remove `migrateFrom` (left in, it would copy the stale directory again if the dataset
-  were ever recreated while that directory still existed)
+  brings the database back with the files. A service running as a non-root user sets `user`/`group` on its dataset, so a
+  recreated dataset is writable too; add `groupWritable = true;` only when other users write into it through the group
+  (a Samba share, `torrents`), never for an app's own state (it would open its databases and API keys to the group).
+  Moving an existing service: set `migrateFrom = "<old dir>";` on its dataset for a one-time copy before its `units`
+  start, merge the PR right after deploying it (a switch to a configuration without it would run the service from the
+  old directory again), check the service runs from the dataset, then delete the old directory by hand and remove
+  `migrateFrom` (left in, it would copy the stale directory again if the dataset were ever recreated while that
+  directory still existed)
 - **ZFS auto-snapshots**: every dataset gets them by default; opt out with `autoSnapshot = false;` on its `dataset`
   record, only for large datasets of downloadable, non-personal data (videos, music, books...). It also turns off the
   dataset's offsite backup (see "Working with Offsite Backups" below). zfs.nix's `zfs-auto-snapshot-properties` service

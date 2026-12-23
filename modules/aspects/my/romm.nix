@@ -33,6 +33,7 @@
         ];
 
         group = "romm";
+        groupWritable = true;
         name = "romm";
         pool = "metalminds";
         postgres = "romm";

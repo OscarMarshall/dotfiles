@@ -230,6 +230,8 @@ Every service on harmony keeps its state in its own ZFS dataset on `metalminds`;
 Nix-generated config) stays on the root disk, which is plain ext4 with no snapshots or backup. That includes the shared
 Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
 one-time copy of its old directory, removed again once the old directory is deleted (see `modules/aspects/my/zfs.nix`).
+A dataset's `user`/`group` make it belong to its service's user; only datasets other users write into through the group
+(the Samba shares and `torrents`) also set `groupWritable = true`, so an app's own state stays private to it.
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
@@ -325,6 +327,9 @@ GitHub automation:
 - Dependabot handles GitHub Actions and Nix (`flake.lock`) updates.
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
+- qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
+  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR; mod-only bumps
   auto-merge, Minecraft version upgrades are labelled `minecraft-game-version` and wait for review.
 
