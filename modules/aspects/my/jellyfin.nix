@@ -48,14 +48,11 @@
     in
     {
       # Jellyfin's users, watch state, library database and metadata, so they get ZFS snapshots
-      # and the offsite backup. Jellyfin stores absolute paths under /var/lib/jellyfin in its
-      # database and config, and doesn't support moving its data directory, so it keeps seeing
-      # that path: the dataset is bind-mounted there inside its service (`bindTo`), filled once
-      # from the old directory by `migrateFrom`. Its cache stays in /var/cache/jellyfin.
+      # and the offsite backup. Started fresh here rather than copied from /var/lib/jellyfin:
+      # Jellyfin stores absolute paths to its own data and doesn't support moving it. Its cache
+      # stays in /var/cache/jellyfin.
       dataset = {
-        bindTo = "/var/lib/jellyfin";
         group = "jellyfin";
-        migrateFrom = "/var/lib/jellyfin";
         name = "jellyfin";
         pool = "metalminds";
         units = [ "jellyfin" ];
@@ -79,6 +76,7 @@
           # would just be unnecessary attack surface with no upside.
           jellyfin = {
             enable = true;
+            dataDir = "/metalminds/jellyfin";
 
             hardwareAcceleration = {
               enable = true;
