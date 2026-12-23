@@ -22,6 +22,14 @@ in
         # default-enabled, database name "immich") doesn't - a files-only backup would lose all
         # metadata/albums/faces without it, so `postgres` restores it with these files, from the
         # same instant (backup.nix).
+        # Thumbnails and transcoded videos (about 41 GB) Immich regenerates by itself: kept on the
+        # root disk's NVMe, out of snapshots and the backup, and mounted into the server container
+        # below.
+        cache = [
+          "encoded-video"
+          "thumbs"
+        ];
+
         group = "immich";
         groupWritable = true;
         guestAccess = true;
@@ -225,6 +233,10 @@ in
 
               volumes = [
                 "${cfg.mediaLocation}:${cfg.mediaLocation}"
+                # The `pictures` dataset's `cache` folders, mounted over their empty mount points (a
+                # container doesn't see the bind mounts zfs.nix gives native units).
+                "/var/cache/zfs-datasets/metalminds/pictures/encoded-video:${cfg.mediaLocation}/encoded-video"
+                "/var/cache/zfs-datasets/metalminds/pictures/thumbs:${cfg.mediaLocation}/thumbs"
                 "${dirOf cfg.environment.IMMICH_CONFIG_FILE}:${dirOf cfg.environment.IMMICH_CONFIG_FILE}:ro"
                 "${cfg.database.host}:${cfg.database.host}"
                 "${dirOf cfg.redis.host}:${dirOf cfg.redis.host}"
