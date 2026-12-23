@@ -24,11 +24,9 @@ in
         # same instant (backup.nix).
         group = "immich";
         groupWritable = true;
-        guestAccess = true;
         name = "immich";
         pool = "metalminds";
         postgres = "immich";
-        samba = true;
 
         units = [
           "podman-immich-machine-learning"
