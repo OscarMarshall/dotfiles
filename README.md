@@ -231,9 +231,10 @@ Nix-generated config) stays on the root disk, which is plain ext4 with no snapsh
 Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
 one-time copy of its old directory, removed again once the old directory is deleted (see `modules/aspects/my/zfs.nix`).
 A service that stores absolute paths to its own data (Jellyfin, Tautulli) keeps its old path instead: `bindTo` mounts
-the dataset there inside the service only. A dataset's `user`/`group` make it belong to its service's user; only
-datasets other users write into through the group (the Samba shares and `torrents`) also set `groupWritable = true`, so
-an app's own state stays private to it.
+the dataset there inside the service only. Regenerable caches inside a dataset (Plex's previews, Immich's thumbnails)
+are listed in its `cache`: they stay on the root disk and are bind-mounted back into the service. A dataset's
+`user`/`group` make it belong to its service's user; only datasets other users write into through the group (the Samba
+shares and `torrents`) also set `groupWritable = true`, so an app's own state stays private to it.
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
