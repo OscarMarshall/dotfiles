@@ -144,7 +144,7 @@ Use direct context flag checks in aspect code (hosted users or standalone homes)
 
 The **harmony** server (x86_64-linux) runs:
 
-- **Media Stack**: Plex, Jellyfin, Tautulli, Radarr, Sonarr, Prowlarr, Autobrr, qui
+- **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
 - **Downloads**: native qBittorrent under VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same VPN
   egress
 - **Minecraft**: Multiple servers via nix-minecraft
