@@ -88,6 +88,13 @@
 #                 newly-created files/dirs inherit it too, regardless of the writing process's own
 #                 umask - stronger, for this specific purpose, than `qbittorrent.nix`'s own `UMask`,
 #                 though that stays too as a reasonable baseline independent of this).
+#   bindTo      - (optional, str) bind-mount the dataset at this path inside each of `units`
+#                 (systemd `BindPaths`), so a service keeps seeing its old directory while the files
+#                 live on the dataset. For a service that stores absolute paths to its own data in
+#                 its database or config (Jellyfin, Tautulli), where pointing its data-directory
+#                 option at the dataset would leave those paths dangling. Usually paired with
+#                 `migrateFrom` set to the same path. Only those units see the dataset there: the
+#                 directory itself stays on the root disk, as an empty mount point.
 #   units       - (optional, list of str) `systemd.services.<name>` keys (bare names, no `.service`
 #                 suffix - e.g. `"podman-profilarr"`, one of nix-minecraft's own
 #                 `"minecraft-server-<world>"` names) that read/write this dataset and must not
@@ -144,6 +151,7 @@
 
       optional = [
         "backup"
+        "bindTo"
         "group"
         "migrateFrom"
         "postgres"
@@ -270,13 +278,21 @@
           d:
           map (unit: {
             inherit unit;
+            bindPath = lib.optional (d ? bindTo) "/${d.pool}/${d.name}:${d.bindTo}";
             datasetService = "zfs-dataset-${d.pool}-${d.name}.service";
           }) (d.units or [ ])
         ) dataset;
-        unitOrderingServices = lib.mapAttrs (_unit: pairs: {
-          after = map (p: p.datasetService) pairs;
-          requires = map (p: p.datasetService) pairs;
-        }) (lib.groupBy (p: p.unit) unitDatasetPairs);
+        unitOrderingServices = lib.mapAttrs (
+          _unit: pairs:
+          let
+            bindPaths = lib.concatMap (p: p.bindPath) pairs;
+          in
+          {
+            after = map (p: p.datasetService) pairs;
+            requires = map (p: p.datasetService) pairs;
+          }
+          // lib.optionalAttrs (bindPaths != [ ]) { serviceConfig.BindPaths = bindPaths; }
+        ) (lib.groupBy (p: p.unit) unitDatasetPairs);
         # The userland matching whichever kernel module is actually loaded (e.g. cachyos-kernel.nix's
         # `zfs_cachyos`), not nixpkgs' default `pkgs.zfs`.
         zfs = config.boot.zfs.package;
