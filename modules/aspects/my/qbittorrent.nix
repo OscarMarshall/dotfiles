@@ -52,18 +52,32 @@ in
       # `--group-add=${qbittorrent gid}`. A plain group grant can never reach this identity; the ACL
       # targets its real UID directly instead, sidestepping the whole question of what groups the
       # container's own entrypoint decides to keep.
-      dataset = {
-        aclUsers = [ "readarr" ];
-        autoSnapshot = false;
-        group = "qbittorrent";
-        groupWritable = true;
-        guestAccess = true;
-        name = "torrents";
-        pool = "metalminds";
-        samba = true;
-        units = [ "qbittorrent" ];
-        user = "qbittorrent";
-      };
+      dataset = [
+        {
+          aclUsers = [ "readarr" ];
+          autoSnapshot = false;
+          group = "qbittorrent";
+          groupWritable = true;
+          guestAccess = true;
+          name = "torrents";
+          pool = "metalminds";
+          samba = true;
+          units = [ "qbittorrent" ];
+          user = "qbittorrent";
+        }
+        # qBittorrent's profile (`profileDir`): the torrent list and each torrent's fastresume
+        # data, so they get ZFS snapshots and the offsite backup. Moved off the root disk once by
+        # `migrateFrom` before qBittorrent starts. Ownership only: `qbittorrent`'s group includes
+        # radarr, sonarr and oscar, who need `torrents` but not its WebUI settings.
+        {
+          group = "qbittorrent";
+          migrateFrom = "/var/lib/qBittorrent";
+          name = "qbittorrent";
+          pool = "metalminds";
+          units = [ "qbittorrent" ];
+          user = "qbittorrent";
+        }
+      ];
 
       nixos =
         {
@@ -88,7 +102,7 @@ in
             inherit package;
             enable = true;
             group = "qbittorrent";
-            profileDir = "/var/lib/qBittorrent";
+            profileDir = "/metalminds/qbittorrent";
 
             serverConfig = {
               BitTorrent.Session = {
