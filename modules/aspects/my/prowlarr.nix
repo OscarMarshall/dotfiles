@@ -57,12 +57,16 @@
 
         # Upstream runs Prowlarr as a `DynamicUser`, whose files a dataset can't be owned by, and its
         # custom `dataDir` is a bind mount started at boot, before the dataset (or its one-time copy)
-        # need exist. So: a fixed `prowlarr` user, pointed straight at the dataset.
+        # need exist. So: a fixed `prowlarr` user, pointed straight at the dataset. Upstream's own
+        # hardening stays; only `ProtectSystem = "strict"` came from `DynamicUser` alone, so it's
+        # set here (Prowlarr parses responses from many third-party trackers).
         systemd.services.prowlarr = {
           serviceConfig = {
             DynamicUser = lib.mkForce false;
             ExecStart = lib.mkForce "${lib.getExe config.services.prowlarr.package} -nobrowser -data=/metalminds/prowlarr";
             Group = "prowlarr";
+            ProtectSystem = "strict";
+            ReadWritePaths = [ "/metalminds/prowlarr" ];
             StateDirectory = lib.mkForce [ ];
             User = "prowlarr";
           };
