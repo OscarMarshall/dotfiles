@@ -65,7 +65,6 @@
         administrators = [ "oscar" ];
         global = true;
       })
-      (tautulli { })
       # Terraform state on its own ZFS dataset.
       (terranix {
         stateDataset = {
