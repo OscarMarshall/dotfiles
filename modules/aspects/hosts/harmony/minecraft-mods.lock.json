@@ -125,11 +125,11 @@
       },
       "distanthorizons": {
         "channel": "release",
-        "sha512": "8202105f68e9f89232dbd8c25e091799974b90207f32f122444800f4267473060630c565c88170fc5eafc6a232c3a70e997d75356151884ce5c417f02a2d0578",
+        "sha512": "fe151143d55f54774a913a6cbd767de0c15cf520a4f2204041c68f856cd2a147fe65a4e9155f1b56865811eba1ef0707b6883ae89a8550076e77ef38de865586",
         "side": "both",
         "title": "Distant Horizons",
-        "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/6z84fgxm/DistantHorizons-3.4.1-26.4-fabric-neoforge.jar",
-        "version": "3.4.1-26.4"
+        "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/uKIztHql/DistantHorizons-3.5.0-26.4.1-fabric-neoforge.jar",
+        "version": "3.5.0-26.4.1"
       },
       "dynamic-fps": {
         "channel": "release",
@@ -330,11 +330,11 @@
       },
       "spark": {
         "channel": "release",
-        "sha512": "8051d46698167b33b3d5ae1bb9441ef4f546654d89807236660ee6f72976700df5cbd2b4720d40b227e73a2cfb13b3158685556344d8037f80ba6a7720864789",
+        "sha512": "c30c03a97c2ddb2d7fda467d3f74f200477491fd031f047eebc1263cc4482b55b15e16a14312e38a693e14333f1e118ad3083e00134967537f1bb6c000e845d7",
         "side": "server",
         "title": "spark",
-        "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/Sfi1IoBO/spark-1.10.201-fabric.jar",
-        "version": "1.10.201-fabric"
+        "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/oFdLOql0/spark-1.10.203-fabric.jar",
+        "version": "1.10.203-fabric"
       },
       "xaeros-minimap": {
         "channel": "release",
