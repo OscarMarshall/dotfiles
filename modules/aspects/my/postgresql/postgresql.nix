@@ -45,6 +45,22 @@
         services.postgresql = {
           package = pkgs."postgresql_${version}";
           dataDir = "/metalminds/postgresql/${cfg.package.psqlSchema}";
+
+          # The special vdev above is two DRAM-less consumer SSDs, where every fsync stalls for
+          # whole seconds under load - each commit waiting on one starved every service sharing
+          # this cluster (Authentik's and Tandoor's OIDC logins timed out). These cut the syncs.
+          settings = {
+            # ZFS is copy-on-write and never tears a page, so the full-page images that guard
+            # against that only double the WAL written.
+            full_page_writes = "off";
+            # Commits return before their WAL is flushed; the WAL writer flushes it moments later.
+            # A crash loses at most those last moments of commits, never consistency.
+            synchronous_commit = "off";
+            # Pre-zeroing and recycling WAL segments only pay off on overwrite-in-place
+            # filesystems; on ZFS they're extra writes.
+            wal_init_zero = "off";
+            wal_recycle = "off";
+          };
         };
 
         # NixOS's own preStart initdb's a fresh cluster whenever the configured major's data
