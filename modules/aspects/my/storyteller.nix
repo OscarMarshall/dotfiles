@@ -205,7 +205,7 @@
             # password). renovate.json's Storyteller rule follows newer `web-v3.*` tags, betas
             # included, and leaves them for a human to merge. v3's database migrations are one-way:
             # going back to v2 means restoring `/metalminds/storyteller` from a backup.
-            image = "registry.gitlab.com/storyteller-platform/storyteller:web-v3.0.0-beta.70@sha256:31b68fd37656ba053e8612cc8f3730f4faec40b871afa1d23fc23d55caeb782f";
+            image = "registry.gitlab.com/storyteller-platform/storyteller:web-v3.0.0-beta.71@sha256:04145f276e481ac093f5fdca80d7f17fad701d895eecaf991adf6cd8142e5d6d";
 
             ports =
               let
