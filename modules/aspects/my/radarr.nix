@@ -27,7 +27,9 @@ in
         }
         # Radarr's own state (its SQLite databases and config.xml), so it gets ZFS snapshots and the
         # offsite backup. Ownership only: no `groupWritable`, so its API key stays private to radarr.
+        # `MediaCover/` (posters and fanart it re-downloads) stays on the root disk.
         {
+          cache = [ "MediaCover" ];
           group = "radarr";
           name = "radarr";
           pool = "metalminds";
