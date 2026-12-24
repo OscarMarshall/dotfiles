@@ -88,6 +88,23 @@
 #                 newly-created files/dirs inherit it too, regardless of the writing process's own
 #                 umask - stronger, for this specific purpose, than `qbittorrent.nix`'s own `UMask`,
 #                 though that stays too as a reasonable baseline independent of this).
+#   bindTo      - (optional, str) bind-mount the dataset at this path inside each of `units`
+#                 (systemd `BindPaths`), so a service keeps seeing its old directory while the files
+#                 live on the dataset. Only for a service that stores absolute paths to its own data
+#                 in its database or config (Plex), where pointing its data-directory option at the
+#                 dataset would leave those paths dangling: prefer that option whenever the service
+#                 supports moving, since outside `units` (a shell, other services) the old path is
+#                 just an empty folder on the root disk. Usually paired with `migrateFrom` set to the
+#                 same path.
+#   cache       - (optional, list of str, default []) folders inside the dataset (relative paths)
+#                 whose contents the service regenerates by itself (thumbnails, transcodes, cover
+#                 art): kept on the root disk at `/var/cache/zfs-datasets/<pool>/<name>/<folder>`,
+#                 out of snapshots and the offsite backup, and bind-mounted back into each of
+#                 `units` (at `bindTo` when set). A `podman-*` unit gets no bind: the container
+#                 mounts that path itself, as a volume. The dataset keeps the folder only as an
+#                 empty mount point. The setup service moves whatever a folder holds (in the
+#                 dataset, or in `migrateFrom` before it's copied) there first, refusing when both
+#                 hold data.
 #   units       - (optional, list of str) `systemd.services.<name>` keys (bare names, no `.service`
 #                 suffix - e.g. `"podman-profilarr"`, one of nix-minecraft's own
 #                 `"minecraft-server-<world>"` names) that read/write this dataset and must not
@@ -114,6 +131,11 @@
         autoSnapshot = lib.mkOption {
           default = true;
           type = lib.types.bool;
+        };
+
+        cache = lib.mkOption {
+          default = [ ];
+          type = lib.types.listOf lib.types.str;
         };
 
         groupWritable = lib.mkOption {
@@ -144,6 +166,7 @@
 
       optional = [
         "backup"
+        "bindTo"
         "group"
         "migrateFrom"
         "postgres"
@@ -162,6 +185,13 @@
         ...
       }:
       let
+        # One `{ unit; datasetService; }` pair per (dataset, consuming unit) - flattened first,
+        # then grouped BACK by unit below, since a single unit could plausibly need to wait on more
+        # than one dataset (not true of anything currently in this repo, but `lib.recursiveUpdate`-
+        # style merging across dataset entries would silently DROP one dataset's `after`/`requires`
+        # if two entries both named the same unit and were merged one at a time - grouping first
+        # avoids that trap entirely).
+        cacheRoot = d: "/var/cache/zfs-datasets/${d.pool}/${d.name}";
         # One oneshot service per dataset, named `zfs-dataset-<pool>-<name>` - `units` (see the
         # record-shape comment above) is how a consumer gets ordered against it; nothing does so
         # automatically otherwise.
@@ -202,6 +232,45 @@
                 + lib.optionalString ((d.properties or { }) != { }) ''
                   ${zfs}/bin/zfs set ${propertyArgs "" d} ${lib.escapeShellArg "${d.pool}/${d.name}"}
                 ''
+                # Before the migration, so `migrateFrom`'s caches never reach the dataset (Plex's 64 GB of
+                # previews: a rename, as both are on the root disk) and its "dataset already holds data"
+                # check doesn't see the mount points made below.
+                + lib.optionalString (d.cache != [ ]) (
+                  ''
+                    # Moves folder $1 to $2 (absent or empty): a rename on the same filesystem, else a
+                    # copy under a temporary name, renamed when complete, before the original goes.
+                    move_cache() {
+                      [ -d "$1" ] && [ -n "$(${pkgs.coreutils}/bin/ls -A "$1")" ] || return 0
+                      ${pkgs.coreutils}/bin/rmdir "$2" 2>/dev/null || true
+                      if [ -e "$2" ]; then
+                        echo "Refusing to move $1 to $2: both hold data. Delete one by hand." >&2
+                        exit 1
+                      fi
+                      ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname "$2")"
+                      if [ "$(${pkgs.coreutils}/bin/stat -c %d "$1")" = "$(${pkgs.coreutils}/bin/stat -c %d "$(${pkgs.coreutils}/bin/dirname "$2")")" ]; then
+                        ${pkgs.coreutils}/bin/mv "$1" "$2"
+                      else
+                        ${pkgs.coreutils}/bin/rm -rf "$2.partial"
+                        ${pkgs.coreutils}/bin/cp -a "$1" "$2.partial"
+                        ${pkgs.coreutils}/bin/mv "$2.partial" "$2"
+                        ${pkgs.coreutils}/bin/rm -rf "$1"
+                      fi
+                    }
+                  ''
+                  + lib.concatMapStrings (
+                    c:
+                    let
+                      dst = lib.escapeShellArg "${cacheRoot d}/${c}";
+                    in
+                    lib.optionalString (d ? migrateFrom) ''
+                      [ -e ${lib.escapeShellArg "/${d.pool}/${d.name}/.migrated-from"} ] \
+                        || move_cache ${lib.escapeShellArg "${d.migrateFrom}/${c}"} ${dst}
+                    ''
+                    + ''
+                      move_cache ${lib.escapeShellArg "/${d.pool}/${d.name}/${c}"} ${dst}
+                    ''
+                  ) d.cache
+                )
                 + lib.optionalString (d ? migrateFrom) ''
                   mnt=${lib.escapeShellArg "/${d.pool}/${d.name}"}
                   from=${lib.escapeShellArg d.migrateFrom}
@@ -216,6 +285,24 @@
                     echo "$from" > "$mnt/.migrated-from"
                   fi
                 ''
+                # The empty mount point in the dataset, and the folder bound onto it.
+                + lib.concatMapStrings (
+                  c:
+                  let
+                    dst = lib.escapeShellArg "${cacheRoot d}/${c}";
+                  in
+                  ''
+                    ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg "/${d.pool}/${d.name}/${c}"}
+                    if [ ! -d ${dst} ]; then
+                      ${pkgs.coreutils}/bin/mkdir -p ${dst}
+                  ''
+                  + lib.optionalString (d ? user) ''
+                    ${pkgs.coreutils}/bin/chown ${lib.escapeShellArg "${d.user}:${d.group}"} ${dst}
+                  ''
+                  + ''
+                    fi
+                  ''
+                ) d.cache
                 # Other modules' tmpfiles rules can point inside a dataset (paperless's
                 # `media`/`consume`, immich's media location, ...). They hit the same shadowing as
                 # above, so the folders they made would be hidden by the mount: Paperless then
@@ -255,12 +342,6 @@
             };
           };
         };
-        # One `{ unit; datasetService; }` pair per (dataset, consuming unit) - flattened first,
-        # then grouped BACK by unit below, since a single unit could plausibly need to wait on more
-        # than one dataset (not true of anything currently in this repo, but `lib.recursiveUpdate`-
-        # style merging across dataset entries would silently DROP one dataset's `after`/`requires`
-        # if two entries both named the same unit and were merged one at a time - grouping first
-        # avoids that trap entirely).
         propertyArgs =
           prefix: d:
           lib.concatMapStringsSep " " (p: prefix + lib.escapeShellArg "${p.name}=${p.value}") (
@@ -270,13 +351,28 @@
           d:
           map (unit: {
             inherit unit;
+
+            # Quoted: paths can hold spaces (Plex's "Plex Media Server"), which systemd splits on.
+            bindPath =
+              lib.optional (d ? bindTo) "/${d.pool}/${d.name}:${d.bindTo}"
+              ++ lib.optionals (!lib.hasPrefix "podman-" unit) (
+                map (c: ''"${cacheRoot d}/${c}:${d.bindTo or "/${d.pool}/${d.name}"}/${c}"'') d.cache
+              );
+
             datasetService = "zfs-dataset-${d.pool}-${d.name}.service";
           }) (d.units or [ ])
         ) dataset;
-        unitOrderingServices = lib.mapAttrs (_unit: pairs: {
-          after = map (p: p.datasetService) pairs;
-          requires = map (p: p.datasetService) pairs;
-        }) (lib.groupBy (p: p.unit) unitDatasetPairs);
+        unitOrderingServices = lib.mapAttrs (
+          _unit: pairs:
+          let
+            bindPaths = lib.concatMap (p: p.bindPath) pairs;
+          in
+          {
+            after = map (p: p.datasetService) pairs;
+            requires = map (p: p.datasetService) pairs;
+          }
+          // lib.optionalAttrs (bindPaths != [ ]) { serviceConfig.BindPaths = bindPaths; }
+        ) (lib.groupBy (p: p.unit) unitDatasetPairs);
         # The userland matching whichever kernel module is actually loaded (e.g. cachyos-kernel.nix's
         # `zfs_cachyos`), not nixpkgs' default `pkgs.zfs`.
         zfs = config.boot.zfs.package;

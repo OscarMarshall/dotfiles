@@ -20,6 +20,7 @@
       # without `groupWritable`, `pictures` with it.
       ensureHomeAssistant = pkgs.writeShellScriptBin "ensure-home-assistant" "exec ${harmony.systemd.services.zfs-dataset-metalminds-home-assistant.serviceConfig.ExecStart}";
       ensurePictures = pkgs.writeShellScriptBin "ensure-pictures" "exec ${harmony.systemd.services.zfs-dataset-metalminds-pictures.serviceConfig.ExecStart}";
+      ensurePlex = pkgs.writeShellScriptBin "ensure-plex" "exec ${harmony.systemd.services.zfs-dataset-metalminds-plex.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
       jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
@@ -47,6 +48,7 @@
             ++ [
               ensureHomeAssistant
               ensurePictures
+              ensurePlex
               nightly
               pkgs.jq
             ];
@@ -156,11 +158,13 @@
             targets.postgresql.wantedBy = lib.mkForce [ ];
           };
 
-          # The owners of harmony's `home-assistant` and `pictures` datasets, for their ensure scripts.
+          # The owners of harmony's `home-assistant`, `pictures` and `plex` datasets, for their ensure
+          # scripts.
           users = {
             groups = {
               hass = { };
               immich = { };
+              plex = { };
             };
 
             users = {
@@ -171,6 +175,11 @@
 
               immich = {
                 group = "immich";
+                isSystemUser = true;
+              };
+
+              plex = {
+                group = "plex";
                 isSystemUser = true;
               };
             };
@@ -481,6 +490,38 @@
               for name, mode in [("dir", "755"), ("dir/secrets.yaml", "644")]:
                   got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/home-assistant/{name}").strip()
                   assert got == f"hass:hass {mode}", (name, got)
+
+          with subtest("cache folders stay on the root disk, out of the dataset"):
+              pms = "'/var/lib/plex/Plex Media Server'"
+              ds = "'/metalminds/plex/Plex Media Server'"
+              cache = "'/var/cache/zfs-datasets/metalminds/plex/Plex Media Server'"
+              machine.succeed(
+                  f"mkdir -p {pms}/Media/x {pms}/Cache",
+                  f"echo db > {pms}/library.db",
+                  f"echo preview > {pms}/Media/x/p.bif",
+                  "chown -R plex:plex /var/lib/plex",
+                  "ensure-plex",
+              )
+              # Moved out of the old folder before the copy (a rename: same disk), so neither the
+              # dataset nor its snapshots ever held it; the dataset has only the empty mount points.
+              assert machine.succeed(f"cat {cache}/Media/x/p.bif").strip() == "preview"
+              assert machine.succeed(f"stat -c %U {cache}/Media/x/p.bif").strip() == "plex"
+              assert machine.succeed(f"cat {ds}/library.db").strip() == "db"
+              machine.succeed(f"[ -d {ds}/Media ] && [ -z \"$(ls -A {ds}/Media)\" ]")
+              machine.succeed(f"[ -d {cache}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              # Runs again without changing anything.
+              machine.succeed("ensure-plex")
+              assert machine.succeed(f"cat {cache}/Media/x/p.bif").strip() == "preview"
+
+              # Something left in the dataset's mount point (a restored old snapshot, say) moves too:
+              # across filesystems this time, so a copy, then the original goes.
+              machine.succeed(f"echo t > {ds}/Cache/t", "ensure-plex")
+              assert machine.succeed(f"cat {cache}/Cache/t").strip() == "t"
+              machine.succeed(f"[ -d {ds}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              # Never over a cache folder that already holds data: the setup fails, keeping both.
+              machine.succeed(f"echo u > {ds}/Cache/u")
+              machine.fail("ensure-plex")
+              machine.succeed(f"[ -e {ds}/Cache/u ] && [ -e {cache}/Cache/t ]")
         '';
       };
     };
