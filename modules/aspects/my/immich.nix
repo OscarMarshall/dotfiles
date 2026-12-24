@@ -23,7 +23,6 @@ in
         # metadata/albums/faces without it, so `postgres` restores it with these files, from the
         # same instant (backup.nix).
         group = "immich";
-        groupWritable = true;
         name = "immich";
         pool = "metalminds";
         postgres = "immich";
