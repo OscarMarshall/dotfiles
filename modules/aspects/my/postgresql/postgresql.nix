@@ -46,9 +46,8 @@
           package = pkgs."postgresql_${version}";
           dataDir = "/metalminds/postgresql/${cfg.package.psqlSchema}";
 
-          # The special vdev above is two DRAM-less consumer SSDs, where every fsync stalls for
-          # whole seconds under load - each commit waiting on one starved every service sharing
-          # this cluster (Authentik's and Tandoor's OIDC logins timed out). These cut the syncs.
+          # The special vdev is two DRAM-less consumer SSDs whose fsyncs stall for seconds; these
+          # settings cut how often Postgres waits on one.
           settings = {
             # ZFS is copy-on-write and never tears a page, so the full-page images that guard
             # against that only double the WAL written.
