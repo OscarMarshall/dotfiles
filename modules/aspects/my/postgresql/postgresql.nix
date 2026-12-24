@@ -49,9 +49,15 @@
           # The special vdev is two DRAM-less consumer SSDs whose fsyncs stall for seconds; these
           # settings cut how often Postgres waits on one.
           settings = {
+            # Fewer, further-apart checkpoints: a page changed many times is written once per
+            # checkpoint, not every 5 minutes. Costs RAM (plenty here) and a longer replay - up to
+            # 15 minutes of WAL - when starting after a crash or from a backup snapshot.
+            checkpoint_timeout = "15min";
             # ZFS is copy-on-write and never tears a page, so the full-page images that guard
             # against that only double the WAL written.
             full_page_writes = "off";
+            max_wal_size = "8GB";
+            shared_buffers = "8GB";
             # Commits return before their WAL is flushed; the WAL writer flushes it moments later.
             # A crash loses at most those last moments of commits, never consistency.
             synchronous_commit = "off";
