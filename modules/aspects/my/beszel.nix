@@ -13,6 +13,17 @@ in
       global ? false,
     }:
     { host, ... }: {
+      # The hub's PocketBase database, moved off the root disk once by `migrateFrom` before the
+      # hub starts.
+      dataset = {
+        group = "beszel-hub";
+        migrateFrom = "/var/lib/private/beszel-hub";
+        name = "beszel-hub";
+        pool = "metalminds";
+        units = [ "beszel-hub" ];
+        user = "beszel-hub";
+      };
+
       nixos =
         {
           config,
@@ -80,6 +91,9 @@ in
 
             hub = {
               enable = true;
+              # PocketBase's database (`beszel_data/`: systems, their history, users), on the
+              # `beszel-hub` dataset below.
+              dataDir = "/metalminds/beszel-hub";
 
               environment = {
                 # Used for links in Beszel's own emails/notifications, not for routing - nginx
@@ -319,6 +333,24 @@ in
                 Type = "oneshot";
                 User = "beszel-agent";
               };
+            };
+
+            # Upstream runs the hub as a `DynamicUser`, whose files a dataset can't be owned by
+            # (the same change prowlarr.nix makes): a fixed `beszel-hub` user instead. Upstream's
+            # own sandbox stays, `ProtectSystem = "strict"` included, with `dataDir` writable.
+            beszel-hub.serviceConfig = {
+              DynamicUser = lib.mkForce false;
+              Group = "beszel-hub";
+              StateDirectory = lib.mkForce [ ];
+            };
+          };
+
+          users = {
+            groups.beszel-hub = { };
+
+            users.beszel-hub = {
+              group = "beszel-hub";
+              isSystemUser = true;
             };
           };
         };
