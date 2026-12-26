@@ -37,7 +37,7 @@ in
 {
   my.office = { user, ... }: {
     homeManager = { pkgs, ... }: {
-      home.packages = [ pkgs.libreoffice-fresh ];
+      home.packages = [ pkgs.libreoffice ];
 
       # No desktop environment picks defaults on tensoon (see my.papers), so set them explicitly.
       xdg.mimeApps = {
