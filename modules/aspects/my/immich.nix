@@ -199,7 +199,7 @@ in
 
               # Re-resolve with:
               #   skopeo inspect --override-os linux --override-arch amd64 docker://ghcr.io/open-noodle/gallery-ml:<tag>
-              image = "ghcr.io/open-noodle/gallery-ml:v5.12.0@sha256:be8d8b5a6c9f0d216d771cdf7d6034d2d71f4af7ba38ae94184b367de3160b11";
+              image = "ghcr.io/open-noodle/gallery-ml:v6.0.1@sha256:2c64508966e549cc78083119ec529e6b4ea5eec86e24f61be8db81fa6fcde67c";
               volumes = [ "/var/cache/immich:/cache" ];
             };
 
@@ -221,7 +221,7 @@ in
               extraOptions = common.extraOptions ++ [ "--group-add=${toString config.users.groups.redis-immich.gid}" ];
               # Re-resolve with:
               #   skopeo inspect --override-os linux --override-arch amd64 docker://ghcr.io/open-noodle/gallery-server:<tag>
-              image = "ghcr.io/open-noodle/gallery-server:v5.12.0@sha256:dc2f2a693ad8f7b4907afb79c7e4803d33bcd34a024efe4634740dea80c149b6";
+              image = "ghcr.io/open-noodle/gallery-server:v6.0.1@sha256:4189c0e8c5f92250df5616d05fdb1f0fb1a9632e9b906e7be2e63ad02a1f9035";
 
               volumes = [
                 "${cfg.mediaLocation}:${cfg.mediaLocation}"
