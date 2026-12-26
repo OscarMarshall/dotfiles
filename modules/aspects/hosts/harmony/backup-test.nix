@@ -290,7 +290,11 @@
 
           with subtest("backup paperless, then restore postgresql: the whole cluster, apps restarted"):
               write("v3")
-              machine.succeed("backup paperless >&2")
+              out = machine.succeed("backup paperless | tee /dev/stderr")
+              # Both uploads' restic output reaches the terminal, each line marked with its job.
+              # Its last lines too, which come after the unit has finished, and each only once.
+              for job in ["paperless", "postgresql"]:
+                  assert out.count(f"{job}: snapshot ") == 1, (job, out)
               write("v4")
               machine.succeed("echo y | restore postgresql latest >&2")
               assert psql("paperless", "select v from t") == "v3"
@@ -383,9 +387,11 @@
               machine.fail("test -e /run/restic-zfs-snapshot/nightly")
 
           with subtest("backup --all: starts the nightly unit, waits for it, and leaves no log follower behind"):
-              machine.succeed("backup --all >&2")
+              out = machine.succeed("backup --all | tee /dev/stderr")
+              # The unit's last line, written as it finished.
+              assert out.count("daily-done") == 1, out
               machine.succeed("test -e /run/daily-ran")
-              machine.fail("pgrep -f 'journalctl --follow --lines 0 --unit restic-backups-daily'")
+              machine.fail("pgrep -f 'journalctl --follow --quiet --unit restic-backups-daily'")
 
           with subtest("restore-snapshots-prune: a backup snapshot goes once restic has no backup of it, and only then"):
               # Named for 1970, so older than a day: one restic never had, one it has.

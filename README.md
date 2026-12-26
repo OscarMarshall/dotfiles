@@ -274,9 +274,10 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 
 `sudo backup <job>` (`sudo backup mealie`; `backup` alone lists the jobs, and `sudo backup --all` runs the whole nightly
 backup now) runs a backup job now instead of waiting for the nightly timer — with its own snapshot, taken with the
-Postgres cluster's for a service that uses it — showing its log as it goes, and failing if the backup does. It runs
-alongside the nightly backup or another manual one, from its own snapshot, and only refuses while one of its datasets is
-being restored.
+Postgres cluster's for a service that uses it — showing its log as it goes (for a dataset, restic's progress every 5
+seconds, each line marked with the dataset it's uploading), and failing if the backup does. It runs alongside the
+nightly backup or another manual one, from its own snapshot, and only refuses while one of its datasets is being
+restored.
 
 ### Restoring
 

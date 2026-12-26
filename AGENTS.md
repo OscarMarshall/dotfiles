@@ -519,8 +519,11 @@ agents without direct host access).
 its own `@restic-<time>` snapshot (a `postgres` dataset's together with the cluster's, backing up both), uploads each
 from a private mount namespace (`unshare`) with the snapshot bind-mounted at the dataset's path - not through the
 nightly job's unit - keeping the snapshots, like the nightly run; it follows that unit's journal and exits non-zero if
-the backup fails. It runs alongside the nightly backup or another `backup <job>`, and refuses only while one of its
-datasets is being restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just
+the backup fails. Those uploads set `RESTIC_PROGRESS_FPS=0.2`, so restic prints progress every 5 seconds although it's
+not on a terminal, each line prefixed with its job (the nightly jobs don't, so their logs stay short). `backup` follows
+the journal through `backup-follow`, which reads to the end after the unit finishes: killing the follower straight away
+lost the run's last lines. It runs alongside the nightly backup or another `backup <job>`, and refuses only while one of
+its datasets is being restored. Ctrl-C stops only the watching: the backup carries on. A `jobs` entry (no dataset) just
 starts its own `restic-backups-<job>.service`.
 
 **Restoring**: `my.backup` puts one `restore` command on the host (`restore` alone lists the backed-up datasets; fish

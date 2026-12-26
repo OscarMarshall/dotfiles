@@ -140,13 +140,19 @@ in
 
                   runtimeInputs = [
                     pkgs.coreutils
+                    pkgs.gnused
                     pkgs.util-linux
                   ];
 
+                  # restic shows progress only on a terminal, and this runs in a transient unit, so
+                  # `RESTIC_PROGRESS_FPS` turns it on (a line every 5 seconds) for the journal
+                  # `backup <job>` follows. Not in the nightly jobs, whose logs it would fill. Each
+                  # line is prefixed with the job: a `postgres` dataset's upload runs next to the
+                  # cluster's.
                   text = ''
                     snapshot=$(cut -d= -f2 "$1/${job}.env")
                     mount --bind "$(readlink -f "$1/${job}")" /${t.pool}/${t.name}
-                    exec /run/current-system/sw/bin/restic-${job} backup --tag "$snapshot" ${
+                    RESTIC_PROGRESS_FPS=0.2 /run/current-system/sw/bin/restic-${job} backup --tag "$snapshot" ${
                       lib.escapeShellArgs (
                         opts.extraBackupArgs or [ ]
                         ++ retryLock
@@ -155,7 +161,7 @@ in
                         ) "--exclude-file=${pkgs.writeText "${job}-exclude" (lib.concatStringsSep "\n" opts.exclude)}"
                         ++ [ "/${t.pool}/${t.name}" ]
                       )
-                    }
+                    } 2>&1 | sed -u 's/^/${job}: /'
                   '';
                 };
             in
@@ -172,15 +178,11 @@ in
                   if d != null then
                     ''
                       unit=backup-${name}-$(date +%s)-$$
-                      journalctl --follow --lines 0 --unit "$unit" &
-                      trap 'kill $!' EXIT
-                      systemd-run --wait --collect --quiet --unit "$unit" --service-type=oneshot ${lib.getExe run} "$unit"
+                      ${lib.getExe follow} "$unit" systemd-run --wait --collect --quiet --unit "$unit" --service-type=oneshot ${lib.getExe run} "$unit"
                     ''
                   else
                     ''
-                      journalctl --follow --lines 0 --unit restic-backups-${name}.service &
-                      trap 'kill $!' EXIT
-                      systemctl start restic-backups-${name}.service
+                      ${lib.getExe follow} restic-backups-${name}.service systemctl start restic-backups-${name}.service
                     ''
                 }
                 echo "Backed up. Its snapshots: restic-${name} snapshots ${
@@ -260,11 +262,8 @@ in
                 # The nightly run (`restic-backups-daily`), now, following its log.
                 extra = ''
                   --all)
-                    journalctl --follow --lines 0 --unit restic-backups-daily.service &
-                    # Not `exec`: the shell has to stay to run this trap, or the log follower outlives
-                    # the run (`systemctl start` waits for the oneshot to finish).
-                    trap 'kill $!' EXIT
-                    systemctl start restic-backups-daily.service
+                    # `systemctl start` waits for the oneshot to finish.
+                    exec ${lib.getExe follow} restic-backups-daily.service systemctl start restic-backups-daily.service
                     ;;
                 '';
 
@@ -396,6 +395,39 @@ in
                 runuser -u postgres -- pg_dump -h "$sock" -d "$2"
               '';
             };
+          # `follow <unit> <command>...`: runs the command (which runs the unit and waits for it),
+          # printing the unit's journal from now on, and exits as the command does. Killing the
+          # follower the moment the command returned lost the run's last lines - journald hadn't
+          # handed them to it yet - so it stops at a cursor and a last read prints what's left.
+          # The cursor starts at the journal's newest entry, so a unit's earlier runs never show.
+          follow = pkgs.writeShellApplication {
+            name = "backup-follow";
+
+            runtimeInputs = [
+              config.systemd.package
+              pkgs.coreutils
+              pkgs.gnused
+            ];
+
+            text = ''
+              unit=$1
+              shift
+              cursor=$(mktemp)
+              follower=
+              trap '[ -z "$follower" ] || kill "$follower" 2> /dev/null; rm -f "$cursor"' EXIT
+              journalctl --lines 1 --output export | sed -n 's/^__CURSOR=//p' > "$cursor"
+              journalctl --follow --quiet --unit "$unit" --cursor-file "$cursor" &
+              follower=$!
+              status=0
+              "$@" || status=$?
+              journalctl --sync
+              kill "$follower"
+              wait "$follower" || true
+              follower=
+              journalctl --quiet --no-pager --unit "$unit" --cursor-file "$cursor"
+              exit "$status"
+            '';
+          };
           hookArray =
             name: lib.concatMapStrings (d: " [${d.name}]=${hookScript d name}") (lib.filter (d: (optsFor d) ? ${name}) targets);
           # A hook script (`backupPrepareCommand` and friends) of dataset `d`, stopping at its first
