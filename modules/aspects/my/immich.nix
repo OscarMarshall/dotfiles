@@ -23,12 +23,9 @@ in
         # metadata/albums/faces without it, so `postgres` restores it with these files, from the
         # same instant (backup.nix).
         group = "immich";
-        groupWritable = true;
-        guestAccess = true;
-        name = "pictures";
+        name = "immich";
         pool = "metalminds";
         postgres = "immich";
-        samba = true;
 
         units = [
           "podman-immich-machine-learning"
@@ -72,7 +69,7 @@ in
             host = "127.0.0.1";
             # Replaced by the `immich-machine-learning` container below.
             machine-learning.enable = false;
-            mediaLocation = "/metalminds/pictures";
+            mediaLocation = "/metalminds/immich";
 
             settings = {
               # Immich's own nightly `pg_dumpall` (into the media dataset's `backups/`) runs the
@@ -207,8 +204,10 @@ in
               # `services.immich`'s own environment (DB_URL over the Postgres socket, REDIS_SOCKET,
               # IMMICH_MEDIA_LOCATION, IMMICH_CONFIG_FILE, ...) - usable as-is because every path
               # it names is mounted at the same path below. The media location in particular has to
-              # stay `/metalminds/pictures` (not the image's `/data`): Immich stores absolute asset
-              # paths in its database.
+              # stay the host path (not the image's `/data`): Immich stores absolute asset
+              # paths in its database. Moving it (e.g. the `pictures` -> `immich` dataset rename) is
+              # safe: since v1.136 Immich detects the new location at startup and rewrites those
+              # paths itself.
               environment = cfg.environment // {
                 # `DB_URL` names no user, so the client falls back to the OS user's name - which the
                 # native unit got from systemd (`USER=immich`), but uid 982 has no entry in the

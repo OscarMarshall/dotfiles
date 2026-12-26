@@ -17,9 +17,9 @@
     { lib, pkgs, ... }:
     let
       # harmony's own ensure scripts for datasets with `user`/`group` (zfs.nix): `home-assistant`
-      # without `groupWritable`, `pictures` with it.
+      # without `groupWritable`, `paperless` with it.
       ensureHomeAssistant = pkgs.writeShellScriptBin "ensure-home-assistant" "exec ${harmony.systemd.services.zfs-dataset-metalminds-home-assistant.serviceConfig.ExecStart}";
-      ensurePictures = pkgs.writeShellScriptBin "ensure-pictures" "exec ${harmony.systemd.services.zfs-dataset-metalminds-pictures.serviceConfig.ExecStart}";
+      ensurePaperless = pkgs.writeShellScriptBin "ensure-paperless" "exec ${harmony.systemd.services.zfs-dataset-metalminds-paperless.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
       jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
@@ -46,7 +46,7 @@
             ]
             ++ [
               ensureHomeAssistant
-              ensurePictures
+              ensurePaperless
               nightly
               pkgs.jq
             ];
@@ -156,11 +156,11 @@
             targets.postgresql.wantedBy = lib.mkForce [ ];
           };
 
-          # The owners of harmony's `home-assistant` and `pictures` datasets, for their ensure scripts.
+          # The owners of harmony's `home-assistant` and `paperless` datasets, for their ensure scripts.
           users = {
             groups = {
               hass = { };
-              immich = { };
+              paperless = { };
             };
 
             users = {
@@ -169,8 +169,8 @@
                 isSystemUser = true;
               };
 
-              immich = {
-                group = "immich";
+              paperless = {
+                group = "paperless";
                 isSystemUser = true;
               };
             };
@@ -440,29 +440,29 @@
 
           with subtest("a dataset's user/group: only what needs it is re-owned, so other files keep their ctime"):
               machine.succeed(
-                  "mkdir -p /metalminds/pictures/album",
-                  "echo a > /metalminds/pictures/album/old.jpg",
-                  "chown immich:immich /metalminds/pictures/album /metalminds/pictures/album/old.jpg",
-                  "chmod 775 /metalminds/pictures/album",
-                  "chmod 664 /metalminds/pictures/album/old.jpg",
-                  "ensure-pictures",
+                  "mkdir -p /metalminds/paperless/album",
+                  "echo a > /metalminds/paperless/album/old.jpg",
+                  "chown paperless:paperless /metalminds/paperless/album /metalminds/paperless/album/old.jpg",
+                  "chmod 775 /metalminds/paperless/album",
+                  "chmod 664 /metalminds/paperless/album/old.jpg",
+                  "ensure-paperless",
               )
-              ctimes = "find /metalminds/pictures -printf '%C@ %p\\n' | sort"
+              ctimes = "find /metalminds/paperless -printf '%C@ %p\\n' | sort"
               before = machine.succeed(ctimes)
               machine.succeed(
                   "sleep 1.1",
-                  "echo b > /metalminds/pictures/album/new.jpg",
-                  "chmod 644 /metalminds/pictures/album/new.jpg",
-                  "mkdir -m 755 /metalminds/pictures/album/new-dir",
-                  "touch /metalminds/pictures/album/run.sh",
-                  "chmod 744 /metalminds/pictures/album/run.sh",
-                  "ensure-pictures",
+                  "echo b > /metalminds/paperless/album/new.jpg",
+                  "chmod 644 /metalminds/paperless/album/new.jpg",
+                  "mkdir -m 755 /metalminds/paperless/album/new-dir",
+                  "touch /metalminds/paperless/album/run.sh",
+                  "chmod 744 /metalminds/paperless/album/run.sh",
+                  "ensure-paperless",
               )
               # What's new is fixed - `g+rwX`: a folder gets group rwx, a file group rw, and group x
               # only if it had an x bit - and nothing that was already right was touched.
               for name, mode in [("new.jpg", "664"), ("new-dir", "775"), ("run.sh", "774")]:
-                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/pictures/album/{name}").strip()
-                  assert got == f"immich:immich {mode}", (name, got)
+                  got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/paperless/album/{name}").strip()
+                  assert got == f"paperless:paperless {mode}", (name, got)
               after = machine.succeed(ctimes)
               # (The album's own ctime moves with the new file in it.)
               unchanged = [line for line in before.splitlines() if not line.endswith("/album")]
