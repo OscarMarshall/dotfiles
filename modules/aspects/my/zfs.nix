@@ -104,8 +104,8 @@
 #                 `units` (at `bindTo` when set). A `podman-*` unit gets no bind: the container
 #                 mounts that path itself, as a volume. The dataset keeps the folder only as an
 #                 empty mount point. The setup service moves whatever a folder holds (in the
-#                 dataset, or in `migrateFrom` before it's copied) there first, refusing when both
-#                 hold data.
+#                 dataset, or in `migrateFrom` before it's copied) there first; when both hold data
+#                 (a restore from before the folder became a cache), it deletes the dataset's copy.
 #   units       - (optional, list of str) `systemd.services.<name>` keys (bare names, no `.service`
 #                 suffix - e.g. `"podman-profilarr"`, one of nix-minecraft's own
 #                 `"minecraft-server-<world>"` names) that read/write this dataset and must not
@@ -244,8 +244,11 @@
                       [ -d "$1" ] && [ -n "$(${pkgs.coreutils}/bin/ls -A "$1")" ] || return 0
                       ${pkgs.coreutils}/bin/rmdir "$2" 2>/dev/null || true
                       if [ -e "$2" ]; then
-                        echo "Refusing to move $1 to $2: both hold data. Delete one by hand." >&2
-                        exit 1
+                        # Both hold data, e.g. after restoring a point from before the folder became a
+                        # cache. Keep the copy the app has been using: it regenerates the rest.
+                        echo "Deleting $1: $2 already holds this cache." >&2
+                        ${pkgs.coreutils}/bin/rm -rf "$1"
+                        return 0
                       fi
                       ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname "$2")"
                       if [ "$(${pkgs.coreutils}/bin/stat -c %d "$1")" = "$(${pkgs.coreutils}/bin/stat -c %d "$(${pkgs.coreutils}/bin/dirname "$2")")" ]; then

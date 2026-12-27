@@ -518,10 +518,12 @@
               machine.succeed(f"echo t > {ds}/Cache/t", "ensure-plex")
               assert machine.succeed(f"cat {cache}/Cache/t").strip() == "t"
               machine.succeed(f"[ -d {ds}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
-              # Never over a cache folder that already holds data: the setup fails, keeping both.
-              machine.succeed(f"echo u > {ds}/Cache/u")
-              machine.fail("ensure-plex")
-              machine.succeed(f"[ -e {ds}/Cache/u ] && [ -e {cache}/Cache/t ]")
+              # Never over a cache folder that already holds data (restoring a point from before the
+              # folder became a cache): the dataset's copy goes, the one the app has been using stays.
+              machine.succeed(f"echo u > {ds}/Cache/u", "ensure-plex")
+              machine.succeed(f"[ -d {ds}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              assert machine.succeed(f"cat {cache}/Cache/t").strip() == "t"
+              machine.fail(f"test -e {cache}/Cache/u")
         '';
       };
     };
