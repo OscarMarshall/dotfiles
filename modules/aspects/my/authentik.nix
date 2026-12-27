@@ -60,11 +60,11 @@
           ];
 
           # Public DNS for this hostname resolves off-box; on-box callers (immich.nix/nextcloud.nix/
-          # seerr.nix's own OIDC config, and jellyfin.nix's SSO plugin - anything using `oidc` on a
+          # seerr.nix's own OIDC config, and jellyfin.nix's Jellyfin Security - anything using `oidc` on a
           # `virtual-host`, see virtual-host.nix) hit it too and hairpin through the router - or
           # worse, since this host's AAAA record points at an address that's simply unreachable from
-          # harmony, causing an on-box HTTP client that tries IPv6 first (confirmed for both
-          # jellyfin-plugin-sso's OIDC discovery fetch and, previously, coolwsd - see nextcloud.nix's
+          # harmony, causing an on-box HTTP client that tries IPv6 first (confirmed for both the
+          # old Jellyfin SSO plugin's OIDC discovery fetch and, previously, coolwsd - see nextcloud.nix's
           # own identical `networking.hosts` comment) to hang for its full request timeout rather
           # than fail fast, instead of falling back to the working IPv4 path. Pinning to loopback
           # here sidesteps both problems for every on-box self-reference to Authentik specifically
@@ -72,15 +72,11 @@
           # nextcloud.nix does for itself); nginx still serves the right vhost by Host header, over
           # the real Let's Encrypt cert. External browsers use public DNS and are unaffected.
           #
-          # `host.lan-ip` (not `127.0.0.1`, unlike nextcloud.nix's own version of this fix) -
-          # confirmed live: jellyfin-plugin-sso's outbound SSRF guard (its `AllowPrivateNetworkAddresses`
-          # provider opt-in, set in jellyfin.nix's own `configuration_json`) explicitly keeps refusing
-          # loopback even with that opt-in enabled - only RFC 1918/CGNAT/IPv6-ULA ranges are permitted
-          # opt-in targets, by that guard's own design (loopback and link-local stay blocked
-          # unconditionally, everywhere, as a deliberate SSRF backstop). Harmony's LAN IP is real
-          # RFC 1918 space, so it satisfies that guard while still being unambiguously on-box - nginx
-          # binds every interface, not just loopback, so it answers here the same as it would on
-          # 127.0.0.1.
+          # `host.lan-ip` (not `127.0.0.1`, unlike nextcloud.nix's own version of this fix): chosen for
+          # the old Jellyfin SSO plugin, whose SSRF guard refused loopback but allowed RFC 1918
+          # addresses. Its replacement, Jellyfin Security, signs in fine with it; whether it would
+          # accept loopback is untested, so keep the LAN IP. Still unambiguously on-box: nginx binds
+          # every interface, so it answers here the same as it would on 127.0.0.1.
           networking.hosts.${host.lan-ip} = [ url ];
 
           services = {
