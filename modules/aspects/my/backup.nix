@@ -421,7 +421,8 @@ in
               status=0
               "$@" || status=$?
               journalctl --sync
-              kill "$follower"
+              # Already gone if its output was closed early (`backup ... | head`).
+              kill "$follower" 2> /dev/null || true
               wait "$follower" || true
               follower=
               journalctl --quiet --no-pager --unit "$unit" --cursor-file "$cursor"
