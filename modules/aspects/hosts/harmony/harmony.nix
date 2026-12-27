@@ -65,7 +65,6 @@
         administrators = [ "oscar" ];
         global = true;
       })
-      (tautulli { })
       # Terraform state on its own ZFS dataset.
       (terranix {
         stateDataset = {
@@ -100,7 +99,7 @@
     ];
 
     # The shared `books` dataset (used by both Bookshelf instances), `movies` (radarr.nix), `shows`
-    # (sonarr.nix), `pictures` (immich.nix), `paperless` (paperless.nix), and `torrents`
+    # (sonarr.nix), `immich` (immich.nix), `paperless` (paperless.nix), and `torrents`
     # (qbittorrent.nix) are declared in their owning aspects instead of here - see bookshelf.nix's
     # own comment on why that's the more correct owner.
     dataset = [
