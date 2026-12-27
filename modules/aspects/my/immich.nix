@@ -76,10 +76,9 @@ in
               # nothing the dataset's backups don't already give. `postgres = "immich"` on the
               # dataset restores the database from the cluster's snapshot or backup taken with
               # the files, at every 15-minute snapshot and nightly offsite. The dump would also
-              # land in this dataset and be backed up again, it wouldn't match the snapshot's files,
-              # and its `pg_dumpall` on the shared cluster would reach other services' databases or
-              # fail as the non-superuser `immich` role. (Since Gallery v6 the image does ship
-              # `postgresql-client-19`, so Postgres 19 itself is no longer a reason.)
+              # land in this dataset and be backed up again, and it wouldn't match the snapshot's
+              # files. (Since Gallery v6 the image does ship `postgresql-client-19`, so Postgres 19
+              # itself is no longer a reason.)
               backup.database.enabled = false;
 
               oauth = {
