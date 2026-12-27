@@ -232,10 +232,10 @@ in
 
               volumes = [
                 "${cfg.mediaLocation}:${cfg.mediaLocation}"
-                # The `pictures` dataset's `cache` folders, mounted over their empty mount points (a
+                # The `immich` dataset's `cache` folders, mounted over their empty mount points (a
                 # container doesn't see the bind mounts zfs.nix gives native units).
-                "/var/cache/zfs-datasets/metalminds/pictures/encoded-video:${cfg.mediaLocation}/encoded-video"
-                "/var/cache/zfs-datasets/metalminds/pictures/thumbs:${cfg.mediaLocation}/thumbs"
+                "/var/cache/zfs-datasets/metalminds/immich/encoded-video:${cfg.mediaLocation}/encoded-video"
+                "/var/cache/zfs-datasets/metalminds/immich/thumbs:${cfg.mediaLocation}/thumbs"
                 "${dirOf cfg.environment.IMMICH_CONFIG_FILE}:${dirOf cfg.environment.IMMICH_CONFIG_FILE}:ro"
                 "${cfg.database.host}:${cfg.database.host}"
                 "${dirOf cfg.redis.host}:${dirOf cfg.redis.host}"
