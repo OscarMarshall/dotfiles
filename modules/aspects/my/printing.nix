@@ -7,14 +7,14 @@
       # driverless: its IPP server rejects every Get-Printer-Attributes request with
       # server-error-version-not-supported, so CUPS can't create a temporary queue for it and the
       # GTK print dialog hangs on "Getting printer information...". Instead, a permanent queue sends
-      # raw PCL to its JetDirect port (9100), using CUPS's built-in generic PCL driver.
+      # raw PCL to its JetDirect port (9100), using CUPS's built-in generic PCL driver. It's addressed by
+      # its mDNS hostname (resolved through nssmdns4, below), not an IP, so a new DHCP lease can't break it.
       hardware.printers.ensurePrinters = [
         {
           description = "Brother MFC-8460N";
-          deviceUri = "socket://10.10.10.36:9100";
+          deviceUri = "socket://MFC-8460.local:9100";
           model = "drv:///sample.drv/generpcl.ppd";
           name = "Brother_MFC-8460N";
-          ppdOptions.PageSize = "Letter";
         }
       ];
 
