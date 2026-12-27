@@ -138,6 +138,8 @@
       };
 
       terranix = { host, ... }: {
+        # Adopts the official repository Jellyfin registers itself (see
+        # `jellyfin_plugin_repository.official`); a no-op once it's in state.
         import = [
           {
             id = "Jellyfin Stable";
@@ -149,22 +151,6 @@
           api_key = "\${var.JELLYFIN_API_KEY}";
           endpoint = "https://jellyfin.${host.name}.${host.domain}";
         };
-
-        # Adopts the official repository Jellyfin registers itself (see
-        # `jellyfin_plugin_repository.official`); a no-op once it's in state.
-        # The old SSO plugin (see `securityManifestUrl`), retired: forgotten rather than destroyed, so
-        # the auto-apply runs it (a "forget", not a "delete"). A no-op for whatever isn't in state.
-        removed =
-          map
-            (from: {
-              inherit from;
-              lifecycle.destroy = false;
-            })
-            [
-              "jellyfin_plugin.sso_authentication"
-              "jellyfin_plugin_configuration.sso_authentication"
-              "jellyfin_plugin_repository.sso-auth"
-            ];
 
         resource = {
           # Names/paths are a best-effort guess (Radarr's/Sonarr's own `movies`/`shows` datasets -

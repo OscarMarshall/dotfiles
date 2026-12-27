@@ -113,8 +113,8 @@ in
             # to authentik.nix's `admin` group by `configureOidc` above) that syncs the ADMIN
             # permission from the `groups` claim on EVERY login: granted if the user is in one of
             # them, reset to `defaultPermissions` if they hold ADMIN but no longer are. The owner
-            # account (ID 1) is never touched. Same group -> admin mapping jellyfin.nix
-            # (`AdminRoles`) and nextcloud.nix (group provisioning) get natively. `groups` comes
+            # account (ID 1) is never touched. The same group -> admin mapping nextcloud.nix
+            # (group provisioning) gets natively. `groups` comes
             # from Authentik's `profile` scope (see authentik.nix's `oidc-defaults`), which
             # `scopes` above already requests. Re-check it still applies whenever `seerr-oidc-src`
             # moves (a bump that breaks it fails the build at patchPhase, not silently).
