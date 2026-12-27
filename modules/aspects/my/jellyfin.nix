@@ -47,6 +47,18 @@
       ssoAuthManifestUrl = "https://raw.githubusercontent.com/Flowfin/jellyfin-plugin-sso/manifest-beta/manifest.json";
     in
     {
+      # Jellyfin's users, watch state, library database and metadata, so they get ZFS snapshots
+      # and the offsite backup. Started fresh here rather than copied from /var/lib/jellyfin:
+      # Jellyfin stores absolute paths to its own data and doesn't support moving it. Its cache
+      # stays in /var/cache/jellyfin.
+      dataset = {
+        group = "jellyfin";
+        name = "jellyfin";
+        pool = "metalminds";
+        units = [ "jellyfin" ];
+        user = "jellyfin";
+      };
+
       nixos = { pkgs, ... }: {
         # UHD 770 (Raptor Lake iGPU, harmony's i9-13900K) - intel-media-driver (iHD) is Intel's
         # recommended VAAPI driver for Broadwell and newer.
@@ -64,6 +76,7 @@
           # would just be unnecessary attack surface with no upside.
           jellyfin = {
             enable = true;
+            dataDir = "/metalminds/jellyfin";
 
             hardwareAcceleration = {
               enable = true;
@@ -74,26 +87,35 @@
             transcoding.enableHardwareEncoding = true;
           };
 
-          # The SSO plugin's post-login hand-off embeds the real Jellyfin web client in an iframe on
-          # its own callback page (same origin - both served by Jellyfin itself) and waits for it to
-          # load ("Still waiting for the Jellyfin web client ... to start inside this page" if it
-          # never does). nginx.nix's `appendHttpConfig` sends `X-Frame-Options DENY` for every vhost
-          # unconditionally, which blocks ALL framing, including same-origin - confirmed live: the
-          # SSO login itself completed fine server-side (`[SSO Audit] Login succeeded`ed in
-          # Jellyfin's own log), only the client-side iframe hand-off hung. `SAMEORIGIN` instead of
-          # `DENY`, for this vhost only - same override mechanism authentik.nix uses for its own
-          # CSRF-cookie quirk (`nginx.virtualHosts.${url}.extraConfig`), bypassing the `virtual-host`
-          # attribute system since this is Jellyfin-specific, not something every service needs. Re-
-          # declares the other three headers alongside it (not just `X-Frame-Options` on its own) -
-          # nginx only inherits `appendHttpConfig`'s `add_header`s into a vhost that declares NONE of
-          # its own; declaring even one here means declaring all of them, same reasoning as
-          # nginx.nix's own `securityHeaders` string.
-          nginx.virtualHosts."jellyfin.${host.name}.${host.domain}".extraConfig = ''
-            add_header Strict-Transport-Security $hsts_header;
-            add_header 'Referrer-Policy' 'origin-when-cross-origin';
-            add_header X-Frame-Options SAMEORIGIN;
-            add_header X-Content-Type-Options nosniff;
-          '';
+          nginx.virtualHosts."jellyfin.${host.name}.${host.domain}" = {
+            # The SSO plugin's post-login hand-off embeds the real Jellyfin web client in an iframe on
+            # its own callback page (same origin - both served by Jellyfin itself) and waits for it to
+            # load ("Still waiting for the Jellyfin web client ... to start inside this page" if it
+            # never does). nginx.nix's `appendHttpConfig` sends `X-Frame-Options DENY` for every vhost
+            # unconditionally, which blocks ALL framing, including same-origin - confirmed live: the
+            # SSO login itself completed fine server-side (`[SSO Audit] Login succeeded`ed in
+            # Jellyfin's own log), only the client-side iframe hand-off hung. `SAMEORIGIN` instead of
+            # `DENY`, for this vhost only - same override mechanism authentik.nix uses for its own
+            # CSRF-cookie quirk (`nginx.virtualHosts.${url}.extraConfig`), bypassing the `virtual-host`
+            # attribute system since this is Jellyfin-specific, not something every service needs. Re-
+            # declares the other three headers alongside it (not just `X-Frame-Options` on its own) -
+            # nginx only inherits `appendHttpConfig`'s `add_header`s into a vhost that declares NONE of
+            # its own; declaring even one here means declaring all of them, same reasoning as
+            # nginx.nix's own `securityHeaders` string.
+            extraConfig = ''
+              add_header Strict-Transport-Security $hsts_header;
+              add_header 'Referrer-Policy' 'origin-when-cross-origin';
+              add_header X-Frame-Options SAMEORIGIN;
+              add_header X-Content-Type-Options nosniff;
+            '';
+
+            # A Jellyfin with no admin yet (a fresh start) lets anyone run its setup wizard and become
+            # admin, and this site is on the internet with no Authentik gate in front. So the wizard's
+            # API is refused here: run the wizard over `ssh -L 8096:127.0.0.1:8096 harmony` instead,
+            # which reaches Jellyfin directly. Once set up, Jellyfin refuses it itself. Case-insensitive
+            # because ASP.NET routing is (`/startup/User` reaches the same endpoint).
+            locations."~* ^/startup(/|$)".extraConfig = "return 403;";
+          };
         };
       };
 
