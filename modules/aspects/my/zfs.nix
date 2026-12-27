@@ -94,8 +94,9 @@
 #                 in its database or config (Plex), where pointing its data-directory option at the
 #                 dataset would leave those paths dangling: prefer that option whenever the service
 #                 supports moving, since outside `units` (a shell, other services) the old path is
-#                 just an empty folder on the root disk. Usually paired with `migrateFrom` set to the
-#                 same path.
+#                 just an empty folder on the root disk. That includes systemd itself: a path it reads
+#                 or deletes for the service (`PIDFile`) must use the dataset's real path. Usually
+#                 paired with `migrateFrom` set to the same path.
 #   cache       - (optional, list of str, default []) folders inside the dataset (relative paths)
 #                 whose contents the service regenerates by itself (thumbnails, transcodes, cover
 #                 art): kept on the root disk at `/var/cache/zfs-datasets/<pool>/<name>/<folder>`,

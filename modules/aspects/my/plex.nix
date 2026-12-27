@@ -26,9 +26,16 @@
         user = "plex";
       };
 
-      nixos.services.plex = {
-        enable = true;
-        openFirewall = true;
+      nixos = { lib, ... }: {
+        services.plex = {
+          enable = true;
+          openFirewall = true;
+        };
+
+        # systemd deletes a service's PID file when it stops, from its own view of the filesystem,
+        # where /var/lib/plex is the old folder, not the dataset (`bindTo`). Point it at the
+        # dataset's real path, or Plex's stale PID file would survive a crash or power cut.
+        systemd.services.plex.serviceConfig.PIDFile = lib.mkForce "/metalminds/plex/Plex Media Server/plexmediaserver.pid";
       };
 
       port-forward = {
