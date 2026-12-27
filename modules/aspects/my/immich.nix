@@ -75,13 +75,14 @@ in
             mediaLocation = "/metalminds/pictures";
 
             settings = {
-              # Immich's own nightly `pg_dumpall` (into the media dataset's `backups/`) runs the
-              # client matching the server's major, from `/usr/lib/postgresql/<major>` inside the
-              # image - and Immich's base image (as of Noodle v5.11.1) only ships clients 14-18, so
-              # on Postgres 19 every run would fail. The offsite backup of the whole cluster
-              # (postgresql.nix) still covers the database. Re-enable once the
-              # gallery-server image ships `postgresql-client-19` (immich-app/base-images'
-              # server/Dockerfile).
+              # Off on purpose: Immich's own nightly dump (into the media dataset's `backups/`) adds
+              # nothing the dataset's backups don't already give. `postgres = "immich"` on the
+              # dataset restores the database from the cluster's snapshot or backup taken with
+              # the files, at every 15-minute snapshot and nightly offsite. The dump would also
+              # land in this dataset and be backed up again, it wouldn't match the snapshot's files,
+              # and its `pg_dumpall` on the shared cluster would reach other services' databases or
+              # fail as the non-superuser `immich` role. (Since Gallery v6 the image does ship
+              # `postgresql-client-19`, so Postgres 19 itself is no longer a reason.)
               backup.database.enabled = false;
 
               oauth = {
