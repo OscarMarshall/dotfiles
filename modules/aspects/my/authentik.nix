@@ -412,7 +412,6 @@
               flakeLock = builtins.fromJSON (builtins.readFile ../../../flake.lock);
             in
             lib.removePrefix "version/" flakeLock.nodes.${authentikSrcNodeName}.original.ref;
-
           # WHO may reach an application. An application with NO bindings is open to every
           # authenticated user, which - combined with the Discord source below being able to
           # ENROLL brand-new accounts - would otherwise mean a stranger's Discord account reaching
@@ -470,6 +469,11 @@
               "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${icon}"
             else
               throw "my.authentik: don't know how to turn icon \"${icon}\" into a meta_icon URL";
+          # The hostname an Authentik tile opens: the canonical `<name>.<domain>` whenever the
+          # service has one (`global`), else its own. Only OIDC apps use it - a `forward_single`
+          # proxy provider answers on its one `external_host` alone (the outpost 500s on any other
+          # name), so a protected host's tile has to stay on `hostname-of`.
+          launch-hostname-of = vh: if vh.global or false then "${vh.name}.${host.domain}" else hostname-of vh;
           oidc-hosts = lib.filter (vh: vh ? oidc) virtual-host;
           # The `group`s (virtual-host.nix) whose applications everyone gets, rather than just
           # `admins` - the same strings the Homepage dashboard and Authentik's library file these
@@ -1123,7 +1127,11 @@
                     }
                     // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
-                    // lib.optionalAttrs (vh.oidc ? launch-path) { meta_launch_url = "https://${hostname-of vh}${vh.oidc.launch-path}"; }
+                    # Without one, Authentik derives the launch URL from the first redirect URI -
+                    # the host-scoped name - so a `global` host needs it set even with no path.
+                    // lib.optionalAttrs (vh.oidc ? launch-path || vh.global or false) {
+                      meta_launch_url = "https://${launch-hostname-of vh}${vh.oidc.launch-path or ""}";
+                    }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
                   }) oidc-hosts
                 );

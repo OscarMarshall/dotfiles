@@ -101,6 +101,10 @@
               # need to tell each other's log/lock entries apart - harmony is the only PHP server
               # here, so any value in the allowed 0-1023 range is equally a no-op.
               serverid = 0;
+              # `hostName` is trusted already; the `global` alias (`nextcloud.<domain>`, which nginx
+              # also serves and Authentik's tile opens) otherwise gets "Access through untrusted
+              # domain".
+              trusted_domains = if global then [ "nextcloud.${host.domain}" ] else [ ];
             };
           };
 
