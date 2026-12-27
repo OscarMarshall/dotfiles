@@ -45,7 +45,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - Core: boot.nix, locale.nix, nix.nix, fonts.nix
       - Services: nginx.nix, minecraft-servers.nix, paperless.nix, plex.nix, jellyfin.nix, prowlarr.nix,
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix, opencloud.nix (trial
-        Nextcloud replacement; `virtual-host.oidc.public` gives it a public PKCE client)
+        Nextcloud replacement; `virtual-host.oidc.public` gives it a public PKCE client), bookorbit.nix
+        (ebook/comic/audiobook reader with Kobo/KOReader sync)
       - Containers: profilarr.nix
       - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
         office.nix (LibreOffice + file-type defaults), umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland
@@ -147,6 +148,9 @@ Use direct context flag checks in aspect code (hosted users or standalone homes)
 The **harmony** server (x86_64-linux) runs:
 
 - **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
+- **Reading**: BookOrbit (`my.bookorbit`) for ebooks, comics/manga and audiobooks, with Kobo sync, a KOReader plugin and
+  OPDS. Its own `comics` dataset (Samba) plus Bookshelf's `books` library read-only; its OIDC settings live in its
+  database, so the generated client secret is pasted into its admin UI once
 - **Downloads**: native qBittorrent under VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same VPN
   egress
 - **Minecraft**: Multiple servers via nix-minecraft
