@@ -52,20 +52,22 @@
           collabora = "https://collabora.${host.name}.${host.domain}";
         in
         {
-          # Same on-box loopback pin as nextcloud.nix's, for the same reason: on-box calls to this
-          # hostname (the proxy fetching its own well-known config) would otherwise hairpin through
-          # the router, or hang on the unreachable AAAA record.
-          networking.hosts."127.0.0.1" = [ url ];
-
           services = {
-            collabora-online.settings.storage.wopi.alias_groups.group = [
-              {
-                host = {
-                  "+content" = "http://127.0.0.1:${toString wopiPort}";
-                  "@allow" = "true";
-                };
-              }
-            ];
+            collabora-online.settings = {
+              # coolwsd only lets the WOPI host embed its editor by default, and here that's the
+              # loopback collaboration service, not the page the editor sits in - so name that page,
+              # or the browser blocks the iframe. Nextcloud needs none: its WOPI host IS its page.
+              net.content_security_policy = "frame-ancestors https://${url};";
+
+              storage.wopi.alias_groups.group = [
+                {
+                  host = {
+                    "+content" = "http://127.0.0.1:${toString wopiPort}";
+                    "@allow" = "true";
+                  };
+                }
+              ];
+            };
 
             opencloud = {
               inherit port stateDir;
