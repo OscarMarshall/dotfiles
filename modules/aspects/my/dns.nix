@@ -168,11 +168,6 @@
               after = [ "network-online.target" ];
 
               serviceConfig = {
-                # Drop the cache before each run. With the IP unchanged and cached, the updater makes
-                # no API call at all, so a record deleted in Cloudflare (Terraform doesn't own it)
-                # would stay gone - taking every CNAME with it - until the IP next changed. Without
-                # it, each run checks the real record: 3 API calls every 5 minutes.
-                ExecStartPre = "${pkgs.coreutils}/bin/rm -f /var/lib/cloudflare-dyndns/ip.cache";
                 # A oneshot rather than the module's `simple`, so `after` above waits for it to
                 # finish: it runs once and exits either way (`startAt` repeats it).
                 Type = lib.mkForce "oneshot";
