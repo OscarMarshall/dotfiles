@@ -1102,6 +1102,16 @@
                     "goauthentik.io/providers/oauth2/scope-profile"
                   ];
 
+                  # The defaults plus `offline_access`, for `oidc.public` hosts (virtual-host.nix):
+                  # without that mapping Authentik issues no refresh token, and a public client has
+                  # no server-side session to fall back on.
+                  oidc-defaults-with-offline-access.managed_list = [
+                    "goauthentik.io/providers/oauth2/scope-openid"
+                    "goauthentik.io/providers/oauth2/scope-email"
+                    "goauthentik.io/providers/oauth2/scope-profile"
+                    "goauthentik.io/providers/oauth2/scope-offline_access"
+                  ];
+
                   # The same set minus `email`, which `email-verified` hosts get from
                   # `authentik_property_mapping_provider_scope.email-verified` below instead.
                   oidc-defaults-without-email.managed_list = [
@@ -1178,7 +1188,6 @@
 
                       authorization_flow = "\${data.authentik_flow.default-authorization-flow.id}";
                       client_id = vh.name;
-                      client_secret = "\${var.${tf-var-name-of vh.oidc.client-secret}}";
 
                       grant_types = [
                         "authorization_code"
@@ -1188,21 +1197,31 @@
                       invalidation_flow = "\${data.authentik_flow.default-invalidation-flow.id}";
 
                       property_mappings =
-                        if vh.oidc.email-verified or false then
+                        if vh.oidc.public or false then
+                          "\${data.authentik_property_mapping_provider_scope.oidc-defaults-with-offline-access.ids}"
+                        else if vh.oidc.email-verified or false then
                           "\${concat(data.authentik_property_mapping_provider_scope.oidc-defaults-without-email.ids, [authentik_property_mapping_provider_scope.email-verified.id])}"
                         else
                           "\${data.authentik_property_mapping_provider_scope.oidc-defaults.ids}";
 
                       signing_key = "\${data.authentik_certificate_key_pair.signing.id}";
                     }
-                    // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; };
+                    // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; }
+                    // (
+                      if vh.oidc.public or false then
+                        { client_type = "public"; }
+                      else
+                        { client_secret = "\${var.${tf-var-name-of vh.oidc.client-secret}}"; }
+                    );
                   }) oidc-hosts
                 );
               };
 
-              variable = lib.genAttrs (map (vh: tf-var-name-of vh.oidc.client-secret) oidc-hosts) (_: {
-                sensitive = true;
-              });
+              variable =
+                lib.genAttrs (map (vh: tf-var-name-of vh.oidc.client-secret) (lib.filter (vh: !(vh.oidc.public or false)) oidc-hosts))
+                  (_: {
+                    sensitive = true;
+                  });
             })
             # The bare domain's record, for the redirect vhost in `nixos` above. dns.nix only makes
             # records for `<service>.` and `*.<host>.` names, never the apex. Cloudflare flattens a

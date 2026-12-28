@@ -123,6 +123,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 - **Downloads**: native qBittorrent confined with VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same
   VPN egress
 - **Gaming**: Minecraft servers
+- **Files (trial)**: OpenCloud (`my.opencloud`) running alongside Nextcloud on its own hostname, admin-only, to see
+  whether it can replace it; shares Collabora Online, which now trusts each WOPI client by name (`alias_groups`)
 - **Home Automation**: Home Assistant, with SSO via Authentik's `auth_oidc` integration
 - **Infrastructure**: Nginx reverse proxy with Let's Encrypt, Samba file sharing, ZFS storage, offsite backups
   (Restic/Backblaze B2)

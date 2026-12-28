@@ -33,6 +33,8 @@
       (logseq-server { global = true; })
       (mealie { global = true; })
       (nextcloud { global = true; })
+      # Trial alongside Nextcloud - see opencloud.nix.
+      (opencloud { })
       (paperless {
         administrators = [ "oscar" ];
         global = true;

@@ -52,9 +52,14 @@ in
             # exactly this reverse-proxy-terminates-TLS setup.
             termination = true;
           };
-          # No explicit WOPI host allowlist: coolwsd.xml's storage.wopi.alias_groups defaults to
-          # mode="first", which trusts whichever host connects first. That's fine since Nextcloud
-          # is the only WOPI client here; there's no plain storage.wopi.host key in the real schema.
+
+          # Which WOPI hosts may use this server. coolwsd.xml's default, mode="first", trusts
+          # whichever host connects first and refuses every other, which stopped being enough once
+          # a second client (opencloud.nix) joined Nextcloud. Each client's aspect adds its own
+          # `group` entry, with a `host` element of `{ "+content" = "<scheme>://<host>:<port>";
+          # "@allow" = "true"; }` (yq's names for an element's text and its attributes) - the list
+          # merges across aspects. There's no plain storage.wopi.host key in the real schema.
+          storage.wopi.alias_groups."@mode" = "groups";
         };
       };
 
