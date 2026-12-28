@@ -32,8 +32,10 @@
 # - points at the same place: `host.dns-record` (see modules/den.nix), a plain `{ type; content; }`.
 # One field on the host definition, applying to every record that host produces; a host with no
 # `dns-record` gets no DNS resources at all. This also means no `TF_VAR_<host>_ipv4` to keep
-# updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to a router's
-# dynamic-DNS hostname.
+# updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to the host's
+# `dynamic-ipv4-record`: an IPv4-only A record the host keeps current itself with cloudflare-dyndns
+# (below). Not a CNAME to a router's own dynamic-DNS name: that carries the router's IPv6 address
+# too, and port forwarding only works over IPv4.
 #
 # Which services get a global alias comes from the `virtual-host` attribute (the same aggregated data
 # nginx.nix uses for `serverAliases`) - flip `global = true;` on a service's `virtual-host` entry
@@ -103,6 +105,19 @@
         zones = [ host.domain ] ++ lib.optional (host ? legacy-domain) host.legacy-domain.name;
       in
       {
+        # Keeps `host.dynamic-ipv4-record` (see modules/den.nix) pointed at this host's public IPv4,
+        # creating it if it's missing, every 5 minutes. IPv4 only: the router forwards ports for
+        # IPv4 alone, so an AAAA record would lead to an address that doesn't serve HTTPS. Same
+        # `Zone / DNS / Edit` token Terraform uses.
+        services.cloudflare-dyndns = lib.mkIf (host ? dynamic-ipv4-record) {
+          enable = true;
+          apiTokenFile = config.age.secrets.cloudflare-api-token.path;
+          domains = [ host.dynamic-ipv4-record ];
+          ipv4 = true;
+          ipv6 = false;
+          proxied = false;
+        };
+
         # A switch that adds a hostname outside the `*.<host>` wildcard (a new `global` alias, the
         # apex) introduces its vhost - and so its ACME cert - in the same switch as the Terraform
         # change that creates its DNS record. The cert's HTTP-01 order runs at once, while
@@ -116,23 +131,40 @@
         # queues units one at a time - a new cert's `acme-*` unit can start before tf-apply's job
         # even exists. So each order waits for the thing HTTP-01 actually needs, its names
         # resolving. On a renewal they already do, and this costs two DNS queries.
-        systemd.services = lib.mapAttrs' (
-          cert: certConfig:
-          lib.nameValuePair "acme-order-renew-${cert}" {
-            serviceConfig.ExecStartPre = [
-              (lib.escapeShellArgs (
-                [ wait-for-dns ]
-                ++ lib.concatMap (
-                  name:
-                  lib.optionals (zoneOf name != null) [
-                    (zoneOf name)
-                    name
-                  ]
-                ) ([ certConfig.domain ] ++ certConfig.extraDomainNames)
-              ))
-            ];
-          }
-        ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs);
+        systemd.services = lib.mkMerge [
+          (lib.mapAttrs' (
+            cert: certConfig:
+            lib.nameValuePair "acme-order-renew-${cert}" {
+              serviceConfig.ExecStartPre = [
+                (lib.escapeShellArgs (
+                  [ wait-for-dns ]
+                  ++ lib.concatMap (
+                    name:
+                    lib.optionals (zoneOf name != null) [
+                      (zoneOf name)
+                      name
+                    ]
+                  ) ([ certConfig.domain ] ++ certConfig.extraDomainNames)
+                ))
+              ];
+            }
+          ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs))
+
+          (lib.mkIf (host ? dynamic-ipv4-record) {
+            # Every Terraform-managed record is a CNAME to this one, so create it before Terraform
+            # first points them here. Otherwise they'd briefly lead nowhere, and resolvers would
+            # cache that "no such name" for Cloudflare's 30-minute negative TTL. `wants`, not
+            # `requires`: if the lookup fails, the record kept from the last run is still right.
+            "${host.name}-tf-apply" = {
+              after = [ "cloudflare-dyndns.service" ];
+              wants = [ "cloudflare-dyndns.service" ];
+            };
+
+            # A oneshot rather than the module's `simple`, so `after` below waits for it to finish:
+            # it runs once and exits either way (`startAt` repeats it).
+            cloudflare-dyndns.serviceConfig.Type = lib.mkForce "oneshot";
+          })
+        ];
 
         warnings = lib.optional (host ? legacy-domain && self.lastModified >= host.legacy-domain.warn-from) ''
           ${host.legacy-domain.name} is not set to auto-renew and is due to lapse soon. Retire it first:
