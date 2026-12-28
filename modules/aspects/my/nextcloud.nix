@@ -31,8 +31,8 @@
       nixos = { config, pkgs, ... }: {
         # Public DNS for this hostname resolves off-box; on-box callers (notably coolwsd's
         # server-side WOPI CheckFileInfo/GetFile requests back to Nextcloud) hit it too and hairpin
-        # through the router - or worse, since this host's AAAA record points at an address that's
-        # simply unreachable from harmony, causing coolwsd's outbound HTTP client (which tries IPv6
+        # through the router - or worse, as when this host's AAAA record still pointed at an address
+        # that's unreachable from harmony (dns.nix made the records IPv4-only since), causing coolwsd's outbound HTTP client (which tries IPv6
         # first, unlike curl's happy-eyeballs fallback) to hang for a full 60s timeout rather than
         # fail fast. Confirmed via `journalctl -u coolwsd`: "CheckTimeout: Timeout while requesting
         # ... after 60072ms", and directly reproduced with `curl -6` to the resolved address hanging

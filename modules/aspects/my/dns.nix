@@ -153,16 +153,33 @@
           (lib.mkIf (host ? dynamic-ipv4-record) {
             # Every Terraform-managed record is a CNAME to this one, so create it before Terraform
             # first points them here. Otherwise they'd briefly lead nowhere, and resolvers would
-            # cache that "no such name" for Cloudflare's 30-minute negative TTL. `wants`, not
-            # `requires`: if the lookup fails, the record kept from the last run is still right.
+            # cache that "no such name" for Cloudflare's 30-minute negative TTL. `requires`, not
+            # `wants`: if the updater fails (say the token can't list zones), Terraform mustn't
+            # point every name at a record that may not exist. The updater's own failed unit is
+            # what alerts; the skipped apply runs again on the next switch or boot.
             "${host.name}-tf-apply" = {
               after = [ "cloudflare-dyndns.service" ];
-              wants = [ "cloudflare-dyndns.service" ];
+              requires = [ "cloudflare-dyndns.service" ];
             };
 
-            # A oneshot rather than the module's `simple`, so `after` below waits for it to finish:
-            # it runs once and exits either way (`startAt` repeats it).
-            cloudflare-dyndns.serviceConfig.Type = lib.mkForce "oneshot";
+            cloudflare-dyndns = {
+              # The module only orders it after `network.target`, so at boot it could look up the
+              # public IP before the network is up, fail, and alert for nothing.
+              after = [ "network-online.target" ];
+
+              serviceConfig = {
+                # Drop the cache before each run. With the IP unchanged and cached, the updater makes
+                # no API call at all, so a record deleted in Cloudflare (Terraform doesn't own it)
+                # would stay gone - taking every CNAME with it - until the IP next changed. Without
+                # it, each run checks the real record: 3 API calls every 5 minutes.
+                ExecStartPre = "${pkgs.coreutils}/bin/rm -f /var/lib/cloudflare-dyndns/ip.cache";
+                # A oneshot rather than the module's `simple`, so `after` above waits for it to
+                # finish: it runs once and exits either way (`startAt` repeats it).
+                Type = lib.mkForce "oneshot";
+              };
+
+              wants = [ "network-online.target" ];
+            };
           })
         ];
 
