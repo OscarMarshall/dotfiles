@@ -208,9 +208,9 @@ wiring, DNS records, the Meraki router. These are managed as Terraform/OpenTofu 
 `terranix` field, the same way it would declare `nixos`/`homeManager`.
 
 Every public DNS record for a host is a CNAME to its `dynamic-ipv4-record` (`modules/den.nix`), an IPv4-only A record
-the host keeps pointed at its public IPv4 itself with `cloudflare-dyndns` (`modules/aspects/my/dns.nix`); Terraform
-doesn't manage that one. Not a CNAME to the Meraki's dynamic-DNS name: that also resolves to the router's own IPv6
-address, where nothing serves HTTPS (port forwarding is IPv4-only), and clients that don't fall back to IPv4 failed
+the host keeps pointed at its public IPv4 itself with its `dynamic-ipv4-record` service (`modules/aspects/my/dns.nix`);
+Terraform doesn't manage that one. Not a CNAME to the Meraki's dynamic-DNS name: that also resolves to the router's own
+IPv6 address, where nothing serves HTTPS (port forwarding is IPv4-only), and clients that don't fall back to IPv4 failed
 there.
 
 Each host that uses this gets its own `nix run .#<host>-tf*` commands (currently only `harmony-tf`):

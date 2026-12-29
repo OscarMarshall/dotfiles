@@ -33,10 +33,11 @@
 # One field on the host definition, applying to every record that host produces; a host with no
 # `dns-record` gets no DNS resources at all. This also means no `TF_VAR_<host>_ipv4` to keep
 # updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to the host's
-# `dynamic-ipv4-record`: an IPv4-only A record the host keeps current itself with cloudflare-dyndns
-# (below). When that record is the host's root name, as harmony's is, it takes the root record's
-# place: Terraform declares no root record then. Not a CNAME to a router's own dynamic-DNS name: that carries the router's IPv6 address
-# too, and port forwarding only works over IPv4.
+# `dynamic-ipv4-record`: an IPv4-only A record the host keeps current itself (the
+# `dynamic-ipv4-record` service below). When that record is the host's root name, as harmony's is,
+# it takes the root record's place: Terraform declares no root record then. Not a CNAME to a
+# router's own dynamic-DNS name: that carries the router's IPv6 address too, and port forwarding
+# only works over IPv4.
 #
 # Which services get a global alias comes from the `virtual-host` attribute (the same aggregated data
 # nginx.nix uses for `serverAliases`) - flip `global = true;` on a service's `virtual-host` entry
@@ -106,19 +107,6 @@
         zones = [ host.domain ] ++ lib.optional (host ? legacy-domain) host.legacy-domain.name;
       in
       {
-        # Keeps `host.dynamic-ipv4-record` (see modules/den.nix) pointed at this host's public IPv4,
-        # creating it if it's missing, every 5 minutes. IPv4 only: the router forwards ports for
-        # IPv4 alone, so an AAAA record would lead to an address that doesn't serve HTTPS. Same
-        # `Zone / DNS / Edit` token Terraform uses.
-        services.cloudflare-dyndns = lib.mkIf (host ? dynamic-ipv4-record) {
-          enable = true;
-          apiTokenFile = config.age.secrets.cloudflare-api-token.path;
-          domains = [ host.dynamic-ipv4-record ];
-          ipv4 = true;
-          ipv6 = false;
-          proxied = false;
-        };
-
         # A switch that adds a hostname outside the `*.<host>` wildcard (a new `global` alias, the
         # apex) introduces its vhost - and so its ACME cert - in the same switch as the Terraform
         # change that creates its DNS record. The cert's HTTP-01 order runs at once, while
@@ -152,28 +140,72 @@
           ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs))
 
           (lib.mkIf (host ? dynamic-ipv4-record) {
-            # Every Terraform-managed record is a CNAME to this one, so create it before Terraform
-            # first points them here. Otherwise they'd briefly lead nowhere, and resolvers would
-            # cache that "no such name" for Cloudflare's 30-minute negative TTL. `requires`, not
-            # `wants`: if the updater fails (say the token can't list zones), Terraform mustn't
-            # point every name at a record that may not exist. The updater's own failed unit is
-            # what alerts; the skipped apply runs again on the next switch or boot.
-            "${host.name}-tf-apply" = {
-              after = [ "cloudflare-dyndns.service" ];
-              requires = [ "cloudflare-dyndns.service" ];
-            };
-
-            cloudflare-dyndns = {
-              # The module only orders it after `network.target`, so at boot it could look up the
-              # public IP before the network is up, fail, and alert for nothing.
+            # Keeps `host.dynamic-ipv4-record` (see modules/den.nix) an A record for this host's
+            # public IPv4, every 5 minutes. IPv4 only: the router forwards ports for IPv4 alone, so
+            # an AAAA record would lead to an address that doesn't serve HTTPS.
+            #
+            # Edits whichever A or CNAME record holds the name in place, `type` included, or creates
+            # one. That's how harmony's root CNAME (Terraform's before this, see `removed` below)
+            # became this A record on its own, with no gap. Not cloudflare-dyndns: it can't change a
+            # record's type, and it finds the zone by listing every zone, while this uses
+            # `host.cloudflare-zone-id`, so Terraform's `Zone / DNS / Edit` token is enough.
+            dynamic-ipv4-record = {
+              description = "Point ${host.dynamic-ipv4-record} at this host's public IPv4";
               after = [ "network-online.target" ];
 
+              path = [
+                pkgs.curl
+                pkgs.jq
+              ];
+
+              script = ''
+                set -o pipefail
+                name=${lib.escapeShellArg host.dynamic-ipv4-record}
+                api=https://api.cloudflare.com/client/v4/zones/${host.cloudflare-zone-id}/dns_records
+
+                ip=$(curl -4fsS --max-time 10 https://api.ipify.org ||
+                  curl -4fsS --max-time 10 https://ipv4.icanhazip.com)
+                if ! [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+                  echo "Not an IPv4 address: $ip" >&2
+                  exit 1
+                fi
+
+                # The token goes in through a file descriptor, never on curl's command line, where
+                # any local user could read it.
+                cloudflare() {
+                  local response
+                  response=$(curl -sS --fail-with-body --max-time 30 \
+                    -H @<(printf 'Authorization: Bearer %s\n' "$(< "$CREDENTIALS_DIRECTORY/token")") \
+                    -H 'Content-Type: application/json' "$@") || {
+                    echo "Cloudflare API: $response" >&2
+                    return 1
+                  }
+                  printf '%s' "$response"
+                }
+
+                records=$(cloudflare --get --data-urlencode "name=$name" "$api")
+                record=$(jq -c '[.result[] | select(.type == "A" or .type == "CNAME")][0] // empty' <<<"$records")
+                if [ "$(jq -r '"\(.type) \(.content)"' <<<"$record")" = "A $ip" ]; then
+                  exit 0
+                fi
+
+                body=$(jq -n --arg ip "$ip" --arg name "$name" \
+                  '{content: $ip, name: $name, proxied: false, ttl: 300, type: "A"}')
+                if [ -n "$record" ]; then
+                  cloudflare -X PATCH -d "$body" "$api/$(jq -r .id <<<"$record")" >/dev/null
+                else
+                  cloudflare -X POST -d "$body" "$api" >/dev/null
+                fi
+                echo "Pointed $name at $ip (was: ''${record:+$(jq -r '"\(.type) \(.content)"' <<<"$record")})"
+              '';
+
               serviceConfig = {
-                # A oneshot rather than the module's `simple`, so `after` above waits for it to
-                # finish: it runs once and exits either way (`startAt` repeats it).
-                Type = lib.mkForce "oneshot";
+                DynamicUser = true;
+                LoadCredential = [ "token:${config.age.secrets.cloudflare-api-token.path}" ];
+                Type = "oneshot";
               };
 
+              startAt = "*:0/5";
               wants = [ "network-online.target" ];
             };
           })
@@ -276,11 +308,11 @@
         # nothing sensitive lands in this config or in Terraform state.
         provider.cloudflare = { };
 
-        # Forget, don't delete, the root CNAME Terraform declared before the updater took that name
-        # over: `<host>-tf-apply` refuses plans that delete anything, and deleting it would take the
-        # name down until the updater's next run. Switch it to an A record in Cloudflare by hand
-        # before deploying; until then the updater can't create its record there, and the apply,
-        # which requires the updater, doesn't run. Harmless once applied (it names nothing in state).
+        # Forget, don't delete, the root CNAME Terraform declared before `dynamic-ipv4-record` (the
+        # service above) took that name over: that service turns this same record into its A record
+        # in place, so deleting it would delete the A record. Either order works: until the service
+        # converts it, the CNAMEs pointing here lead on through the old CNAME, as before. Remove
+        # this block once it's been applied; after that it matches nothing in state.
         removed = lib.optional dynamicRoot {
           from = "cloudflare_dns_record.current-${host.name}-root";
           lifecycle.destroy = false;
