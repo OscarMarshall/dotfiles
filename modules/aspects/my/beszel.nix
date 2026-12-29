@@ -120,228 +120,272 @@ in
             };
           };
 
-          # Only the hub's own SSH public key still needs a raw REST call: it's minted at
-          # runtime (nothing to pre-seed via agenix) and, unlike system/alert management
-          # below, `leo-lem/terraform-provider-beszel` doesn't model the `/api/beszel/getkey`
-          # route at all (it only covers Beszel's PocketBase collections, and this is a custom
-          # route outside them - see that provider's own README). Authenticates as the
-          # PocketBase superuser (see `hubLogin` above).
-          #
-          # Runs as the same static `beszel-agent` user the agent itself runs as (created by
-          # nixpkgs' own module whenever `SERVICE_PATTERNS`/systemd monitoring isn't disabled),
-          # so it can write into the agent's own `StateDirectory` without a separate user/ACL to
-          # manage.
-          systemd.services = {
-            # Merges into terranix.nix's own generic "${host.name}-tf-apply" unit (its `after`
-            # only routes through nginx/authentik, the two "fixed choke points everything else
-            # already routes through" per its own comment - beszel talks to its hub directly on
-            # 127.0.0.1, bypassing both, so it needs its own entry here instead). Without this,
-            # an apply that races a cold boot can run before beszel-hub has bootstrapped the
-            # `USER_EMAIL` admin account, and `data.beszel_user.admin` below (a REQUIRED lookup)
-            # fails outright rather than treating "no such user yet" as absent - caught by the
-            # apply's own plan-retry loop either way, but this closes the race instead of
-            # depending on that loop's ~40s budget being enough.
-            "${host.name}-tf-apply" = {
-              after = [ "beszel-hub.service" ];
-              requires = [ "beszel-hub.service" ];
-            };
+          systemd = {
+            # Posts to Discord whenever a system unit ends up `failed`, a restart loop that ran out of
+            # starts included (harmony.nix's start limit): none of Beszel's alert kinds covers a failed
+            # service. A host-wide drop-in gives every service `OnFailure=`; the notifier's own drop-in
+            # clears it again (drop-ins apply in file-name order across both directories), so a failed
+            # notification can't start another. Uses the webhook Beszel's notifications use
+            # (`beszel-discord-webhook`, Shoutrrr's `discord://<token>@<id>`).
+            packages = [
+              (pkgs.writeTextDir "etc/systemd/system/service.d/10-notify-failure.conf" ''
+                [Unit]
+                OnFailure=notify-failure@%n.service
+              '')
+              (pkgs.writeTextDir "etc/systemd/system/notify-failure@.service.d/20-no-recursion.conf" ''
+                [Unit]
+                OnFailure=
+              '')
+            ];
 
-            beszel-agent = {
-              # Racing beszel-fetch-hub-key: `wantedBy = multi-user.target` on the agent's own
-              # upstream module unit starts it in parallel with everything else on this same
-              # target - without this, the agent can start (and fail to read KEY_FILE, or read a
-              # stale one from a previous boot) before this has written this boot's copy.
-              #
-              # Deliberately NOT also ordered after beszel-agent-register.service (and so
-              # "${host.name}-tf-apply.service", which that waits on) - the upstream module's own
-              # `Restart = "on-failure"; RestartSec = "30s";` already retries a rejected token
-              # every 30s, the same way terranix.nix's own apply retries a transient failure
-              # rather than needing perfect ordering (see its own comment on why ordering alone
-              # was never enough there either).
-              after = [ "beszel-fetch-hub-key.service" ];
-              requires = [ "beszel-fetch-hub-key.service" ];
-            };
-
-            # Ties the agent's token to the `beszel_system` Terraform manages - the provider has no
-            # resource for the `fingerprints` record that does that. It used to be a universal token
-            # instead, but the hub answers a universal token it can't match to a fingerprint by
-            # creating a brand-new system of its own, so the agent's first connect landed on an
-            # unmanaged duplicate `${host.name}` (invisible to the administrators, holding all the
-            # data) while Terraform's stayed empty and down. A per-system token can only ever bind
-            # to the system it's registered against: until this has run, the hub just rejects the
-            # agent and it retries (see `beszel-agent` above).
+            # Only the hub's own SSH public key still needs a raw REST call: it's minted at
+            # runtime (nothing to pre-seed via agenix) and, unlike system/alert management
+            # below, `leo-lem/terraform-provider-beszel` doesn't model the `/api/beszel/getkey`
+            # route at all (it only covers Beszel's PocketBase collections, and this is a custom
+            # route outside them - see that provider's own README). Authenticates as the
+            # PocketBase superuser (see `hubLogin` above).
             #
-            # Wanted by the Terraform apply (not only at boot), since that's what creates the system
-            # in the first place. Leaves an existing registration alone, so the fingerprint the hub
-            # pinned on the agent's first connect survives. If the system doesn't exist yet - that
-            # apply failed, or stopped at its destroy guard and the system only appears once
-            # someone runs `nix run .#${host.name}-tf` by hand, which never starts this - it keeps
-            # retrying every 30s until it does, instead of exiting and waiting for the next boot.
-            beszel-agent-register = {
-              description = "Register ${host.name}'s Beszel agent token with its Terraform-managed system";
-
-              wantedBy = [
-                "multi-user.target"
-                "${host.name}-tf-apply.service"
-              ];
-
-              after = [
-                "beszel-hub.service"
-                "${host.name}-tf-apply.service"
-              ];
-
-              requires = [ "beszel-hub.service" ];
-
-              serviceConfig = {
-                DynamicUser = true;
-                EnvironmentFile = config.age.secrets."beszel-hub.env".path;
-
-                ExecStart = pkgs.writeShellScript "beszel-agent-register" ''
-                  ${hubLogin}
-                  agent_token="$(< "$CREDENTIALS_DIRECTORY/agent-token")"
-
-                  api() {
-                    ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$@"
-                  }
-
-                  # Only systems shared with the admin account, as before the switch to a superuser
-                  # login (which sees all of them): Terraform's always includes it (`beszel_system`
-                  # below), while an unmanaged duplicate the hub made on its own doesn't.
-                  mapfile -t systems < <(
-                    api -G "$hub_url/api/collections/systems/records" \
-                      --data-urlencode ${lib.escapeShellArg "filter=name = '${host.name}' && users.email ?= '${adminEmail}'"} \
-                      | ${pkgs.jq}/bin/jq -r '.items[].id'
-                  )
-
-                  case "''${#systems[@]}" in
-                    0)
-                      echo "No ${host.name} system yet - Terraform hasn't created it; retrying in 30s." >&2
-                      exit 75 # EX_TEMPFAIL - see RestartForceExitStatus below
-                      ;;
-                    1) system="''${systems[0]}" ;;
-                    *)
-                      echo "Several systems named ${host.name} (''${systems[*]}) - delete all but Terraform's." >&2
-                      exit 1
-                      ;;
-                  esac
-
-                  registered="$(
-                    api -G "$hub_url/api/collections/fingerprints/records" \
-                      --data-urlencode "filter=system = '$system' && token = '$agent_token'" \
-                      | ${pkgs.jq}/bin/jq '.totalItems'
-                  )"
-
-                  if [ "$registered" -gt 0 ]; then
-                    echo "Agent token already registered with system $system."
-                    exit 0
-                  fi
-
-                  api -X POST "$hub_url/api/collections/fingerprints/records" \
-                    -H 'Content-Type: application/json' \
-                    -d "$(${pkgs.jq}/bin/jq -cn --arg system "$system" --arg token "$agent_token" '{system:$system,token:$token,fingerprint:""}')" \
-                    >/dev/null
-                  echo "Registered agent token with system $system."
-                '';
-
-                LoadCredential = "agent-token:${config.age.secrets.beszel-agent-token.path}";
-                # Only the "no system yet" exit retries; anything else (e.g. duplicate systems)
-                # needs a human, so it fails once and stays failed rather than looping.
-                RestartForceExitStatus = 75;
-                RestartSec = "30s";
-                Type = "oneshot";
-              };
-            };
-
-            # Beszel's OAuth guide has you add the provider by hand in PocketBase's admin UI (the
-            # `users` collection's OAuth2 options) - no env var or file reaches it, and the Terraform
-            # provider only covers records, not collection settings. The same edit through
-            # PocketBase's collections API is idempotent, so this just reasserts it every boot and
-            # every time the config changes. It sticks across hub restarts: Beszel's own startup
-            # rewrite of the `users` collection (DISABLE_PASSWORD_AUTH etc.) reloads it from the DB
-            # first, leaving `oauth2` as stored here.
-            #
-            # `email` must come back verified (`oidc.email-verified` on the virtual host below) or
-            # PocketBase ignores it, and the login can't find the administrator's account.
-            beszel-configure-oauth =
-              let
-                authentik = "https://${config.services.authentik.nginx.host}/application/o";
-              in
-              {
-                description = "Point ${host.name}'s Beszel hub at Authentik for OIDC login";
-                wantedBy = [ "multi-user.target" ];
+            # Runs as the same static `beszel-agent` user the agent itself runs as (created by
+            # nixpkgs' own module whenever `SERVICE_PATTERNS`/systemd monitoring isn't disabled),
+            # so it can write into the agent's own `StateDirectory` without a separate user/ACL to
+            # manage.
+            services = {
+              # Merges into terranix.nix's own generic "${host.name}-tf-apply" unit (its `after`
+              # only routes through nginx/authentik, the two "fixed choke points everything else
+              # already routes through" per its own comment - beszel talks to its hub directly on
+              # 127.0.0.1, bypassing both, so it needs its own entry here instead). Without this,
+              # an apply that races a cold boot can run before beszel-hub has bootstrapped the
+              # `USER_EMAIL` admin account, and `data.beszel_user.admin` below (a REQUIRED lookup)
+              # fails outright rather than treating "no such user yet" as absent - caught by the
+              # apply's own plan-retry loop either way, but this closes the race instead of
+              # depending on that loop's ~40s budget being enough.
+              "${host.name}-tf-apply" = {
                 after = [ "beszel-hub.service" ];
                 requires = [ "beszel-hub.service" ];
-                # A regenerated client secret keeps the same /run/agenix path, so nothing else
-                # would re-run this to hand the hub the new value.
-                restartTriggers = [ config.age.secrets.beszel-oidc-client-secret.file ];
+              };
+
+              beszel-agent = {
+                # Racing beszel-fetch-hub-key: `wantedBy = multi-user.target` on the agent's own
+                # upstream module unit starts it in parallel with everything else on this same
+                # target - without this, the agent can start (and fail to read KEY_FILE, or read a
+                # stale one from a previous boot) before this has written this boot's copy.
+                #
+                # Deliberately NOT also ordered after beszel-agent-register.service (and so
+                # "${host.name}-tf-apply.service", which that waits on) - the upstream module's own
+                # `Restart = "on-failure"; RestartSec = "30s";` already retries a rejected token
+                # every 30s, the same way terranix.nix's own apply retries a transient failure
+                # rather than needing perfect ordering (see its own comment on why ordering alone
+                # was never enough there either).
+                after = [ "beszel-fetch-hub-key.service" ];
+                requires = [ "beszel-fetch-hub-key.service" ];
+              };
+
+              # Ties the agent's token to the `beszel_system` Terraform manages - the provider has no
+              # resource for the `fingerprints` record that does that. It used to be a universal token
+              # instead, but the hub answers a universal token it can't match to a fingerprint by
+              # creating a brand-new system of its own, so the agent's first connect landed on an
+              # unmanaged duplicate `${host.name}` (invisible to the administrators, holding all the
+              # data) while Terraform's stayed empty and down. A per-system token can only ever bind
+              # to the system it's registered against: until this has run, the hub just rejects the
+              # agent and it retries (see `beszel-agent` above).
+              #
+              # Wanted by the Terraform apply (not only at boot), since that's what creates the system
+              # in the first place. Leaves an existing registration alone, so the fingerprint the hub
+              # pinned on the agent's first connect survives. If the system doesn't exist yet - that
+              # apply failed, or stopped at its destroy guard and the system only appears once
+              # someone runs `nix run .#${host.name}-tf` by hand, which never starts this - it keeps
+              # retrying every 30s until it does, instead of exiting and waiting for the next boot.
+              beszel-agent-register = {
+                description = "Register ${host.name}'s Beszel agent token with its Terraform-managed system";
+
+                wantedBy = [
+                  "multi-user.target"
+                  "${host.name}-tf-apply.service"
+                ];
+
+                after = [
+                  "beszel-hub.service"
+                  "${host.name}-tf-apply.service"
+                ];
+
+                requires = [ "beszel-hub.service" ];
 
                 serviceConfig = {
                   DynamicUser = true;
                   EnvironmentFile = config.age.secrets."beszel-hub.env".path;
 
-                  ExecStart = pkgs.writeShellScript "beszel-configure-oauth" ''
+                  ExecStart = pkgs.writeShellScript "beszel-agent-register" ''
                     ${hubLogin}
+                    agent_token="$(< "$CREDENTIALS_DIRECTORY/agent-token")"
 
-                    ${pkgs.jq}/bin/jq -n --rawfile secret "$CREDENTIALS_DIRECTORY/client-secret" '{
-                      oauth2: {
-                        enabled: true,
-                        providers: [{
-                          name: "oidc",
-                          displayName: "Authentik",
-                          clientId: "beszel",
-                          clientSecret: ($secret | rtrimstr("\n")),
-                          authURL: "${authentik}/authorize/",
-                          tokenURL: "${authentik}/token/",
-                          userInfoURL: "${authentik}/userinfo/",
-                          pkce: true
-                        }]
-                      }
-                    }' | ${pkgs.curl}/bin/curl -fsS -X PATCH "$hub_url/api/collections/users" \
-                      -H "Authorization: $token" -H 'Content-Type: application/json' --data-binary @- \
+                    api() {
+                      ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$@"
+                    }
+
+                    # Only systems shared with the admin account, as before the switch to a superuser
+                    # login (which sees all of them): Terraform's always includes it (`beszel_system`
+                    # below), while an unmanaged duplicate the hub made on its own doesn't.
+                    mapfile -t systems < <(
+                      api -G "$hub_url/api/collections/systems/records" \
+                        --data-urlencode ${lib.escapeShellArg "filter=name = '${host.name}' && users.email ?= '${adminEmail}'"} \
+                        | ${pkgs.jq}/bin/jq -r '.items[].id'
+                    )
+
+                    case "''${#systems[@]}" in
+                      0)
+                        echo "No ${host.name} system yet - Terraform hasn't created it; retrying in 30s." >&2
+                        exit 75 # EX_TEMPFAIL - see RestartForceExitStatus below
+                        ;;
+                      1) system="''${systems[0]}" ;;
+                      *)
+                        echo "Several systems named ${host.name} (''${systems[*]}) - delete all but Terraform's." >&2
+                        exit 1
+                        ;;
+                    esac
+
+                    registered="$(
+                      api -G "$hub_url/api/collections/fingerprints/records" \
+                        --data-urlencode "filter=system = '$system' && token = '$agent_token'" \
+                        | ${pkgs.jq}/bin/jq '.totalItems'
+                    )"
+
+                    if [ "$registered" -gt 0 ]; then
+                      echo "Agent token already registered with system $system."
+                      exit 0
+                    fi
+
+                    api -X POST "$hub_url/api/collections/fingerprints/records" \
+                      -H 'Content-Type: application/json' \
+                      -d "$(${pkgs.jq}/bin/jq -cn --arg system "$system" --arg token "$agent_token" '{system:$system,token:$token,fingerprint:""}')" \
                       >/dev/null
-                    echo "Configured Authentik as the users collection's OIDC provider."
+                    echo "Registered agent token with system $system."
                   '';
 
-                  LoadCredential = "client-secret:${config.age.secrets.beszel-oidc-client-secret.path}";
-                  RemainAfterExit = true;
+                  LoadCredential = "agent-token:${config.age.secrets.beszel-agent-token.path}";
+                  # Only the "no system yet" exit retries; anything else (e.g. duplicate systems)
+                  # needs a human, so it fails once and stays failed rather than looping.
+                  RestartForceExitStatus = 75;
+                  RestartSec = "30s";
                   Type = "oneshot";
                 };
               };
 
-            beszel-fetch-hub-key = {
-              description = "Fetch ${host.name}'s Beszel hub SSH public key for the local agent";
-              wantedBy = [ "multi-user.target" ];
-              after = [ "beszel-hub.service" ];
-              requires = [ "beszel-hub.service" ];
+              # Beszel's OAuth guide has you add the provider by hand in PocketBase's admin UI (the
+              # `users` collection's OAuth2 options) - no env var or file reaches it, and the Terraform
+              # provider only covers records, not collection settings. The same edit through
+              # PocketBase's collections API is idempotent, so this just reasserts it every boot and
+              # every time the config changes. It sticks across hub restarts: Beszel's own startup
+              # rewrite of the `users` collection (DISABLE_PASSWORD_AUTH etc.) reloads it from the DB
+              # first, leaving `oauth2` as stored here.
+              #
+              # `email` must come back verified (`oidc.email-verified` on the virtual host below) or
+              # PocketBase ignores it, and the login can't find the administrator's account.
+              beszel-configure-oauth =
+                let
+                  authentik = "https://${config.services.authentik.nginx.host}/application/o";
+                in
+                {
+                  description = "Point ${host.name}'s Beszel hub at Authentik for OIDC login";
+                  wantedBy = [ "multi-user.target" ];
+                  after = [ "beszel-hub.service" ];
+                  requires = [ "beszel-hub.service" ];
+                  # A regenerated client secret keeps the same /run/agenix path, so nothing else
+                  # would re-run this to hand the hub the new value.
+                  restartTriggers = [ config.age.secrets.beszel-oidc-client-secret.file ];
 
-              serviceConfig = {
-                EnvironmentFile = config.age.secrets."beszel-hub.env".path;
+                  serviceConfig = {
+                    DynamicUser = true;
+                    EnvironmentFile = config.age.secrets."beszel-hub.env".path;
 
-                ExecStart = pkgs.writeShellScript "beszel-fetch-hub-key" ''
-                  ${hubLogin}
+                    ExecStart = pkgs.writeShellScript "beszel-configure-oauth" ''
+                      ${hubLogin}
 
-                  key_tmp="$(mktemp "$STATE_DIRECTORY/id_ed25519.pub.XXXXXX")"
-                  ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$hub_url/api/beszel/getkey" \
-                    | ${pkgs.jq}/bin/jq -r '.key' > "$key_tmp"
-                  chmod 444 "$key_tmp"
-                  mv -f "$key_tmp" "$STATE_DIRECTORY/id_ed25519.pub"
-                '';
+                      ${pkgs.jq}/bin/jq -n --rawfile secret "$CREDENTIALS_DIRECTORY/client-secret" '{
+                        oauth2: {
+                          enabled: true,
+                          providers: [{
+                            name: "oidc",
+                            displayName: "Authentik",
+                            clientId: "beszel",
+                            clientSecret: ($secret | rtrimstr("\n")),
+                            authURL: "${authentik}/authorize/",
+                            tokenURL: "${authentik}/token/",
+                            userInfoURL: "${authentik}/userinfo/",
+                            pkce: true
+                          }]
+                        }
+                      }' | ${pkgs.curl}/bin/curl -fsS -X PATCH "$hub_url/api/collections/users" \
+                        -H "Authorization: $token" -H 'Content-Type: application/json' --data-binary @- \
+                        >/dev/null
+                      echo "Configured Authentik as the users collection's OIDC provider."
+                    '';
 
-                Group = "beszel-agent";
-                RemainAfterExit = true;
-                StateDirectory = "beszel-agent";
-                Type = "oneshot";
-                User = "beszel-agent";
+                    LoadCredential = "client-secret:${config.age.secrets.beszel-oidc-client-secret.path}";
+                    RemainAfterExit = true;
+                    Type = "oneshot";
+                  };
+                };
+
+              beszel-fetch-hub-key = {
+                description = "Fetch ${host.name}'s Beszel hub SSH public key for the local agent";
+                wantedBy = [ "multi-user.target" ];
+                after = [ "beszel-hub.service" ];
+                requires = [ "beszel-hub.service" ];
+
+                serviceConfig = {
+                  EnvironmentFile = config.age.secrets."beszel-hub.env".path;
+
+                  ExecStart = pkgs.writeShellScript "beszel-fetch-hub-key" ''
+                    ${hubLogin}
+
+                    key_tmp="$(mktemp "$STATE_DIRECTORY/id_ed25519.pub.XXXXXX")"
+                    ${pkgs.curl}/bin/curl -fsS -H "Authorization: $token" "$hub_url/api/beszel/getkey" \
+                      | ${pkgs.jq}/bin/jq -r '.key' > "$key_tmp"
+                    chmod 444 "$key_tmp"
+                    mv -f "$key_tmp" "$STATE_DIRECTORY/id_ed25519.pub"
+                  '';
+
+                  Group = "beszel-agent";
+                  RemainAfterExit = true;
+                  StateDirectory = "beszel-agent";
+                  Type = "oneshot";
+                  User = "beszel-agent";
+                };
+              };
+
+              # Upstream runs the hub as a `DynamicUser`, whose files a dataset can't be owned by
+              # (the same change prowlarr.nix makes): a fixed `beszel-hub` user instead. Upstream's
+              # own sandbox stays, `ProtectSystem = "strict"` included, with `dataDir` writable.
+              beszel-hub.serviceConfig = {
+                DynamicUser = lib.mkForce false;
+                Group = "beszel-hub";
+                StateDirectory = lib.mkForce [ ];
               };
             };
 
-            # Upstream runs the hub as a `DynamicUser`, whose files a dataset can't be owned by
-            # (the same change prowlarr.nix makes): a fixed `beszel-hub` user instead. Upstream's
-            # own sandbox stays, `ProtectSystem = "strict"` included, with `dataDir` writable.
-            beszel-hub.serviceConfig = {
-              DynamicUser = lib.mkForce false;
-              Group = "beszel-hub";
-              StateDirectory = lib.mkForce [ ];
+            services."notify-failure@" = {
+              description = "Post %i's failure to Discord";
+
+              script = ''
+                unit=$1
+                # `OnFailure=` also fires on each crash of a unit that `Restart=` brings back
+                # (systemd's default `RestartMode=normal`), which by now is restarting again: only
+                # a unit that stays failed - out of restarts or starts, or with none - is reported.
+                [ "$(systemctl show -p ActiveState --value "$unit")" = failed ] || exit 0
+                webhook=$(< ${config.age.secrets.beszel-discord-webhook.path})
+                webhook=''${webhook#discord://}
+                result=$(systemctl show -p Result --value "$unit")
+                message="${host.name}: $unit failed ($result). See: journalctl -b -u $unit"
+                ${pkgs.curl}/bin/curl -fsS --retry 3 -H 'Content-Type: application/json' \
+                  -d "$(${pkgs.jq}/bin/jq -cn --arg content "$message" '{$content}')" \
+                  "https://discord.com/api/webhooks/''${webhook#*@}/''${webhook%@*}"
+              '';
+
+              scriptArgs = "%i";
+              serviceConfig.Type = "oneshot";
+              # Started once per crash of a restarting unit (above), so its own start limit would
+              # refuse the one message that matters, after the unit's last start.
+              unitConfig.StartLimitIntervalSec = 0;
             };
           };
 

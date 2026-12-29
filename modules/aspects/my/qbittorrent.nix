@@ -272,6 +272,11 @@ in
                   Type = "oneshot";
                   User = "qbittorrent";
                 };
+
+                # Its timer starts it every 45s, 40 times in 30 minutes: past harmony's start limit
+                # (30 in 30 minutes, harmony.nix), which would refuse the 31st start and let
+                # ProtonVPN drop the mapping. A oneshot that runs and exits can't loop, so no limit.
+                unitConfig.StartLimitIntervalSec = 0;
               };
             };
 
