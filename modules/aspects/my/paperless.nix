@@ -53,14 +53,16 @@
         services = {
           # The host-scoped name was Paperless's only one before it went `global`; keep old links working.
           # 308 like nginx.nix's legacy-domain redirects, so a non-GET request keeps its method.
-          nginx.virtualHosts = lib.optionalAttrs global {
-            ${host-url} = {
-              enableACME = true;
-              forceSSL = true;
-              globalRedirect = url;
-              redirectCode = 308;
-            };
-          };
+          # nginx.nix's legacy-domain twins only cover `url`, so the old name's own twin is listed here.
+          nginx.virtualHosts = lib.optionalAttrs global (
+            lib.genAttrs ([ host-url ] ++ lib.optional (host ? legacy-domain) "paperless.${host.name}.${host.legacy-domain.name}")
+              (_: {
+                enableACME = true;
+                forceSSL = true;
+                globalRedirect = url;
+                redirectCode = 308;
+              })
+          );
 
           paperless = {
             enable = true;
