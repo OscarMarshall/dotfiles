@@ -81,7 +81,7 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           extraPullNames: nix-community
 
-      - run: nix flake metadata
+      - run: .github/scripts/retry-transient nix flake metadata
 
       - run: |
           cat <<-EOF > modules/ci-runtime.nix
@@ -91,16 +91,16 @@ jobs:
           EOF
 
       - name: Flake check
-        run: nix flake check
+        run: .github/scripts/retry-transient nix flake check
 
       - name: Build harmony
-        run: nix build .#nixosConfigurations.harmony.config.system.build.toplevel
+        run: .github/scripts/retry-transient nix build .#nixosConfigurations.harmony.config.system.build.toplevel
 
       - name: Build melaan
-        run: nix build .#nixosConfigurations.melaan.config.system.build.toplevel
+        run: .github/scripts/retry-transient nix build .#nixosConfigurations.melaan.config.system.build.toplevel
 
       - name: Build tensoon
-        run: nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
+        run: .github/scripts/retry-transient nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
 
   # A pinned package's "nixpkgs has moved on" warning (e.g. qbittorrent.nix's) is only a Nix
   # evaluation warning: it never fails a build, so a Dependabot nixpkgs bump still auto-merges and
@@ -131,7 +131,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          warning="$(nix eval --json .#nixosConfigurations.harmony.config.warnings \
+          warning="$(.github/scripts/retry-transient nix eval --json .#nixosConfigurations.harmony.config.warnings \
             | jq -r '.[] | select(test("qbittorrent-nox is pinned"))')"
           if [ -z "$warning" ]; then
             exit 0
