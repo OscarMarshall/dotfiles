@@ -29,6 +29,17 @@ jobs:
         with:
           ref: ${{ github.head_ref || github.ref }}
 
+      # The checkout above is the PR branch itself, but this workflow file comes from
+      # $GITHUB_SHA (the PR merged into main) - so a branch older than retry-transient doesn't
+      # have it. Take it from the workflow's own commit instead, so the two always match.
+      - name: Get retry-transient
+        run: |
+          git fetch --quiet --depth=1 --no-tags origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/bin"
+          git show FETCH_HEAD:.github/scripts/retry-transient > "$RUNNER_TEMP/bin/retry-transient"
+          chmod +x "$RUNNER_TEMP/bin/retry-transient"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
       # harmony (modules/aspects/my/remote-builder.nix) offloads these builds off the runner's
       # shared 2-4 vCPUs onto harmony's 32 threads - a bigger win here than for melaan/tensoon
       # (which are already native x86_64-linux too) specifically for the custom/optimized
@@ -81,7 +92,7 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           extraPullNames: nix-community
 
-      - run: .github/scripts/retry-transient nix flake metadata
+      - run: retry-transient nix flake metadata
 
       - run: |
           cat <<-EOF > modules/ci-runtime.nix
@@ -91,16 +102,16 @@ jobs:
           EOF
 
       - name: Flake check
-        run: .github/scripts/retry-transient nix flake check
+        run: retry-transient nix flake check
 
       - name: Build harmony
-        run: .github/scripts/retry-transient nix build .#nixosConfigurations.harmony.config.system.build.toplevel
+        run: retry-transient nix build .#nixosConfigurations.harmony.config.system.build.toplevel
 
       - name: Build melaan
-        run: .github/scripts/retry-transient nix build .#nixosConfigurations.melaan.config.system.build.toplevel
+        run: retry-transient nix build .#nixosConfigurations.melaan.config.system.build.toplevel
 
       - name: Build tensoon
-        run: .github/scripts/retry-transient nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
+        run: retry-transient nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
 
   # A pinned package's "nixpkgs has moved on" warning (e.g. qbittorrent.nix's) is only a Nix
   # evaluation warning: it never fails a build, so a Dependabot nixpkgs bump still auto-merges and
