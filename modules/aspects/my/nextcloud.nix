@@ -42,6 +42,23 @@
         networking.hosts."127.0.0.1" = [ url ];
 
         services = {
+          # Lets Collabora (collabora-online.nix, mode="groups") accept Nextcloud's WOPI requests.
+          # richdocuments builds its WOPISrc from the address the request reached Nextcloud on, so
+          # the `global` alias gets in too.
+          collabora-online.settings.storage.wopi.alias_groups.group = [
+            (
+              {
+                host = {
+                  "+content" = "https://${url}:443";
+                  "@allow" = "true";
+                };
+              }
+              // (
+                if global then { alias = "https://nextcloud\\.${builtins.replaceStrings [ "." ] [ "\\." ] host.domain}:443"; } else { }
+              )
+            )
+          ];
+
           nextcloud = {
             # No `adminuser`/`adminpassFile`: upstream removed both (they only ever seeded the
             # initial install, which this one is long past). The local `admin` break-glass account

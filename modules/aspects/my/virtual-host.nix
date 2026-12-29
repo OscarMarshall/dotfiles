@@ -90,7 +90,7 @@
 #                         Authentik's own `blank://blank` launch-URL convention - for a service whose
 #                         only browser-facing pages are its login flow (e.g. headscale), so there's
 #                         nothing to launch. Homepage needs no equivalent: omit `homepage` instead.
-#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; email-verified?; }` - requests a native
+#   oidc                - (optional) `{ redirect-paths; client-secret; public?; sub-mode?; launch-path?; email-verified?; }` - requests a native
 #                         OAuth2/OIDC Provider + Application from Authentik, for a service that
 #                         handles its own OIDC login rather than sitting behind Authentik's
 #                         forward-auth (`protected` above - a different mechanism, mutually
@@ -117,6 +117,12 @@
 #                         matches accounts on it (beszel.nix), or refuses such a login outright
 #                         (romm.nix). Only for services whose accounts are already keyed on the
 #                         Authentik email anyway.
+#                         Optional `public = true;` makes it a PUBLIC client (no secret; the
+#                         service's own browser/desktop/mobile apps use the code flow with PKCE),
+#                         for a service whose clients all talk to Authentik directly rather than
+#                         through its server (opencloud.nix). Leave out `client-secret` then. It
+#                         also attaches the `offline_access` scope mapping, since such clients keep
+#                         themselves signed in with refresh tokens, not a server-side session.
 #
 # Typed with `attributeRecord` (modules/attribute-record.nix): the boolean flags default to `false`,
 # as every reader already assumed, and the remaining fields stay absent when unset, since readers
