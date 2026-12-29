@@ -286,6 +286,11 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 
 ### Configuration Patterns
 
+- **Failed units**: on harmony, every service that ends up `failed` posts "<host>: <unit> failed (<result>)" to Discord
+  (`notify-failure@`, in beszel.nix, through a host-wide `OnFailure=` drop-in), since Beszel has no alert for failed
+  services. harmony also gives up on a unit after 30 starts in 30 minutes (harmony.nix), so a crash loop ends as
+  `failed` and is reported instead of retrying silently forever; a unit started more often than that on purpose (by a
+  fast timer, like `qbittorrent-portforward`) sets `unitConfig.StartLimitIntervalSec = 0;`
 - **File paths**: Use `/metalminds/` prefix for the ZFS storage pool on harmony
 - **Service state lives on `metalminds`**: every service on harmony keeps its state in its own `dataset` (so it gets ZFS
   snapshots and can be backed up), never on the root disk, which is plain ext4 with no snapshots or backup. The only
@@ -461,8 +466,8 @@ decrypted secrets are host-local, not repo- or YubiKey-backed -
 the generated config and lock file) plans and applies automatically whenever a `nixos-rebuild switch` changes anything
 Terraform-relevant - manual `nix run .#harmony-tf` is normally only needed to preview a change or investigate a failure.
 It never auto-applies a plan containing a destroy action (checked via `tofu show -json | jq`); that fails the service
-instead, surfaced through the same Netdata → Discord alerting used for host health, not through a blocked
-`nixos-rebuild switch` (the trigger is decoupled and non-blocking).
+instead, surfaced as a Discord message (see "Failed units" below), not through a blocked `nixos-rebuild switch` (the
+trigger is decoupled and non-blocking).
 
 ### Working with Offsite Backups (my.backup)
 

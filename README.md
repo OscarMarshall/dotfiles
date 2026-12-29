@@ -224,7 +224,7 @@ from a dev laptop): both Terraform state and the decrypted secrets env file live
 dataset/`/run/agenix`, not in this repo or on the YubiKey master identity. `harmony-tf-apply.service` also plans and
 applies automatically on every `nixos-rebuild switch` that changes anything Terraform-relevant, so running these by hand
 is normally only needed to preview a change or investigate a failure — a plan containing any destroy action is never
-auto-applied; it fails the service instead, surfaced through the same Netdata → Discord alerting used for host health.
+auto-applied; it fails the service instead, which posts a Discord message like any failed unit on harmony (`my.beszel`).
 
 ## Local Snapshots (ZFS)
 

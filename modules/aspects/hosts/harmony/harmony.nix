@@ -172,12 +172,14 @@
       # https://nixos.org/manual/nixos/stable/options#opt-system.stateVersion .
       system.stateVersion = "25.05"; # Did you read the comment?
 
-      # A service stuck in a restart loop never becomes `failed`, so the failed-unit alerting never
-      # fires: on 2026-12-28 Authentik crash-looped for 16 hours on a port OpenCloud held (#1437).
+      # A service stuck in a restart loop never becomes `failed`, so the failed-unit notification
+      # (my.beszel's `notify-failure@`) never fires: on 2026-12-28 Authentik crash-looped for 16
+      # hours on a port OpenCloud held (#1437).
       # systemd's default limit (5 starts in 10s) misses any loop slower than that; this one gives
       # up after 30 starts in 30 minutes. A fast-retrying service (5s, e.g. headscale, unpackerr)
       # still gets about 3 minutes to wait out a slow dependency at boot. Units that set their own
-      # limit (postgresql, nginx, the Minecraft servers) keep it.
+      # limit (postgresql, nginx, the Minecraft servers, qbittorrent-portforward) keep it; a unit
+      # started more often than once a minute, like that last one's timer, must set one.
       systemd.settings.Manager = {
         DefaultStartLimitBurst = 30;
         DefaultStartLimitIntervalSec = "30min";
