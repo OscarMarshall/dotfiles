@@ -107,9 +107,10 @@
 #                         `sub-mode` sets the provider's `sub_mode` (Authentik's own default is
 #                         `hashed_user_id`) - e.g. `"user_username"` for a service that has to name
 #                         its administrator by `sub` claim in its own config (prusa-connect.nix).
-#                         Optional `launch-path` is a path on the service's `url` that the Authentik
-#                         application's tile opens instead of the bare site - e.g. a route that
-#                         starts the service's own OIDC login, so the tile signs you straight in.
+#                         Optional `launch-path` is a path that the Authentik application's tile
+#                         opens instead of the bare site - e.g. a route that starts the service's
+#                         own OIDC login, so the tile signs you straight in. The tile opens the
+#                         canonical `<name>.<domain>` for a `global` host, else the service's `url`.
 #                         Optional `email-verified = true;` swaps Authentik's stock `email` scope
 #                         mapping (which always claims `email_verified: false`) for one claiming
 #                         `true` - for a service that ignores an unverified email outright and

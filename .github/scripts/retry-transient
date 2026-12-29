@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Runs a command, and re-runs it only when it failed on a transient network error.
+#
+#   retry-transient nix flake check
+#
+# Some flake inputs fetch at evaluation time rather than through derivations Cachix can
+# substitute - nix-doom-emacs-unstraightened's `experimentalFetchTree` clones every Doom package
+# with `builtins.fetchTree`, several of them from Codeberg - so one 502/504 from a forge fails the
+# whole run. Git has no retry of its own (Nix's `download-attempts` only covers its own HTTP
+# downloads), so this retries the command instead. Anything already fetched or built stays in the
+# store, so a retry only redoes what failed.
+#
+# A failure retries only if its output matches a known transient error below; anything else (an
+# evaluation error, a failed build, a failed test) fails at once, so a real breakage costs no
+# extra time. Set RETRY_ATTEMPTS (default 4) and RETRY_DELAY (seconds before the first retry,
+# default 30, doubling each time) to tune it.
+set -uo pipefail
+
+attempts="${RETRY_ATTEMPTS:-4}"
+delay="${RETRY_DELAY:-30}"
+
+# Messages git, curl and Nix print for failures that can pass on their own: a forge's 5xx or 429,
+# DNS, dropped or refused connections and timeouts.
+transient='The requested URL returned error: (5[0-9][0-9]|429)'
+transient+='|RPC failed|early EOF|unexpected disconnect|expected flush after ref listing'
+transient+='|Could not resolve host|Failed to connect to|Connection (timed out|reset|refused)'
+transient+='|Operation timed out|SSL_ERROR_SYSCALL|gnutls_handshake\(\) failed|TLS connection was non-properly terminated'
+transient+='|HTTP error (5[0-9][0-9]|429)'
+transient+='|curl error code=(6|7|28|35|52|56)\b'
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+for ((attempt = 1; ; attempt++)); do
+  # Only stderr is copied to the log (Nix and git report errors there); stdout passes through
+  # untouched, so `$(retry-transient nix eval --json ...)` still gets clean output.
+  { "$@" 2>&1 1>&3 3>&- | tee "$log" >&2; } 3>&1
+  status="${PIPESTATUS[0]}"
+  if ((status == 0)); then
+    exit 0
+  fi
+
+  # Skip Nix's own "...; retrying" warnings (it recovered from those itself) and a failed build's
+  # quoted log lines ("> ..."), so a build that fails on its own network use isn't retried.
+  match="$(grep -vE 'retrying|^\s*> ' "$log" | grep -m 1 -oE "$transient" | head -n 1)"
+  if [[ -z "$match" ]]; then
+    exit "$status"
+  fi
+  if ((attempt >= attempts)); then
+    echo "::error::Still failing on a transient network error ($match) after $attempts attempts: $*" >&2
+    exit "$status"
+  fi
+
+  echo "::warning::Transient network error ($match); retrying in ${delay}s (attempt $((attempt + 1))/$attempts): $*" >&2
+  sleep "$delay"
+  delay=$((delay * 2))
+done
