@@ -13,9 +13,20 @@
 # one. `docker.io`/`quay.io` match the exact pair NixOS's own default already registers, so this
 # restores the behavior every existing short-named image (already fully-qualified, going forward,
 # see rreading-glasses.nix's own comment on why) implicitly relied on.
-{
+{ stockNixos, ... }: {
   my.podman.nixos.virtualisation.containers.registries.settings.unqualified-search-registries = [
     "docker.io"
     "quay.io"
   ];
+
+  workarounds.podman-search-registries = {
+    body = ''
+      NixOS's own podman setup now sets `unqualified-search-registries`. Check it still lists
+      docker.io and quay.io, then drop the override in modules/aspects/my/podman.nix.
+    '';
+
+    obsolete =
+      (stockNixos [ { virtualisation.podman.enable = true; } ]).virtualisation.containers.registries.settings
+        ? unqualified-search-registries;
+  };
 }

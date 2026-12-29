@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   den,
   inputs,
@@ -358,4 +359,21 @@
             // legacyRecords;
         };
     };
+
+  # Obsolete once nix-minecraft's Fabric server stops using nixpkgs' ambient `jre_headless`: swap
+  # that for a stand-in and see whether the stock server's derivation still changes.
+  workarounds.minecraft-fabric-java = {
+    body = ''
+      nix-minecraft's Fabric servers no longer use nixpkgs' ambient `jre_headless`. Check they now
+      run their vanilla server's JDK, then drop the `jre_headless` override on `package` in
+      modules/aspects/my/minecraft-servers.nix.
+    '';
+
+    obsolete =
+      let
+        inherit (config.flake.nixosConfigurations.harmony) pkgs;
+        swapped = pkgs.extend (_: prev: { jre_headless = prev.hello; });
+      in
+      pkgs.fabric-server.drvPath == swapped.fabric-server.drvPath;
+  };
 }

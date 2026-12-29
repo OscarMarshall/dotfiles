@@ -1,4 +1,4 @@
-{ lib, ... }: {
+{ lib, inputs, ... }: {
   my.romm =
     {
       administrators ? [ ],
@@ -199,4 +199,14 @@
         preserveCookieFlags = true;
       };
     };
+
+  workarounds.romm-build = {
+    body = ''
+      nixpkgs' own romm builds again (Hydra has it). Drop the `package` override in
+      modules/aspects/my/romm.nix (Node 24 for its frontend, skipped OpenTelemetry instrumentation
+      tests), and this entry.
+    '';
+
+    obsoleteIfCached = inputs.nixpkgs.legacyPackages.x86_64-linux.romm;
+  };
 }
