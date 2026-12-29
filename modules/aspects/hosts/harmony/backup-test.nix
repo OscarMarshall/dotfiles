@@ -20,6 +20,7 @@
       # without `groupWritable`, `paperless` with it.
       ensureHomeAssistant = pkgs.writeShellScriptBin "ensure-home-assistant" "exec ${harmony.systemd.services.zfs-dataset-metalminds-home-assistant.serviceConfig.ExecStart}";
       ensurePaperless = pkgs.writeShellScriptBin "ensure-paperless" "exec ${harmony.systemd.services.zfs-dataset-metalminds-paperless.serviceConfig.ExecStart}";
+      ensurePlex = pkgs.writeShellScriptBin "ensure-plex" "exec ${harmony.systemd.services.zfs-dataset-metalminds-plex.serviceConfig.ExecStart}";
       harmony = config.flake.nixosConfigurations.harmony.config;
       # Every restic job harmony's nightly run starts, but `maintenance`.
       jobs = removeAttrs harmony.services.restic.backups [ "maintenance" ];
@@ -47,6 +48,7 @@
             ++ [
               ensureHomeAssistant
               ensurePaperless
+              ensurePlex
               nightly
               pkgs.jq
             ];
@@ -156,11 +158,13 @@
             targets.postgresql.wantedBy = lib.mkForce [ ];
           };
 
-          # The owners of harmony's `home-assistant` and `paperless` datasets, for their ensure scripts.
+          # The owners of harmony's `home-assistant`, `paperless` and `plex` datasets, for their ensure
+          # scripts.
           users = {
             groups = {
               hass = { };
               paperless = { };
+              plex = { };
             };
 
             users = {
@@ -171,6 +175,11 @@
 
               paperless = {
                 group = "paperless";
+                isSystemUser = true;
+              };
+
+              plex = {
+                group = "plex";
                 isSystemUser = true;
               };
             };
@@ -290,7 +299,11 @@
 
           with subtest("backup paperless, then restore postgresql: the whole cluster, apps restarted"):
               write("v3")
-              machine.succeed("backup paperless >&2")
+              out = machine.succeed("backup paperless | tee /dev/stderr")
+              # Both uploads' restic output reaches the terminal, each line marked with its job.
+              # Its last lines too, which come after the unit has finished, and each only once.
+              for job in ["paperless", "postgresql"]:
+                  assert out.count(f"{job}: snapshot ") == 1, (job, out)
               write("v4")
               machine.succeed("echo y | restore postgresql latest >&2")
               assert psql("paperless", "select v from t") == "v3"
@@ -383,9 +396,11 @@
               machine.fail("test -e /run/restic-zfs-snapshot/nightly")
 
           with subtest("backup --all: starts the nightly unit, waits for it, and leaves no log follower behind"):
-              machine.succeed("backup --all >&2")
+              out = machine.succeed("backup --all | tee /dev/stderr")
+              # The unit's last line, written as it finished.
+              assert out.count("daily-done") == 1, out
               machine.succeed("test -e /run/daily-ran")
-              machine.fail("pgrep -f 'journalctl --follow --lines 0 --unit restic-backups-daily'")
+              machine.fail("pgrep -f 'journalctl --follow --quiet --unit restic-backups-daily'")
 
           with subtest("restore-snapshots-prune: a backup snapshot goes once restic has no backup of it, and only then"):
               # Named for 1970, so older than a day: one restic never had, one it has.
@@ -481,6 +496,40 @@
               for name, mode in [("dir", "755"), ("dir/secrets.yaml", "644")]:
                   got = machine.succeed(f"stat -c '%U:%G %a' /metalminds/home-assistant/{name}").strip()
                   assert got == f"hass:hass {mode}", (name, got)
+
+          with subtest("cache folders stay on the root disk, out of the dataset"):
+              pms = "'/var/lib/plex/Plex Media Server'"
+              ds = "'/metalminds/plex/Plex Media Server'"
+              cache = "'/var/cache/zfs-datasets/metalminds/plex/Plex Media Server'"
+              machine.succeed(
+                  f"mkdir -p {pms}/Media/x {pms}/Cache",
+                  f"echo db > {pms}/library.db",
+                  f"echo preview > {pms}/Media/x/p.bif",
+                  "chown -R plex:plex /var/lib/plex",
+                  "ensure-plex",
+              )
+              # Moved out of the old folder before the copy (a rename: same disk), so neither the
+              # dataset nor its snapshots ever held it; the dataset has only the empty mount points.
+              assert machine.succeed(f"cat {cache}/Media/x/p.bif").strip() == "preview"
+              assert machine.succeed(f"stat -c %U {cache}/Media/x/p.bif").strip() == "plex"
+              assert machine.succeed(f"cat {ds}/library.db").strip() == "db"
+              machine.succeed(f"[ -d {ds}/Media ] && [ -z \"$(ls -A {ds}/Media)\" ]")
+              machine.succeed(f"[ -d {cache}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              # Runs again without changing anything.
+              machine.succeed("ensure-plex")
+              assert machine.succeed(f"cat {cache}/Media/x/p.bif").strip() == "preview"
+
+              # Something left in the dataset's mount point (a restored old snapshot, say) moves too:
+              # across filesystems this time, so a copy, then the original goes.
+              machine.succeed(f"echo t > {ds}/Cache/t", "ensure-plex")
+              assert machine.succeed(f"cat {cache}/Cache/t").strip() == "t"
+              machine.succeed(f"[ -d {ds}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              # Never over a cache folder that already holds data (restoring a point from before the
+              # folder became a cache): the dataset's copy goes, the one the app has been using stays.
+              machine.succeed(f"echo u > {ds}/Cache/u", "ensure-plex")
+              machine.succeed(f"[ -d {ds}/Cache ] && [ -z \"$(ls -A {ds}/Cache)\" ]")
+              assert machine.succeed(f"cat {cache}/Cache/t").strip() == "t"
+              machine.fail(f"test -e {cache}/Cache/u")
         '';
       };
     };

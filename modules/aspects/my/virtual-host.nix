@@ -90,7 +90,7 @@
 #                         Authentik's own `blank://blank` launch-URL convention - for a service whose
 #                         only browser-facing pages are its login flow (e.g. headscale), so there's
 #                         nothing to launch. Homepage needs no equivalent: omit `homepage` instead.
-#   oidc                - (optional) `{ redirect-paths; client-secret; sub-mode?; launch-path?; email-verified?; }` - requests a native
+#   oidc                - (optional) `{ redirect-paths; client-secret; public?; sub-mode?; launch-path?; email-verified?; }` - requests a native
 #                         OAuth2/OIDC Provider + Application from Authentik, for a service that
 #                         handles its own OIDC login rather than sitting behind Authentik's
 #                         forward-auth (`protected` above - a different mechanism, mutually
@@ -107,15 +107,22 @@
 #                         `sub-mode` sets the provider's `sub_mode` (Authentik's own default is
 #                         `hashed_user_id`) - e.g. `"user_username"` for a service that has to name
 #                         its administrator by `sub` claim in its own config (prusa-connect.nix).
-#                         Optional `launch-path` is a path on the service's `url` that the Authentik
-#                         application's tile opens instead of the bare site - e.g. a route that
-#                         starts the service's own OIDC login, so the tile signs you straight in.
+#                         Optional `launch-path` is a path that the Authentik application's tile
+#                         opens instead of the bare site - e.g. a route that starts the service's
+#                         own OIDC login, so the tile signs you straight in. The tile opens the
+#                         canonical `<name>.<domain>` for a `global` host, else the service's `url`.
 #                         Optional `email-verified = true;` swaps Authentik's stock `email` scope
 #                         mapping (which always claims `email_verified: false`) for one claiming
 #                         `true` - for a service that ignores an unverified email outright and
 #                         matches accounts on it (beszel.nix), or refuses such a login outright
 #                         (romm.nix). Only for services whose accounts are already keyed on the
 #                         Authentik email anyway.
+#                         Optional `public = true;` makes it a PUBLIC client (no secret; the
+#                         service's own browser/desktop/mobile apps use the code flow with PKCE),
+#                         for a service whose clients all talk to Authentik directly rather than
+#                         through its server (opencloud.nix). Leave out `client-secret` then. It
+#                         also attaches the `offline_access` scope mapping, since such clients keep
+#                         themselves signed in with refresh tokens, not a server-side session.
 #
 # Typed with `attributeRecord` (modules/attribute-record.nix): the boolean flags default to `false`,
 # as every reader already assumed, and the remaining fields stay absent when unset, since readers

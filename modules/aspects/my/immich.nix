@@ -22,6 +22,14 @@ in
         # default-enabled, database name "immich") doesn't - a files-only backup would lose all
         # metadata/albums/faces without it, so `postgres` restores it with these files, from the
         # same instant (backup.nix).
+        # Thumbnails and transcoded videos (about 41 GB) Immich regenerates by itself: kept on the
+        # root disk's NVMe, out of snapshots and the backup, and mounted into the server container
+        # below.
+        cache = [
+          "encoded-video"
+          "thumbs"
+        ];
+
         group = "immich";
         name = "immich";
         pool = "metalminds";
@@ -72,13 +80,13 @@ in
             mediaLocation = "/metalminds/immich";
 
             settings = {
-              # Immich's own nightly `pg_dumpall` (into the media dataset's `backups/`) runs the
-              # client matching the server's major, from `/usr/lib/postgresql/<major>` inside the
-              # image - and Immich's base image (as of Noodle v5.11.1) only ships clients 14-18, so
-              # on Postgres 19 every run would fail. The offsite backup of the whole cluster
-              # (postgresql.nix) still covers the database. Re-enable once the
-              # gallery-server image ships `postgresql-client-19` (immich-app/base-images'
-              # server/Dockerfile).
+              # Off on purpose: Immich's own nightly dump (into the media dataset's `backups/`) adds
+              # nothing the dataset's backups don't already give. `postgres = "immich"` on the
+              # dataset restores the database from the cluster's snapshot or backup taken with
+              # the files, at every 15-minute snapshot and nightly offsite. The dump would also
+              # land in this dataset and be backed up again, and it wouldn't match the snapshot's
+              # files. (Since Gallery v6 the image does ship `postgresql-client-19`, so Postgres 19
+              # itself is no longer a reason.)
               backup.database.enabled = false;
 
               oauth = {
@@ -196,7 +204,7 @@ in
 
               # Re-resolve with:
               #   skopeo inspect --override-os linux --override-arch amd64 docker://ghcr.io/open-noodle/gallery-ml:<tag>
-              image = "ghcr.io/open-noodle/gallery-ml:v5.12.0@sha256:be8d8b5a6c9f0d216d771cdf7d6034d2d71f4af7ba38ae94184b367de3160b11";
+              image = "ghcr.io/open-noodle/gallery-ml:v6.0.1@sha256:2c64508966e549cc78083119ec529e6b4ea5eec86e24f61be8db81fa6fcde67c";
               volumes = [ "/var/cache/immich:/cache" ];
             };
 
@@ -220,10 +228,14 @@ in
               extraOptions = common.extraOptions ++ [ "--group-add=${toString config.users.groups.redis-immich.gid}" ];
               # Re-resolve with:
               #   skopeo inspect --override-os linux --override-arch amd64 docker://ghcr.io/open-noodle/gallery-server:<tag>
-              image = "ghcr.io/open-noodle/gallery-server:v5.12.0@sha256:dc2f2a693ad8f7b4907afb79c7e4803d33bcd34a024efe4634740dea80c149b6";
+              image = "ghcr.io/open-noodle/gallery-server:v6.0.1@sha256:4189c0e8c5f92250df5616d05fdb1f0fb1a9632e9b906e7be2e63ad02a1f9035";
 
               volumes = [
                 "${cfg.mediaLocation}:${cfg.mediaLocation}"
+                # The `immich` dataset's `cache` folders, mounted over their empty mount points (a
+                # container doesn't see the bind mounts zfs.nix gives native units).
+                "/var/cache/zfs-datasets/metalminds/immich/encoded-video:${cfg.mediaLocation}/encoded-video"
+                "/var/cache/zfs-datasets/metalminds/immich/thumbs:${cfg.mediaLocation}/thumbs"
                 "${dirOf cfg.environment.IMMICH_CONFIG_FILE}:${dirOf cfg.environment.IMMICH_CONFIG_FILE}:ro"
                 "${cfg.database.host}:${cfg.database.host}"
                 "${dirOf cfg.redis.host}:${dirOf cfg.redis.host}"

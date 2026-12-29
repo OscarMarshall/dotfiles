@@ -471,6 +471,11 @@
               "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${icon}"
             else
               throw "my.authentik: don't know how to turn icon \"${icon}\" into a meta_icon URL";
+          # The hostname an Authentik tile opens: the canonical `<name>.<domain>` whenever the
+          # service has one (`global`), else its own. Only OIDC apps use it - a `forward_single`
+          # proxy provider answers on its one `external_host` alone (the outpost 500s on any other
+          # name), so a protected host's tile has to stay on `hostname-of`.
+          launch-hostname-of = vh: if vh.global or false then "${vh.name}.${host.domain}" else hostname-of vh;
           oidc-hosts = lib.filter (vh: vh ? oidc) virtual-host;
           # The `group`s (virtual-host.nix) whose applications everyone gets, rather than just
           # `admins` - the same strings the Homepage dashboard and Authentik's library file these
@@ -1103,6 +1108,16 @@
                     "goauthentik.io/providers/oauth2/scope-profile"
                   ];
 
+                  # The defaults plus `offline_access`, for `oidc.public` hosts (virtual-host.nix):
+                  # without that mapping Authentik issues no refresh token, and a public client has
+                  # no server-side session to fall back on.
+                  oidc-defaults-with-offline-access.managed_list = [
+                    "goauthentik.io/providers/oauth2/scope-openid"
+                    "goauthentik.io/providers/oauth2/scope-email"
+                    "goauthentik.io/providers/oauth2/scope-profile"
+                    "goauthentik.io/providers/oauth2/scope-offline_access"
+                  ];
+
                   # The same set minus `email`, which `email-verified` hosts get from
                   # `authentik_property_mapping_provider_scope.email-verified` below instead.
                   oidc-defaults-without-email.managed_list = [
@@ -1124,7 +1139,11 @@
                     }
                     // lib.optionalAttrs (vh ? icon) { meta_icon = icon-url-of vh; }
                     // lib.optionalAttrs (vh ? group) { inherit (vh) group; }
-                    // lib.optionalAttrs (vh.oidc ? launch-path) { meta_launch_url = "https://${hostname-of vh}${vh.oidc.launch-path}"; }
+                    # Without one, Authentik derives the launch URL from the first redirect URI -
+                    # the host-scoped name - so a `global` host needs it set even with no path.
+                    // lib.optionalAttrs (vh.oidc ? launch-path || vh.global or false) {
+                      meta_launch_url = "https://${launch-hostname-of vh}${vh.oidc.launch-path or ""}";
+                    }
                     // lib.optionalAttrs (vh.hidden or false) { meta_launch_url = "blank://blank"; };
                   }) oidc-hosts
                 );
@@ -1179,7 +1198,6 @@
 
                       authorization_flow = "\${data.authentik_flow.default-authorization-flow.id}";
                       client_id = vh.name;
-                      client_secret = "\${var.${tf-var-name-of vh.oidc.client-secret}}";
 
                       grant_types = [
                         "authorization_code"
@@ -1189,21 +1207,31 @@
                       invalidation_flow = "\${data.authentik_flow.default-invalidation-flow.id}";
 
                       property_mappings =
-                        if vh.oidc.email-verified or false then
+                        if vh.oidc.public or false then
+                          "\${data.authentik_property_mapping_provider_scope.oidc-defaults-with-offline-access.ids}"
+                        else if vh.oidc.email-verified or false then
                           "\${concat(data.authentik_property_mapping_provider_scope.oidc-defaults-without-email.ids, [authentik_property_mapping_provider_scope.email-verified.id])}"
                         else
                           "\${data.authentik_property_mapping_provider_scope.oidc-defaults.ids}";
 
                       signing_key = "\${data.authentik_certificate_key_pair.signing.id}";
                     }
-                    // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; };
+                    // lib.optionalAttrs (vh.oidc ? sub-mode) { sub_mode = vh.oidc.sub-mode; }
+                    // (
+                      if vh.oidc.public or false then
+                        { client_type = "public"; }
+                      else
+                        { client_secret = "\${var.${tf-var-name-of vh.oidc.client-secret}}"; }
+                    );
                   }) oidc-hosts
                 );
               };
 
-              variable = lib.genAttrs (map (vh: tf-var-name-of vh.oidc.client-secret) oidc-hosts) (_: {
-                sensitive = true;
-              });
+              variable =
+                lib.genAttrs (map (vh: tf-var-name-of vh.oidc.client-secret) (lib.filter (vh: !(vh.oidc.public or false)) oidc-hosts))
+                  (_: {
+                    sensitive = true;
+                  });
             })
             # The bare domain's record, for the redirect vhost in `nixos` above. dns.nix only makes
             # records for `<service>.` and `*.<host>.` names, never the apex. Cloudflare flattens a

@@ -123,6 +123,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 - **Downloads**: native qBittorrent confined with VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same
   VPN egress
 - **Gaming**: Minecraft servers
+- **Files (trial)**: OpenCloud (`my.opencloud`) running alongside Nextcloud on its own hostname, admin-only, to see
+  whether it can replace it; shares Collabora Online, which now trusts each WOPI client by name (`alias_groups`)
 - **Home Automation**: Home Assistant, with SSO via Authentik's `auth_oidc` integration
 - **Infrastructure**: Nginx reverse proxy with Let's Encrypt, Samba file sharing, ZFS storage, offsite backups
   (Restic/Backblaze B2)
@@ -236,8 +238,11 @@ Every service on harmony keeps its state in its own ZFS dataset on `metalminds`;
 Nix-generated config) stays on the root disk, which is plain ext4 with no snapshots or backup. That includes the shared
 Postgres cluster (the `postgresql` dataset). A service moving off the root disk sets `migrateFrom` on its dataset, for a
 one-time copy of its old directory, removed again once the old directory is deleted (see `modules/aspects/my/zfs.nix`).
-A dataset's `user`/`group` make it belong to its service's user; only datasets other users write into through the group
-(the Samba shares and `torrents`) also set `groupWritable = true`, so an app's own state stays private to it.
+A service that stores absolute paths to its own data (Plex) keeps its old path instead: `bindTo` mounts the dataset
+there inside the service only. Regenerable caches inside a dataset (Plex's previews, Immich's thumbnails) are listed in
+its `cache`: they stay on the root disk and are bind-mounted back into the service. A dataset's `user`/`group` make it
+belong to its service's user; only datasets other users write into through the group (the Samba shares and `torrents`)
+also set `groupWritable = true`, so an app's own state stays private to it.
 
 harmony takes automatic ZFS snapshots (frequent, hourly, daily, weekly and monthly) of every declared dataset except
 large ones of downloadable, non-personal data (videos, music, books, rhythm-game charts), whose `dataset` declaration
@@ -280,9 +285,10 @@ set `applicationKeyId` and rebuild. Until `applicationKeyId` is set, no restic j
 
 `sudo backup <job>` (`sudo backup mealie`; `backup` alone lists the jobs, and `sudo backup --all` runs the whole nightly
 backup now) runs a backup job now instead of waiting for the nightly timer — with its own snapshot, taken with the
-Postgres cluster's for a service that uses it — showing its log as it goes, and failing if the backup does. It runs
-alongside the nightly backup or another manual one, from its own snapshot, and only refuses while one of its datasets is
-being restored.
+Postgres cluster's for a service that uses it — showing its log as it goes (for a dataset, restic's progress every 5
+seconds, each line marked with the dataset it's uploading), and failing if the backup does. It runs alongside the
+nightly backup or another manual one, from its own snapshot, and only refuses while one of its datasets is being
+restored.
 
 ### Restoring
 
@@ -338,6 +344,8 @@ GitHub automation:
   evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR; mod-only bumps
   auto-merge, Minecraft version upgrades are labelled `minecraft-game-version` and wait for review.
+- The Test workflow retries a `nix` command that failed on a transient network error (e.g. Codeberg returning 502/504
+  while evaluation clones Doom's packages) with `.github/scripts/retry-transient`; any other failure fails at once.
 
 ### Update All Dependencies
 
