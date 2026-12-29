@@ -1,5 +1,5 @@
 let
-  harmony-ipv4 = "harmony-ipv4.silverlight.nexus";
+  harmony-ipv4 = "harmony.silverlight.nexus";
 in
 {
   den = {
@@ -24,8 +24,9 @@ in
         # CNAME to the Meraki's dynamic-DNS name (home-dcgmhnhtnd.dynamic-m.com), which also
         # resolves to the Meraki's OWN IPv6 address - and port forwarding is IPv4-only, so HTTPS
         # there timed out. Browsers fell back to IPv4; clients that don't (the Dawarich Android app)
-        # just failed. Outside the `*.harmony` wildcard, so the record going missing can't make
-        # that wildcard a CNAME loop.
+        # just failed. It's the host's own root name, so it also serves homepage.nix's landing page,
+        # and Terraform skips its usual root CNAME (dns.nix). The `*.harmony` wildcard never matches
+        # its own base name, so the record going missing can't make the wildcard a CNAME loop.
         dynamic-ipv4-record = harmony-ipv4;
         # Router-as-code (modules/aspects/my/meraki.nix) reads this to target every inbound
         # port-forwarding rule this host requests (via the `port-forward` attribute) at harmony itself

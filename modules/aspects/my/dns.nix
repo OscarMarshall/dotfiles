@@ -34,7 +34,8 @@
 # `dns-record` gets no DNS resources at all. This also means no `TF_VAR_<host>_ipv4` to keep
 # updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to the host's
 # `dynamic-ipv4-record`: an IPv4-only A record the host keeps current itself with cloudflare-dyndns
-# (below). Not a CNAME to a router's own dynamic-DNS name: that carries the router's IPv6 address
+# (below). When that record is the host's root name, as harmony's is, it takes the root record's
+# place: Terraform declares no root record then. Not a CNAME to a router's own dynamic-DNS name: that carries the router's IPv6 address
 # too, and port forwarding only works over IPv4.
 #
 # Which services get a global alias comes from the `virtual-host` attribute (the same aggregated data
@@ -198,10 +199,14 @@
     terranix =
       { lib, virtual-host, ... }:
       let
+        # The updater owns the root name as an A record (see modules/den.nix), so Terraform mustn't
+        # declare a CNAME there too: a name can't be both.
+        dynamicRoot = (host.dynamic-ipv4-record or null) == "${host.name}.${host.domain}";
         globalHosts = lib.filter (vh: vh.global or false) virtual-host;
         legacyRecords = lib.optionalAttrs (host ? legacy-domain) (recordsFor {
           domain = host.legacy-domain.name;
           prefix = "legacy-";
+          withRoot = true;
           zone = host.legacy-domain.cloudflare-zone-id;
         });
         # Every record below, for one domain in one Cloudflare zone, with each resource key
@@ -213,6 +218,7 @@
           {
             domain,
             prefix,
+            withRoot,
             zone,
           }:
           lib.listToAttrs (
@@ -237,11 +243,11 @@
               };
             }) globalHosts
           )
-          // {
-            # The host's own root/apex hostname - NOT covered by the wildcard above (a wildcard
-            # only matches names with something before it, never its own apex), and homepage.nix's
-            # `url = "${host.name}.${domain}"` deliberately doesn't go through the `global`/
-            # `globalHosts` path above either (that would produce `homepage.${domain}`, not this).
+          # The host's own root/apex hostname - NOT covered by the wildcard below (a wildcard only
+          # matches names with something before it, never its own apex), and homepage.nix's
+          # `url = "${host.name}.${domain}"` deliberately doesn't go through the `global`/
+          # `globalHosts` path above either (that would produce `homepage.${domain}`, not this).
+          // lib.optionalAttrs withRoot {
             "${prefix}${host.name}-root" = {
               inherit (host.dns-record) content type;
               name = "${host.name}.${domain}";
@@ -249,7 +255,8 @@
               ttl = 1800;
               zone_id = zone;
             };
-
+          }
+          // {
             "${prefix}${host.name}-wildcard" = {
               inherit (host.dns-record) content type;
               name = "*.${host.name}.${domain}";
@@ -269,6 +276,16 @@
         # nothing sensitive lands in this config or in Terraform state.
         provider.cloudflare = { };
 
+        # Forget, don't delete, the root CNAME Terraform declared before the updater took that name
+        # over: `<host>-tf-apply` refuses plans that delete anything, and deleting it would take the
+        # name down until the updater's next run. Switch it to an A record in Cloudflare by hand
+        # before deploying; until then the updater can't create its record there, and the apply,
+        # which requires the updater, doesn't run. Harmless once applied (it names nothing in state).
+        removed = lib.optional dynamicRoot {
+          from = "cloudflare_dns_record.current-${host.name}-root";
+          lifecycle.destroy = false;
+        };
+
         # Unlike Namecheap's setHosts (which replaces the entire zone in one call), each record
         # here is its own independent resource - Terraform only ever touches what's declared
         # below, so there's no OVERWRITE-style footgun for the rest of the zone.
@@ -276,6 +293,7 @@
           recordsFor {
             inherit (host) domain;
             prefix = "current-";
+            withRoot = !dynamicRoot;
             zone = host.cloudflare-zone-id;
           }
           // legacyRecords;
