@@ -36,7 +36,8 @@
         postgres = "authentik";
       };
 
-      # Its HTTP/HTTPS servers and its metrics server, on [::] (its defaults: nothing here sets them).
+      # Its HTTP/HTTPS servers and its metrics server on [::], and its worker's server on [::1]:9001
+      # (its defaults: nothing here sets them).
       listen-port =
         map
           (port: {
@@ -45,6 +46,7 @@
           })
           [
             9000
+            9001
             9300
             9443
           ];
