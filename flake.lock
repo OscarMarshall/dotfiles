@@ -61,11 +61,11 @@
         "uv2nix": "uv2nix"
       },
       "locked": {
-        "lastModified": 1796648038,
-        "narHash": "sha256-0nowgKR6xPxnDBNFne9clXTTaN8lyOb7j0HDU46rDNE=",
+        "lastModified": 1798214191,
+        "narHash": "sha256-o0/ehD+6YhqAqi7gKlpFX2X+jjarVpT9Moy5mSvdgdY=",
         "owner": "nix-community",
         "repo": "authentik-nix",
-        "rev": "0038838895d6f40ccfef2a38bc770b43b3ab42df",
+        "rev": "bd2e68cfc80f036f57c61f4abcb769e987a115ab",
         "type": "github"
       },
       "original": {
@@ -77,16 +77,16 @@
     "authentik-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1795625680,
-        "narHash": "sha256-O76dXzlBCc5L7Ewry7Kl2FRhYZ/GBw7O5JCKgLRVI6M=",
+        "lastModified": 1797493095,
+        "narHash": "sha256-RJppOAtkdsJ6muw2/Hdg9siwAUcSHoJxPR4HxkQf3dg=",
         "owner": "goauthentik",
         "repo": "authentik",
-        "rev": "37f6d5ecba4c29ad63bb60b1f0fe742560dcb050",
+        "rev": "c306447fdeff77b34c2600f70bc0c47d5edec516",
         "type": "github"
       },
       "original": {
         "owner": "goauthentik",
-        "ref": "version/2026.8.7",
+        "ref": "version/2026.11.1",
         "repo": "authentik",
         "type": "github"
       }
@@ -131,11 +131,11 @@
     "client-ts-generator-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796049971,
-        "narHash": "sha256-elIZvxtfh1Va4mDx4RxyjsGU3hgP/Fye34I2CPmMwG0=",
+        "lastModified": 1796652272,
+        "narHash": "sha256-8QVvNem561fPMuL1vkThEE880VCLqYqOS2HhMvt2hT4=",
         "owner": "goauthentik",
         "repo": "client-ts",
-        "rev": "6105967d4e89bcd4b72bfca4eabdd081e2e83c22",
+        "rev": "806b2aed84c5697aa10688875c0b8d11794dd056",
         "type": "github"
       },
       "original": {
