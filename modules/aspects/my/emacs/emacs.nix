@@ -1,10 +1,10 @@
-# `checks.clojure-ts-grammar-pin` (below) tracks whether the tree-sitter-clojure pin is still
-# needed. It runs Doom's clojure-ts-mode against both the stock nixpkgs grammar and the pinned one:
-# the pinned grammar must compile every font-lock rule, and the stock grammar must NOT - once it
-# does, nixpkgs has caught up and the check fails, telling you to drop the pin.
+# The tree-sitter-clojure pin (`pinClojureGrammar`) is tracked by running Doom's clojure-ts-mode
+# against a grammar: `checks.clojure-ts-grammar-pin` (below) fails if the PINNED grammar doesn't
+# compile every font-lock rule, and `workarounds.clojure-ts-grammar-pin` (modules/workarounds.nix)
+# opens an issue once nixpkgs' STOCK grammar does, so the pin can go.
 #
-# Like modules/aspects/my/dns.nix, the grammar check reads host configs through this file's
-# top-level `config`; don't add `config` to the perSystem function signature (infinite recursion).
+# Like modules/aspects/my/dns.nix, both read host configs through this file's top-level `config`;
+# don't add `config` to the perSystem function signature (infinite recursion).
 {
   config,
   lib,
@@ -14,6 +14,80 @@
 }:
 
 let
+  # Runs Doom's clojure-ts-mode on `system`'s first Doom Emacs user against a set of grammars, or
+  # null if no host on `system` has one. `run grammar` is a shell snippet leaving the exit code in
+  # `$status`: 0 if every font-lock rule compiles, 1 on a grammar/rules mismatch, 2 otherwise.
+  clojureProbe =
+    system:
+    let
+      # The first host/user on this system with Doom Emacs enabled: the check must exercise the
+      # exact clojure-ts-mode Doom ships, which can differ from nixpkgs' own `emacsPackages` copy.
+      doom = lib.findFirst (x: x != null) null (
+        lib.concatMap (
+          hostCfg:
+          lib.optionals (hostCfg.pkgs.stdenv.hostPlatform.system == system) (
+            lib.mapAttrsToList (
+              _: userCfg:
+              if userCfg.programs.doom-emacs.enable or false then
+                {
+                  inherit (hostCfg) pkgs;
+                  emacs = userCfg.programs.doom-emacs.finalEmacsPackage;
+                }
+              else
+                null
+            ) (hostCfg.config.home-manager.users or { })
+          )
+        ) (lib.attrValues config.flake.nixosConfigurations)
+      );
+      # clojure-ts-mode also uses these two (docstrings, regex literals); include them so it never
+      # tries to fetch and compile a missing grammar.
+      grammarsWith =
+        clojure:
+        doom.pkgs.emacsPackages.treesit-grammars.with-grammars (g: [
+          clojure
+          g.tree-sitter-markdown-inline
+          g.tree-sitter-regex
+        ]);
+      # Exits 0 if every font-lock rule compiles, 1 on a grammar/rules mismatch, 2 otherwise.
+      probe = doom.pkgs.writeText "clojure-ts-probe.el" ''
+        ;;; -*- lexical-binding: t -*-
+        (require 'treesit)
+        (setq treesit-extra-load-path (list (getenv "GRAMMARS"))
+              clojure-ts-ensure-grammars nil)
+        (unless (treesit-language-available-p 'clojure)
+          (message "tree-sitter-clojure grammar not found")
+          (kill-emacs 2))
+        (require 'clojure-ts-mode)
+        (kill-emacs
+         (condition-case err
+             (with-temp-buffer
+               (insert "(ns foo)\n(defn bar \"doc\" [x] x)\n")
+               (clojure-ts-mode)
+               (font-lock-ensure)
+               (if (and (get-buffer "*Warnings*")
+                        (with-current-buffer "*Warnings*"
+                          (string-match-p "treesit-font-lock-rules-mismatch" (buffer-string))))
+                   1
+                 0))
+           (treesit-query-error (message "%S" err) 1)
+           (error (message "%S" err) 2)))
+      '';
+      stockGrammar = doom.pkgs.tree-sitter-grammars.tree-sitter-clojure;
+    in
+    if doom == null then
+      null
+    else
+      {
+        inherit (doom) pkgs;
+        inherit stockGrammar;
+
+        run = clojure: ''
+          export HOME=$TMPDIR
+          status=0
+          GRAMMARS=${grammarsWith clojure}/lib ${doom.emacs}/bin/emacs -Q --batch -l ${probe} || status=$?
+        '';
+      };
+
   # clojure-ts-mode's font-lock queries use node types (e.g. `str_content`) that only exist on the
   # grammar revision it pins in `clojure-ts-grammar-recipes`, not on the master branch nixpkgs
   # packages. Without this, opening a Clojure file warns `treesit-font-lock-rules-mismatch`.
@@ -132,76 +206,19 @@ in
   perSystem =
     { pkgs, ... }:
     let
-      # The first host/user on this system with Doom Emacs enabled: the check must exercise the
-      # exact clojure-ts-mode Doom ships, which can differ from nixpkgs' own `emacsPackages` copy.
-      doom = lib.findFirst (x: x != null) null (
-        lib.concatMap (
-          hostCfg:
-          lib.optionals (hostCfg.pkgs.stdenv.hostPlatform.system == pkgs.stdenv.hostPlatform.system) (
-            lib.mapAttrsToList (
-              _: userCfg:
-              if userCfg.programs.doom-emacs.enable or false then
-                {
-                  inherit (hostCfg) pkgs;
-                  emacs = userCfg.programs.doom-emacs.finalEmacsPackage;
-                }
-              else
-                null
-            ) (hostCfg.config.home-manager.users or { })
-          )
-        ) (lib.attrValues config.flake.nixosConfigurations)
-      );
-      # clojure-ts-mode also uses these two (docstrings, regex literals); include them so it never
-      # tries to fetch and compile a missing grammar.
-      grammarsWith =
-        clojure:
-        doom.pkgs.emacsPackages.treesit-grammars.with-grammars (g: [
-          clojure
-          g.tree-sitter-markdown-inline
-          g.tree-sitter-regex
-        ]);
-      # Exits 0 if every font-lock rule compiles, 1 on a grammar/rules mismatch, 2 otherwise.
-      probe = pkgs.writeText "clojure-ts-probe.el" ''
-        ;;; -*- lexical-binding: t -*-
-        (require 'treesit)
-        (setq treesit-extra-load-path (list (getenv "GRAMMARS"))
-              clojure-ts-ensure-grammars nil)
-        (unless (treesit-language-available-p 'clojure)
-          (message "tree-sitter-clojure grammar not found")
-          (kill-emacs 2))
-        (require 'clojure-ts-mode)
-        (kill-emacs
-         (condition-case err
-             (with-temp-buffer
-               (insert "(ns foo)\n(defn bar \"doc\" [x] x)\n")
-               (clojure-ts-mode)
-               (font-lock-ensure)
-               (if (and (get-buffer "*Warnings*")
-                        (with-current-buffer "*Warnings*"
-                          (string-match-p "treesit-font-lock-rules-mismatch" (buffer-string))))
-                   1
-                 0))
-           (treesit-query-error (message "%S" err) 1)
-           (error (message "%S" err) 2)))
-      '';
-      stockGrammar = doom.pkgs.tree-sitter-grammars.tree-sitter-clojure;
+      clojure = clojureProbe pkgs.stdenv.hostPlatform.system;
     in
     {
       checks = {
-        # Always defined (only its value depends on `doom`): making the attribute itself conditional
-        # forces host evaluation while flake-parts is still merging modules -> infinite recursion.
+        # Always defined (only its value depends on `clojure`): making the attribute itself
+        # conditional forces host evaluation while flake-parts is still merging modules -> infinite
+        # recursion.
         clojure-ts-grammar-pin =
-          if doom == null then
+          if clojure == null then
             pkgs.runCommand "clojure-ts-grammar-pin-check" { } "touch $out"
           else
             pkgs.runCommand "clojure-ts-grammar-pin-check" { } ''
-              export HOME=$TMPDIR
-              probe() {
-                status=0
-                GRAMMARS=$1 ${doom.emacs}/bin/emacs -Q --batch -l ${probe} || status=$?
-              }
-
-              probe ${grammarsWith (pinClojureGrammar doom.pkgs stockGrammar)}/lib
+              ${clojure.run (pinClojureGrammar clojure.pkgs clojure.stockGrammar)}
               if [ "$status" -ne 0 ]; then
                 echo "clojure-ts-mode's font-lock rules don't compile against the pinned grammar set (exit $status);" >&2
                 echo "see the warning above for which grammar. If it's tree-sitter-clojure, move the pin in" >&2
@@ -209,22 +226,40 @@ in
                 exit 1
               fi
 
-              probe ${grammarsWith stockGrammar}/lib
-              case "$status" in
-                1) ;; # stock grammar still mismatches, so the pin is still needed
-                0)
-                  echo "nixpkgs' stock tree-sitter-clojure (${stockGrammar.version}) now matches clojure-ts-mode." >&2
-                  echo "Remove the pin (pinClojureGrammar) in modules/aspects/my/emacs/emacs.nix." >&2
-                  exit 1
-                  ;;
-                *)
-                  echo "Probing the stock tree-sitter-clojure failed unexpectedly (exit $status)." >&2
-                  exit 1
-                  ;;
-              esac
+              # Exit 1 (a rules mismatch) is expected while the pin is needed; 0 is reported by the
+              # workaround above. Anything else means the probe itself broke.
+              ${clojure.run clojure.stockGrammar}
+              if [ "$status" -gt 1 ]; then
+                echo "Probing the stock tree-sitter-clojure failed unexpectedly (exit $status)." >&2
+                exit 1
+              fi
 
               touch $out
             '';
       };
     };
+
+  # Passes when the stock grammar compiles every rule; until then it fails, as expected.
+  workarounds.clojure-ts-grammar-pin = {
+    body = ''
+      nixpkgs' stock tree-sitter-clojure now compiles every clojure-ts-mode font-lock rule. Remove the
+      pin (`pinClojureGrammar`) in modules/aspects/my/emacs/emacs.nix, and its check and workaround.
+    '';
+
+    obsoleteIfBuilds =
+      let
+        clojure = clojureProbe "x86_64-linux";
+      in
+      if clojure == null then
+        null
+      else
+        clojure.pkgs.runCommand "clojure-ts-stock-grammar" { } ''
+          ${clojure.run clojure.stockGrammar}
+          if [ "$status" -ne 0 ]; then
+            echo "The stock grammar still needs the pin (exit $status)." >&2
+            exit 1
+          fi
+          touch $out
+        '';
+  };
 }

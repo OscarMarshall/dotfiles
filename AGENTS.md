@@ -30,6 +30,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`git-hooks.nix`**: Pre-commit hooks configuration
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
+  - **`workarounds.nix`**: Declares `workarounds.<name>` (see "Working with Workarounds" below), which the Test workflow
+    turns into GitHub issues once a workaround is no longer needed
   - **`aspects/`**: Den aspects organized by category
     - **`defaults.nix`**: Default includes for all hosts/users (host-user routing, home-manager, user creation, etc.);
       forwards `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager`
@@ -198,8 +200,12 @@ the system type:
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
 - qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
-  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
-  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one, its
+  `workarounds.qbittorrent-pin` entry opens a GitHub issue (one per version pair) on the next push to `main`.
+- Every workaround for something upstream (a pin, an override, a patch) declares a `workarounds.<name>` entry
+  (`modules/workarounds.nix`) saying how to tell it's no longer needed; the Test workflow opens one GitHub issue per
+  obsolete workaround after each push to `main`, so an update that makes one unnecessary still merges but doesn't go
+  unnoticed.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR (mod-only bumps
   auto-merge; Minecraft upgrades are labelled `minecraft-game-version` and wait for review).
 - **Update Minecraft mods**: `nix run .#update-minecraft-mods` (see "Working with Minecraft Mods" below)
@@ -608,6 +614,32 @@ nix-minecraft bump can't move a world onto a Minecraft version its mods don't su
 - AI agents can run the updater and verify with
   `nix build .#nixosConfigurations.harmony.config.services.minecraft-servers.servers.<world>.{symlinks.mods,package}`;
   whether the server actually starts is only visible on harmony (`logs/latest.log` in the world's directory).
+
+### Working with Workarounds
+
+Anything that exists only because something upstream is broken, missing or not yet allowed - a pinned package, a package
+override, a patch, a copy of a unit upstream doesn't ship yet - gets a `workarounds.<name>` entry next to it (any module
+file can set one; the option is declared in `modules/workarounds.nix`, which documents the shape). Its `body` says what
+to remove, and it sets at least one condition for "no longer needed" (evaluation fails otherwise):
+
+- `obsolete`: a boolean decided at evaluation (a version comparison, `options ? <name>` for an option that now exists).
+  Read upstream values from `inputs.nixpkgs.legacyPackages.x86_64-linux`, not a host's `pkgs`.
+- `obsoleteIfCached`: a package that becomes obsolete once cache.nixos.org has it, i.e. Hydra builds it again. Pass the
+  unpatched `inputs.nixpkgs.legacyPackages.x86_64-linux.<package>` so its store path is the one Hydra builds; costs one
+  HTTP request, never a build. Use this for "nixpkgs' own build of X is broken".
+- `obsoleteIfBuilds`: a derivation that builds only once the workaround isn't needed (e.g. emacs.nix runs
+  clojure-ts-mode against the stock tree-sitter-clojure grammar). CI builds it on every push to `main`, so keep it
+  cheap.
+
+The Test workflow's `workarounds` job (`Report obsolete workarounds`, push to `main` only) reads
+`nix eval --json .#workarounds.report` and opens one issue per obsolete workaround, titled `title` (default
+`Workaround no longer needed: <name>`). It skips any title an open or closed issue already has, so closing an issue
+acknowledges it for good; put a version in the title (as `qbittorrent-pin` does) to be asked again when it changes.
+Obsolete workarounds never fail a check: a required check that fails once upstream catches up would block every
+Dependabot bump until someone removes the workaround.
+
+AI agents can verify an entry with `nix eval --json .#workarounds.report` and `nix build .#workarounds.builds.<name>`
+(which should fail while the workaround is still needed).
 
 ### Working with the Remote Builder (my.headscale/my.tailscale/my.remote-builder)
 

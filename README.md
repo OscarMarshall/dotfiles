@@ -334,8 +334,12 @@ GitHub automation:
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
 - qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
-  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
-  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one, its
+  `workarounds.qbittorrent-pin` entry opens a GitHub issue (one per version pair) on the next push to `main`.
+- Every workaround for something upstream (a pin, an override, a patch) declares a `workarounds.<name>` entry
+  (`modules/workarounds.nix`) saying how to tell it's no longer needed; the Test workflow opens one GitHub issue per
+  obsolete workaround after each push to `main`, so an update that makes one unnecessary still merges but doesn't go
+  unnoticed.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR; mod-only bumps
   auto-merge, Minecraft version upgrades are labelled `minecraft-game-version` and wait for review.
 - The Test workflow retries a `nix` command that failed on a transient network error (e.g. Codeberg returning 502/504
