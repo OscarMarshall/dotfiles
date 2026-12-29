@@ -65,6 +65,10 @@
           jellyfin = {
             enable = true;
             dataDir = "/metalminds/jellyfin";
+            # Without this, the module only writes encoding.xml when none exists; once Jellyfin has
+            # its own (e.g. a fresh instance's first run), these settings silently stop applying and
+            # transcodes run on the CPU. Transcoding changes made in the dashboard are reset on restart.
+            forceEncodingConfig = true;
 
             hardwareAcceleration = {
               enable = true;
@@ -72,7 +76,23 @@
               type = "vaapi";
             };
 
-            transcoding.enableHardwareEncoding = true;
+            transcoding = {
+              enableHardwareEncoding = true;
+
+              # What the UHD 770 (Gen12) decodes. No VP8: Gen12 dropped it, and Jellyfin fails a
+              # transcode rather than fall back when a codec listed here can't be decoded.
+              hardwareDecodingCodecs = {
+                av1 = true;
+                h264 = true;
+                hevc = true;
+                hevc10bit = true;
+                hevcRExt10bit = true;
+                hevcRExt12bit = true;
+                mpeg2 = true;
+                vc1 = true;
+                vp9 = true;
+              };
+            };
           };
 
           nginx.virtualHosts."jellyfin.${host.name}.${host.domain}" = {
