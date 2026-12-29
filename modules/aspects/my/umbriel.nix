@@ -210,7 +210,12 @@ in
           # notches. 0.6 is a compromise: a lower value made the Noctalia launcher (no scroll knob
           # of its own) crawl. Apps that re-quantise the delta get their own trim on top - see
           # my.ghostty's mouse-scroll-multiplier and Zen's mousewheel.default.delta_multiplier.
+          #
+          # tensoon's PIXA3854 clickpad defaults to libinput's "button_areas", where a physical
+          # press is a right-click only in the bottom-right corner, whatever the finger count.
+          # "clickfinger" goes by fingers instead: 1 = left, 2 = right, 3 = middle.
           touchpad = {
+            click_method = "clickfinger";
             natural_scroll = true;
             scroll_factor = 0.6;
           };

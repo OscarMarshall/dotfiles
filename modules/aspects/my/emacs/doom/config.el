@@ -4,12 +4,6 @@
 ;; sync' after modifying this file!
 
 
-;; https://github.com/doomemacs/doomemacs/issues/8541#issuecomment-3421113668
-(let ((lfile (concat doom-local-dir "straight/repos/transient/lisp/transient.el")))
-  (if (file-exists-p lfile)
-      (load lfile)))
-
-
 ;; Some functionality uses this to identify you, e.g. GPG configuration, email
 ;; clients, file templates and snippets.
 (setq user-full-name "Oscar Marshall"

@@ -107,15 +107,7 @@ in
 {
   flake-file.inputs.nix-doom-emacs-unstraightened = {
     url = "github:marienz/nix-doom-emacs-unstraightened";
-
-    inputs = {
-      # Unused: we set `doomDir` explicitly below instead of relying on this
-      # input's default. Left unfollowed, it resolves to a mutable relative
-      # `path` input inside nix-doom-emacs-unstraightened, which Lix refuses
-      # to write into our (immutable, git-committed) flake.lock.
-      doomdir.follows = "nixpkgs";
-      nixpkgs.follows = "nixpkgs";
-    };
+    inputs.nixpkgs.follows = "nixpkgs";
   };
 
   my.emacs = { host, user, ... }: {

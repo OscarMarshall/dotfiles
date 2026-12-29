@@ -132,22 +132,6 @@
       # The 1 GiB ESP also holds the my.rescue-boot image (up to 512 MiB), so keep fewer
       # generations' kernels + initrds than the default 10.
       boot.loader.systemd-boot.configurationLimit = 5;
-
-      # The PIXA3854 clickpad defaults to libinput's "button-areas" click method: a physical press
-      # is a right-click only in the bottom-right corner, finger count ignored. Umbriel exposes no
-      # click-method setting, so force "clickfinger" (1 finger = left, 2 = right, 3 = middle) at the
-      # libinput layer. ModelAppleTouchpad is the only override that flips libinput's default; it
-      # also drops the software button areas, which is the point. Matched by I2C vendor/product so
-      # nothing else is touched. (GNOME hosts get clickfinger from Mutter and need no quirk.)
-      environment.etc."libinput/local-overrides.quirks".text = ''
-        [Framework 13 PIXA3854 clickpad - clickfinger]
-        MatchUdevType=touchpad
-        MatchBus=i2c
-        MatchVendor=0x093A
-        MatchProduct=0x1343
-        ModelAppleTouchpad=1
-      '';
-
       # The sudo "lecture" is shown once per user, tracked by a marker under /var/db/sudo that
       # this host's tmpfs root drops every boot - so it lectures on the first sudo after each
       # reboot. Turn it off.
