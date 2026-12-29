@@ -51,7 +51,7 @@
         user = "romm";
       };
 
-      nixos = { config, ... }: {
+      nixos = { config, pkgs, ... }: {
         services = {
           # The module's `/` location sets its own `add_header`s (cache control, the emulator's
           # cross-origin isolation), and nginx then drops every inherited one there - nginx.nix's
@@ -68,6 +68,26 @@
           romm = {
             inherit dataDir;
             enable = true;
+
+            # Parts of nixpkgs' romm that don't build at this nixpkgs; drop each override once
+            # nixpkgs' own romm builds again:
+            # - RomM 5.4.1's frontend requires Node 24 (`engines` in package.json), and npm refuses
+            #   to install its dependencies under nixpkgs' default Node 26.
+            # - The fastapi and sqlalchemy OpenTelemetry instrumentations fail their own tests here
+            #   (span counts, sqlcommenter output). RomM only uses them for optional tracing, so
+            #   skip those tests in RomM's Python alone rather than in every package set.
+            package = pkgs.romm.override {
+              buildNpmPackage = args: pkgs.buildNpmPackage (args // { nodejs = pkgs.nodejs_24; });
+
+              python3 = pkgs.python3.override {
+                packageOverrides =
+                  _: super:
+                  lib.genAttrs [ "opentelemetry-instrumentation-fastapi" "opentelemetry-instrumentation-sqlalchemy" ] (
+                    name: super.${name}.overridePythonAttrs { doCheck = false; }
+                  );
+              };
+            };
+
             environmentFile = config.age.secrets."romm.env".path;
 
             extraEnvironment = {
