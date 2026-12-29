@@ -36,6 +36,21 @@
         postgres = "authentik";
       };
 
+      # Its HTTP/HTTPS servers and its metrics server on [::], and its worker's server on [::1]:9001
+      # (its defaults: nothing here sets them).
+      listen-port =
+        map
+          (port: {
+            inherit port;
+            name = "auth";
+          })
+          [
+            9000
+            9001
+            9300
+            9443
+          ];
+
       nixos =
         {
           config,

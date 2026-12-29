@@ -74,10 +74,15 @@ Each aspect can provide configuration for different targets using these classes:
 
 Data one aspect produces for others to consume (rather than NixOS or Home Manager config) is declared as a Den attribute
 (`den.attributes.<name>`, formerly "quirks"): e.g. `virtual-host` (nginx/Homepage/DNS/Authentik), `dataset` (ZFS, Samba,
-backups), `port-forward` (Meraki), `torrent-client`, `vpn-confinement` and `preserve`. Each is declared, with its record
-shape documented, in its own file under `modules/aspects/my/`. Most are typed (`den.attributes.<name>.type`), so a
-misspelt field or a wrong value fails in the aspect that emitted it; `dataset` and `virtual-host` use `attributeRecord`
-(`modules/attribute-record.nix`), which keeps unset optional fields absent for readers that test them with `?`.
+backups), `port-forward` (Meraki), `listen-port` (port collision check), `torrent-client`, `vpn-confinement` and
+`preserve`. Each is declared, with its record shape documented, in its own file under `modules/aspects/my/`. Most are
+typed (`den.attributes.<name>.type`), so a misspelt field or a wrong value fails in the aspect that emitted it;
+`dataset` and `virtual-host` use `attributeRecord` (`modules/attribute-record.nix`), which keeps unset optional fields
+absent for readers that test them with `?`.
+
+Evaluation fails when two services claim the same port (`my.listen-port`, on every host): it reads the ports in
+`virtual-host` and `port-forward` records, and `listen-port` entries for the ones a service picks by itself (an internal
+API, a metrics server). Declare those too when adding a service; the check only knows declared ports.
 
 ### Host Aspects
 

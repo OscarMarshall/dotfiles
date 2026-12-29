@@ -48,6 +48,23 @@
         user = "opencloud";
       };
 
+      # Its services' internal APIs, gRPC and debug servers, all on its built-in defaults: 9100-9299,
+      # plus the collaboration service's gRPC (9301), debug (9304) and WOPI (`wopiPort`) servers.
+      listen-port =
+        map
+          (port: {
+            inherit port;
+            name = "opencloud";
+          })
+          (
+            builtins.genList (i: 9100 + i) 200
+            ++ [
+              9301
+              9304
+              wopiPort
+            ]
+          );
+
       nixos =
         { config, pkgs, ... }:
         let

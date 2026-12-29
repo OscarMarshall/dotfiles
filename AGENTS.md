@@ -55,8 +55,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via
         `programs.mcp`)
       - Infrastructure: zfs.nix, samba.nix, lm-sensors.nix, networkmanager.nix, secrets.nix, vpn-confinement.nix,
-        backup.nix (offsite backups - see "Working with Offsite Backups" below), disko.nix, preservation.nix (ephemeral
-        root + `/persist` bind mounts), yubikey.nix (pcscd for the PIV/age-plugin-yubikey smartcard interface)
+        listen-port.nix (fails evaluation when two services claim the same port), backup.nix (offsite backups - see
+        "Working with Offsite Backups" below), disko.nix, preservation.nix (ephemeral root + `/persist` bind mounts),
+        yubikey.nix (pcscd for the PIV/age-plugin-yubikey smartcard interface)
       - Remote building: headscale.nix (self-hosted Tailscale coordination server with Authentik login, harmony only),
         headplane.nix (Headscale web UI behind Authentik forward-auth, harmony only), tailscale.nix (joins a host to
         that tailnet via a one-time Authentik login), remote-builder.nix (offloads builds to another tailnet host over
@@ -291,6 +292,11 @@ once.
 
 ### Configuration Patterns
 
+- **Ports**: `my.listen-port` (on every host) fails evaluation when two services claim the same port. It reads
+  `virtual-host` ports proxied on loopback (not ones with an `upstreamHost`, like a VPN namespace's), `port-forward`
+  ports and `listen-port` entries. A service that listens on ports no `virtual-host` names (an internal API, a metrics
+  server, a range of defaults) emits `listen-port` entries for them, as authentik.nix and opencloud.nix do: the check
+  only knows declared ports, and a clash otherwise shows up as one service crash-looping after a reboot
 - **File paths**: Use `/metalminds/` prefix for the ZFS storage pool on harmony
 - **Service state lives on `metalminds`**: every service on harmony keeps its state in its own `dataset` (so it gets ZFS
   snapshots and can be backed up), never on the root disk, which is plain ext4 with no snapshots or backup. The only
