@@ -132,10 +132,15 @@
       swap in modules/aspects/my/chart-manager.nix.
     '';
 
+    # A lock file or better-sqlite3 entry that's gone counts as obsolete too.
     obsolete =
-      lib.versionAtLeast
-        (builtins.fromJSON (builtins.readFile "${inputs.chart-manager-src}/app/package-lock.json"))
-        .packages."node_modules/better-sqlite3".version or "13"
-        "13";
+      let
+        lockFile = "${inputs.chart-manager-src}/app/package-lock.json";
+      in
+      !builtins.pathExists lockFile
+      ||
+        lib.versionAtLeast
+          (builtins.fromJSON (builtins.readFile lockFile)).packages."node_modules/better-sqlite3".version or "13"
+          "13";
   };
 }
