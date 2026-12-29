@@ -412,6 +412,7 @@
               flakeLock = builtins.fromJSON (builtins.readFile ../../../flake.lock);
             in
             lib.removePrefix "version/" flakeLock.nodes.${authentikSrcNodeName}.original.ref;
+
           # WHO may reach an application. An application with NO bindings is open to every
           # authenticated user, which - combined with the Discord source below being able to
           # ENROLL brand-new accounts - would otherwise mean a stranger's Discord account reaching
