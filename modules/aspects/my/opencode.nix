@@ -21,20 +21,14 @@
       {
         programs.opencode = {
           enable = true;
-          # Picks up `my.mcp-servers`' shared servers (context7) from `programs.mcp`.
+          # Picks up `my.mcp-servers`' shared servers (context7, mcp-nixos) from `programs.mcp`.
           enableMcpIntegration = true;
 
           settings = {
             # Nix owns the package; a self-update would write into ~/.opencode and shadow it.
             autoupdate = false;
 
-            mcp = {
-              nixos = {
-                command = [ "${pkgs.mcp-nixos}/bin/mcp-nixos" ];
-                type = "local";
-              };
-            }
-            // lib.optionalAttrs useProtonPass {
+            mcp = lib.optionalAttrs useProtonPass {
               # Wrapped for the same reason as my.claude's github MCP server: OpenCode's env
               # interpolation (`{env:...}`/`{file:...}`) can't run a command, so a wrapper script
               # looks the token up. The keyring provider is repeated inline because OpenCode isn't

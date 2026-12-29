@@ -358,14 +358,9 @@
           '';
 
           enableMcpIntegration = true;
-
           # Claude-specific MCP servers (as opposed to `my.mcp-servers`, which
           # holds servers shared with other MCP-integrated programs like OpenCode).
-          mcpServers = {
-            github = lib.mkIf useProtonPass { command = "${githubMcpServer}"; };
-            nixos.command = "${pkgs.mcp-nixos}/bin/mcp-nixos";
-          };
-
+          mcpServers.github = lib.mkIf useProtonPass { command = "${githubMcpServer}"; };
           plugins.ponytail = inputs.ponytail;
 
           settings = {
