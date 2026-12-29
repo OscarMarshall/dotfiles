@@ -89,6 +89,8 @@ in
     '';
 
     obsolete =
-      !lib.hasInfix "MOZ_LEGACY_PROFILES" (builtins.toJSON inputs.zen-browser.packages.x86_64-linux.twilight.makeWrapperArgs);
+      !lib.hasInfix "MOZ_LEGACY_PROFILES" (
+        builtins.toJSON inputs.zen-browser.packages.x86_64-linux.twilight.makeWrapperArgs or [ ]
+      );
   };
 }

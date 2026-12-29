@@ -135,7 +135,7 @@
     obsolete =
       lib.versionAtLeast
         (builtins.fromJSON (builtins.readFile "${inputs.chart-manager-src}/app/package-lock.json"))
-        .packages."node_modules/better-sqlite3".version
+        .packages."node_modules/better-sqlite3".version or "13"
         "13";
   };
 }
