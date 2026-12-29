@@ -32,8 +32,12 @@
 # - points at the same place: `host.dns-record` (see modules/den.nix), a plain `{ type; content; }`.
 # One field on the host definition, applying to every record that host produces; a host with no
 # `dns-record` gets no DNS resources at all. This also means no `TF_VAR_<host>_ipv4` to keep
-# updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to a router's
-# dynamic-DNS hostname.
+# updated by hand - `content` is ordinary version-controlled Nix, typically a CNAME to the host's
+# `dynamic-ipv4-record`: an IPv4-only A record the host keeps current itself (the
+# `dynamic-ipv4-record` service below). When that record is the host's root name, as harmony's is,
+# it takes the root record's place: Terraform declares no root record then. Not a CNAME to a
+# router's own dynamic-DNS name: that carries the router's IPv6 address too, and port forwarding
+# only works over IPv4.
 #
 # Which services get a global alias comes from the `virtual-host` attribute (the same aggregated data
 # nginx.nix uses for `serverAliases`) - flip `global = true;` on a service's `virtual-host` entry
@@ -60,6 +64,65 @@
 # per-system-scoped `config` that closes a real cycle on `.flake.nixosConfigurations` ("infinite
 # recursion encountered") - this bit us once already; don't add `config` to the perSystem function
 # signature below.
+let
+  # The `dynamic-ipv4-record` service's script (see below), shared with its check in `perSystem`.
+  # `curl` is a parameter so the check can swap in a fake one.
+  dynamic-ipv4-record =
+    {
+      pkgs,
+      name,
+      zone,
+      curl ? pkgs.curl,
+    }:
+    pkgs.writeShellApplication {
+      name = "dynamic-ipv4-record";
+
+      runtimeInputs = [
+        curl
+        pkgs.jq
+      ];
+
+      text = ''
+        name=${pkgs.lib.escapeShellArg name}
+        api=https://api.cloudflare.com/client/v4/zones/${zone}/dns_records
+
+        ip=$(curl -4fsS --max-time 10 https://api.ipify.org ||
+          curl -4fsS --max-time 10 https://ipv4.icanhazip.com)
+        if ! [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+          echo "Not an IPv4 address: $ip" >&2
+          exit 1
+        fi
+
+        # The token goes in through a file descriptor, never on curl's command line, where
+        # any local user could read it.
+        cloudflare() {
+          local response
+          response=$(curl -sS --fail-with-body --max-time 30 \
+            -H @<(printf 'Authorization: Bearer %s\n' "$(< "$CREDENTIALS_DIRECTORY/token")") \
+            -H 'Content-Type: application/json' "$@") || {
+            echo "Cloudflare API: $response" >&2
+            return 1
+          }
+          printf '%s' "$response"
+        }
+
+        records=$(cloudflare --get --data-urlencode "name=$name" "$api")
+        record=$(jq -c '[.result[] | select(.type == "A" or .type == "CNAME")][0] // empty' <<<"$records")
+        if [ "$(jq -r '"\(.type) \(.content)"' <<<"$record")" = "A $ip" ]; then
+          exit 0
+        fi
+
+        body=$(jq -n --arg ip "$ip" --arg name "$name" \
+          '{content: $ip, name: $name, proxied: false, ttl: 300, type: "A"}')
+        if [ -n "$record" ]; then
+          cloudflare -X PATCH -d "$body" "$api/$(jq -r .id <<<"$record")" >/dev/null
+        else
+          cloudflare -X POST -d "$body" "$api" >/dev/null
+        fi
+        echo "Pointed $name at $ip (was: ''${record:+$(jq -r '"\(.type) \(.content)"' <<<"$record")})"
+      '';
+    };
+in
 { config, self, ... }: {
   my.dns = { host, ... }: {
     # A legacy domain (see modules/den.nix) that's been left to expire has to be retired while it
@@ -116,23 +179,56 @@
         # queues units one at a time - a new cert's `acme-*` unit can start before tf-apply's job
         # even exists. So each order waits for the thing HTTP-01 actually needs, its names
         # resolving. On a renewal they already do, and this costs two DNS queries.
-        systemd.services = lib.mapAttrs' (
-          cert: certConfig:
-          lib.nameValuePair "acme-order-renew-${cert}" {
-            serviceConfig.ExecStartPre = [
-              (lib.escapeShellArgs (
-                [ wait-for-dns ]
-                ++ lib.concatMap (
-                  name:
-                  lib.optionals (zoneOf name != null) [
-                    (zoneOf name)
-                    name
-                  ]
-                ) ([ certConfig.domain ] ++ certConfig.extraDomainNames)
-              ))
-            ];
-          }
-        ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs);
+        systemd.services = lib.mkMerge [
+          (lib.mapAttrs' (
+            cert: certConfig:
+            lib.nameValuePair "acme-order-renew-${cert}" {
+              serviceConfig.ExecStartPre = [
+                (lib.escapeShellArgs (
+                  [ wait-for-dns ]
+                  ++ lib.concatMap (
+                    name:
+                    lib.optionals (zoneOf name != null) [
+                      (zoneOf name)
+                      name
+                    ]
+                  ) ([ certConfig.domain ] ++ certConfig.extraDomainNames)
+                ))
+              ];
+            }
+          ) (lib.filterAttrs (_: certConfig: certConfig.dnsProvider == null) config.security.acme.certs))
+
+          (lib.mkIf (host ? dynamic-ipv4-record) {
+            # Keeps `host.dynamic-ipv4-record` (see modules/den.nix) an A record for this host's
+            # public IPv4, every 5 minutes. IPv4 only: the router forwards ports for IPv4 alone, so
+            # an AAAA record would lead to an address that doesn't serve HTTPS.
+            #
+            # Edits whichever A or CNAME record holds the name in place, `type` included, or creates
+            # one. That's how harmony's root CNAME (Terraform's before this, see `removed` below)
+            # became this A record on its own, with no gap. Not cloudflare-dyndns: it can't change a
+            # record's type, and it finds the zone by listing every zone, while this uses
+            # `host.cloudflare-zone-id`, so Terraform's `Zone / DNS / Edit` token is enough.
+            dynamic-ipv4-record = {
+              description = "Point ${host.dynamic-ipv4-record} at this host's public IPv4";
+              after = [ "network-online.target" ];
+
+              serviceConfig = {
+                DynamicUser = true;
+                LoadCredential = [ "token:${config.age.secrets.cloudflare-api-token.path}" ];
+                Type = "oneshot";
+              };
+
+              serviceConfig.ExecStart = lib.getExe (dynamic-ipv4-record {
+                inherit pkgs;
+                name = host.dynamic-ipv4-record;
+                zone = host.cloudflare-zone-id;
+              });
+
+              startAt = "*:0/5";
+              wants = [ "network-online.target" ];
+            };
+          })
+        ];
 
         warnings = lib.optional (host ? legacy-domain && self.lastModified >= host.legacy-domain.warn-from) ''
           ${host.legacy-domain.name} is not set to auto-renew and is due to lapse soon. Retire it first:
@@ -154,10 +250,14 @@
     terranix =
       { lib, virtual-host, ... }:
       let
+        # The updater owns the root name as an A record (see modules/den.nix), so Terraform mustn't
+        # declare a CNAME there too: a name can't be both.
+        dynamicRoot = (host.dynamic-ipv4-record or null) == "${host.name}.${host.domain}";
         globalHosts = lib.filter (vh: vh.global or false) virtual-host;
         legacyRecords = lib.optionalAttrs (host ? legacy-domain) (recordsFor {
           domain = host.legacy-domain.name;
           prefix = "legacy-";
+          withRoot = true;
           zone = host.legacy-domain.cloudflare-zone-id;
         });
         # Every record below, for one domain in one Cloudflare zone, with each resource key
@@ -169,6 +269,7 @@
           {
             domain,
             prefix,
+            withRoot,
             zone,
           }:
           lib.listToAttrs (
@@ -193,11 +294,11 @@
               };
             }) globalHosts
           )
-          // {
-            # The host's own root/apex hostname - NOT covered by the wildcard above (a wildcard
-            # only matches names with something before it, never its own apex), and homepage.nix's
-            # `url = "${host.name}.${domain}"` deliberately doesn't go through the `global`/
-            # `globalHosts` path above either (that would produce `homepage.${domain}`, not this).
+          # The host's own root/apex hostname - NOT covered by the wildcard below (a wildcard only
+          # matches names with something before it, never its own apex), and homepage.nix's
+          # `url = "${host.name}.${domain}"` deliberately doesn't go through the `global`/
+          # `globalHosts` path above either (that would produce `homepage.${domain}`, not this).
+          // lib.optionalAttrs withRoot {
             "${prefix}${host.name}-root" = {
               inherit (host.dns-record) content type;
               name = "${host.name}.${domain}";
@@ -205,7 +306,8 @@
               ttl = 1800;
               zone_id = zone;
             };
-
+          }
+          // {
             "${prefix}${host.name}-wildcard" = {
               inherit (host.dns-record) content type;
               name = "*.${host.name}.${domain}";
@@ -225,6 +327,16 @@
         # nothing sensitive lands in this config or in Terraform state.
         provider.cloudflare = { };
 
+        # Forget, don't delete, the root CNAME Terraform declared before `dynamic-ipv4-record` (the
+        # service above) took that name over: that service turns this same record into its A record
+        # in place, so deleting it would delete the A record. Either order works: until the service
+        # converts it, the CNAMEs pointing here lead on through the old CNAME, as before. Remove
+        # this block once it's been applied; after that it matches nothing in state.
+        removed = lib.optional dynamicRoot {
+          from = "cloudflare_dns_record.current-${host.name}-root";
+          lifecycle.destroy = false;
+        };
+
         # Unlike Namecheap's setHosts (which replaces the entire zone in one call), each record
         # here is its own independent resource - Terraform only ever touches what's declared
         # below, so there's no OVERWRITE-style footgun for the rest of the zone.
@@ -232,6 +344,7 @@
           recordsFor {
             inherit (host) domain;
             prefix = "current-";
+            withRoot = !dynamicRoot;
             zone = host.cloudflare-zone-id;
           }
           // legacyRecords;
@@ -276,20 +389,102 @@
       reservedHostnames = [ "localhost" ];
     in
     {
-      checks.dns-global-uniqueness =
-        if collisions == { } then
-          pkgs.runCommand "dns-global-uniqueness-check" { } "touch $out"
-        else
-          throw ''
-            Two or more hosts serve the same public hostname - most likely two DIFFERENT hosts
-            both flag `global = true;` on a same-named service, which would create competing
-            Cloudflare DNS records for it:
-            ${lib.concatStringsSep "\n" (
-              lib.mapAttrsToList (
-                hostname: entries: "  ${hostname}: ${lib.concatStringsSep ", " (lib.unique (map (e: e.host) entries))}"
-              ) collisions
-            )}
-            Rename one of the services, or drop `global` from all but one host.
+      checks = {
+        dns-global-uniqueness =
+          if collisions == { } then
+            pkgs.runCommand "dns-global-uniqueness-check" { } "touch $out"
+          else
+            throw ''
+              Two or more hosts serve the same public hostname - most likely two DIFFERENT hosts
+              both flag `global = true;` on a same-named service, which would create competing
+              Cloudflare DNS records for it:
+              ${lib.concatStringsSep "\n" (
+                lib.mapAttrsToList (
+                  hostname: entries: "  ${hostname}: ${lib.concatStringsSep ", " (lib.unique (map (e: e.host) entries))}"
+                ) collisions
+              )}
+              Rename one of the services, or drop `global` from all but one host.
+            '';
+
+        # Runs the `dynamic-ipv4-record` script against a fake `curl` standing in for the IP lookups
+        # and Cloudflare's API, so a change that makes it write the wrong record fails here instead
+        # of on every public name.
+        dynamic-ipv4-record =
+          let
+            # Logs each call to $LOG ("<method> <url> auth=<yes|no>"), saves a write's body to $BODY,
+            # and answers a dns_records listing with $STATE. $IPIFY_DOWN and $CF_ERROR fail those.
+            fake-curl = pkgs.writeShellScriptBin "curl" ''
+              method=GET url= auth=no
+              while [ $# -gt 0 ]; do
+                case $1 in
+                  -X) method=$2; shift ;;
+                  -d) printf '%s' "$2" > "$BODY"; shift ;;
+                  -H) if [[ $2 == @* ]] && grep -qx 'Authorization: Bearer test-token' "''${2#@}"; then auth=yes; fi; shift ;;
+                  --data-urlencode | --max-time) shift ;;
+                  http*) url=$1 ;;
+                esac
+                shift
+              done
+              echo "$method $url auth=$auth" >> "$LOG"
+              case $url in
+                https://api.ipify.org) [ -z "''${IPIFY_DOWN:-}" ] || exit 7; echo 192.0.2.10 ;;
+                https://ipv4.icanhazip.com) echo 192.0.2.10 ;;
+                *) if [ -n "''${CF_ERROR:-}" ]; then echo '{"success":false}'; exit 22; fi
+                   if [ "$method" = GET ]; then cat "$STATE"; else echo '{"success":true}'; fi ;;
+              esac
+            '';
+            updater = dynamic-ipv4-record {
+              inherit pkgs;
+              curl = fake-curl;
+              name = "home.example.org";
+              zone = "zone1";
+            };
+          in
+          pkgs.runCommand "dynamic-ipv4-record-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
+            api=https://api.cloudflare.com/client/v4/zones/zone1/dns_records
+            export BODY=$PWD/body CREDENTIALS_DIRECTORY=$PWD LOG=$PWD/log STATE=$PWD/state
+            echo test-token > token
+
+            # run <case> <expected exit> <records at the name> [env...]
+            run() {
+              local case=$1 expected=$2
+              echo "{\"result\": $3}" > state
+              shift 3
+              : > log
+              rm -f body
+              rc=0
+              env "$@" ${lib.getExe updater} > out 2>&1 || rc=$?
+              if [ "$rc" != "$expected" ]; then
+                echo "$case: exited $rc, expected $expected"; cat out log; exit 1
+              fi
+              if grep -q 'auth=no' <(grep "^[A-Z]* $api" log); then
+                echo "$case: a Cloudflare call went without the token"; cat log; exit 1
+              fi
+            }
+            fail() { echo "$1"; cat out log; exit 1; }
+            writes() { grep -cE '^(PATCH|POST) ' log || true; }
+            wrote-a() { jq -e '.type == "A" and .content == "192.0.2.10" and .name == "home.example.org" and .proxied == false' body > /dev/null; }
+
+            run "CNAME" 0 '[{"id": "r1", "type": "CNAME", "content": "router.example.net"}]'
+            grep -qx "PATCH $api/r1 auth=yes" log && wrote-a || fail "CNAME: not PATCHed into the A record"
+
+            run "already right" 0 '[{"id": "r1", "type": "A", "content": "192.0.2.10"}]'
+            [ "$(writes)" = 0 ] || fail "already right: wrote anyway"
+
+            run "IP changed" 0 '[{"id": "r1", "type": "A", "content": "198.51.100.1"}]'
+            grep -qx "PATCH $api/r1 auth=yes" log && wrote-a || fail "IP changed: not PATCHed"
+
+            run "missing" 0 '[{"id": "t1", "type": "TXT", "content": "unrelated"}]'
+            grep -qx "POST $api auth=yes" log && wrote-a || fail "missing: not created"
+
+            run "ipify down" 0 '[{"id": "r1", "type": "A", "content": "192.0.2.10"}]' IPIFY_DOWN=1
+            grep -q 'icanhazip' log || fail "ipify down: no fallback"
+
+            run "Cloudflare error" 1 '[]' CF_ERROR=1
+            [ "$(writes)" = 0 ] || fail "Cloudflare error: wrote anyway"
+
+            touch $out
           '';
+      };
     };
 }

@@ -62,8 +62,9 @@
           # Public DNS for this hostname resolves off-box; on-box callers (immich.nix/nextcloud.nix/
           # seerr.nix's own OIDC config, and jellyfin.nix's Jellyfin Security - anything using `oidc` on a
           # `virtual-host`, see virtual-host.nix) hit it too and hairpin through the router - or
-          # worse, since this host's AAAA record points at an address that's simply unreachable from
-          # harmony, causing an on-box HTTP client that tries IPv6 first (confirmed for both the
+          # worse, as when this host's AAAA record still pointed at an address that's unreachable from
+          # harmony (dns.nix made the records IPv4-only since), causing an on-box HTTP client that
+          # tries IPv6 first (confirmed for both the
           # old Jellyfin SSO plugin's OIDC discovery fetch and, previously, coolwsd - see nextcloud.nix's
           # own identical `networking.hosts` comment) to hang for its full request timeout rather
           # than fail fast, instead of falling back to the working IPv4 path. Pinning to loopback
