@@ -1,4 +1,4 @@
-{ inputs, ... }: {
+{ lib, inputs, ... }: {
   # Tracks upstream's default branch (not a release tag), so `nix flake update
   # chart-manager-src` alone picks up new releases - no hand-maintained version/hash pin.
   flake-file.inputs.chart-manager-src = {
@@ -124,5 +124,18 @@
     # an ephemeral-root host without this. `preserve` (modules/aspects/my/preserve.nix) is inert
     # without my.preservation.
     preserve.users.${user.userName}.directories = [ ".config/chm" ];
+  };
+
+  workarounds.chart-manager-better-sqlite3 = {
+    body = ''
+      clone-hero-chart-manager now locks better-sqlite3 13 or later. Drop the `betterSqlite3Prebuilt`
+      swap in modules/aspects/my/chart-manager.nix.
+    '';
+
+    obsolete =
+      lib.versionAtLeast
+        (builtins.fromJSON (builtins.readFile "${inputs.chart-manager-src}/app/package-lock.json"))
+        .packages."node_modules/better-sqlite3".version
+        "13";
   };
 }

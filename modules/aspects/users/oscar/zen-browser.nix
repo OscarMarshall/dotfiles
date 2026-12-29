@@ -1,4 +1,9 @@
-{ my, ... }:
+{
+  lib,
+  inputs,
+  my,
+  ...
+}:
 let
   profileName = "default";
 in
@@ -74,5 +79,16 @@ in
     # The profile, at ~/.config/zen now that MOZ_LEGACY_PROFILES is cleared above. `preserve`
     # (modules/aspects/my/preserve.nix) is inert without my.preservation.
     preserve.users.${user.userName}.directories = [ ".config/zen" ];
+  };
+
+  workarounds.zen-legacy-profiles = {
+    body = ''
+      The zen-browser flake's wrapper no longer sets MOZ_LEGACY_PROFILES. Drop
+      `env.MOZ_LEGACY_PROFILES = ""` in modules/aspects/users/oscar/zen-browser.nix, after checking
+      Zen still uses ~/.config/zen.
+    '';
+
+    obsolete =
+      !lib.hasInfix "MOZ_LEGACY_PROFILES" (builtins.toJSON inputs.zen-browser.packages.x86_64-linux.twilight.makeWrapperArgs);
   };
 }

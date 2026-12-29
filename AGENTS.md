@@ -623,13 +623,18 @@ file can set one; the option is declared in `modules/workarounds.nix`, which doc
 to remove, and it sets at least one condition for "no longer needed" (evaluation fails otherwise):
 
 - `obsolete`: a boolean decided at evaluation (a version comparison, `options ? <name>` for an option that now exists).
-  Read upstream values from `inputs.nixpkgs.legacyPackages.x86_64-linux`, not a host's `pkgs`.
+  Read upstream values from `inputs.nixpkgs.legacyPackages.x86_64-linux`, not a host's `pkgs`. To see what an upstream
+  NixOS module does on its own, take the `stockNixos` module argument: `stockNixos [ <modules> ]` is the `config` of a
+  bare NixOS system with just those modules (podman.nix and home-assistant.nix use it).
 - `obsoleteIfCached`: a package that becomes obsolete once cache.nixos.org has it, i.e. Hydra builds it again. Pass the
   unpatched `inputs.nixpkgs.legacyPackages.x86_64-linux.<package>` so its store path is the one Hydra builds; costs one
   HTTP request, never a build. Use this for "nixpkgs' own build of X is broken".
 - `obsoleteIfBuilds`: a derivation that builds only once the workaround isn't needed (e.g. emacs.nix runs
   clojure-ts-mode against the stock tree-sitter-clojure grammar). CI builds it on every push to `main`, so keep it
   cheap.
+- `obsoleteIfClosed`: upstream issues or PRs (`github:<owner>/<repo>#<n>`, `gitlab:<host>/<project path>#<n>`) for a
+  runtime bug no build can see; obsolete once all of them are closed. Closed isn't released, so the `body` should say to
+  check the fix reached the version in use. An API error counts as not closed.
 
 The Test workflow's `workarounds` job (`Report obsolete workarounds`, push to `main` only) reads
 `nix eval --json .#workarounds.report` and opens one issue per obsolete workaround, titled `title` (default
@@ -639,7 +644,9 @@ Obsolete workarounds never fail a check: a required check that fails once upstre
 Dependabot bump until someone removes the workaround.
 
 AI agents can verify an entry with `nix eval --json .#workarounds.report` and `nix build .#workarounds.builds.<name>`
-(which should fail while the workaround is still needed).
+(which should fail while the workaround is still needed), and an `obsoleteIfClosed` ref's state with
+`claude-pass gh api repos/<owner>/<repo>/issues/<n> --jq .state`. Before adding one, check the workaround is still
+needed at all: several found in this repo turned out to be fixed upstream already, and were deleted instead.
 
 ### Working with the Remote Builder (my.headscale/my.tailscale/my.remote-builder)
 

@@ -1,3 +1,4 @@
+{ lib, stockNixos, ... }:
 let
   port = 8123;
 in
@@ -94,7 +95,6 @@ in
 
               enable = true;
               configDir = "/metalminds/home-assistant";
-
               # Authentik's own integration guide for Home Assistant
               # (integrations.goauthentik.io/miscellaneous/home-assistant) points at this - a real
               # OIDC login (config_flow-based, minimal core patching per its own README), not
@@ -102,20 +102,7 @@ in
               # built straight from upstream's own release tag, Tailwind CSS step included), so this
               # is just a customComponent + config block away, same shape as any other
               # `services.home-assistant.customComponents` entry.
-              #
-              # Two of its tests poke at the person integration's internal `hass.data` layout, which
-              # Home Assistant changed from a tuple to a `PersonData` dataclass. The public
-              # `person.async_create_person` the component itself calls is unchanged, so only skip
-              # those tests until upstream catches up.
-              customComponents = [
-                (pkgs.home-assistant-custom-components.auth_oidc.overridePythonAttrs (old: {
-                  disabledTests = (old.disabledTests or [ ]) ++ [
-                    "test_login_with_person_create"
-                    "test_login_without_person_create_does_not_create_person"
-                  ];
-                }))
-              ];
-
+              customComponents = [ pkgs.home-assistant-custom-components.auth_oidc ];
               # The recorder's Postgres driver (`recorder.db_url` above).
               extraPackages = ps: [ ps.psycopg2 ];
             };
@@ -224,4 +211,29 @@ in
         websockets = true;
       };
     };
+
+  workarounds.home-assistant-requires-postgresql = {
+    body = ''
+      NixOS's home-assistant module now requires Postgres itself. Drop the
+      `requires = [ "postgresql.target" ]` on `systemd.services.home-assistant` in
+      modules/aspects/my/home-assistant.nix.
+    '';
+
+    obsolete =
+      let
+        stock = stockNixos [
+          {
+            services = {
+              home-assistant = {
+                config.recorder.db_url = "postgresql://@/hass";
+                enable = true;
+              };
+
+              postgresql.enable = true;
+            };
+          }
+        ];
+      in
+      lib.any (lib.hasPrefix "postgresql.") stock.systemd.services.home-assistant.requires;
+  };
 }

@@ -1,4 +1,4 @@
-{
+{ config, lib, ... }: {
   my.qui =
     {
       global ? false,
@@ -94,4 +94,20 @@
         protected = true;
       };
     };
+
+  workarounds.qui-data-dir = {
+    body = ''
+      nixpkgs' `services.qui` module now has a data-directory option. Use it instead of the
+      `lib.mkForce` ExecStart/ExecStartPre/StateDirectory overrides in modules/aspects/my/qui.nix.
+    '';
+
+    obsolete = lib.any (
+      name:
+      lib.elem name [
+        "configDir"
+        "dataDir"
+        "stateDir"
+      ]
+    ) (lib.attrNames config.flake.nixosConfigurations.harmony.options.services.qui);
+  };
 }

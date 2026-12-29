@@ -188,4 +188,18 @@ in
       };
     };
   };
+
+  workarounds.rreading-glasses-self-hosted = {
+    body = ''
+      pennydreadful/bookshelf#179 and #180 (the community metadata instance's Hardcover rate limits)
+      are closed. Check the fix is in the Bookshelf image bookshelf.nix uses; if so, point
+      `METADATA_URL` back at the default and drop modules/aspects/my/rreading-glasses.nix (its
+      container, database and Hardcover key).
+    '';
+
+    obsoleteIfClosed = [
+      "github:pennydreadful/bookshelf#179"
+      "github:pennydreadful/bookshelf#180"
+    ];
+  };
 }

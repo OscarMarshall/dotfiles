@@ -134,6 +134,20 @@ jobs:
           report="$(.github/scripts/retry-transient nix eval --json .#workarounds.report)"
           reported="$(gh issue list --state all --limit 1000 --json title --jq '.[].title')"
           field() { jq -r --arg name "$1" ".[\$name].$2" <<< "$report"; }
+          # `open`/`opened` or `closed` for a `github:<owner>/<repo>#<n>` or `gitlab:<host>/<path>#<n>`
+          # ref; empty if the API call fails, which counts as not closed.
+          issue_state() {
+            local repo="${1%#*}" number="${1##*#}" host path
+            case "$repo" in
+              github:*) gh api "repos/${repo#github:}/issues/$number" --jq .state 2> /dev/null ;;
+              gitlab:*)
+                host="${repo#gitlab:}" && host="${host%%/*}"
+                path="${repo#"gitlab:$host/"}"
+                curl -sf "https://$host/api/v4/projects/$(jq -rn --arg p "$path" '$p | @uri')/issues/$number" \
+                  | jq -r .state
+                ;;
+            esac
+          }
           for name in $(jq -r 'keys[]' <<< "$report"); do
             title="$(field "$name" title)"
             if grep -qxF "$title" <<< "$reported"; then
@@ -150,6 +164,17 @@ jobs:
             if [ "$obsolete" != true ] && [ "$(field "$name" builds)" = true ] \
               && .github/scripts/retry-transient nix build --no-link ".#workarounds.builds.$name"; then
               obsolete=true
+            fi
+
+            closed="$(jq -r --arg name "$name" '.[$name].closed[]?' <<< "$report")"
+            if [ "$obsolete" != true ] && [ -n "$closed" ]; then
+              obsolete=true
+              for ref in $closed; do
+                if [ "$(issue_state "$ref")" != closed ]; then
+                  obsolete=false
+                  break
+                fi
+              done
             fi
 
             if [ "$obsolete" != true ]; then
