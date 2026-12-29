@@ -125,6 +125,14 @@
             locations."~* ^/startup(/|$)".extraConfig = "return 403;";
           };
         };
+
+        # The libraries below save artwork and NFOs next to the media (`save_local_metadata`), in
+        # Radarr's and Sonarr's group-writable `movies`/`shows` datasets: without these groups every
+        # save is refused ("Access to the path ... is denied").
+        users.users.jellyfin.extraGroups = [
+          "radarr"
+          "sonarr"
+        ];
       };
 
       secrets = {
