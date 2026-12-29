@@ -49,10 +49,16 @@
 
       nixos = { pkgs, ... }: {
         # UHD 770 (Raptor Lake iGPU, harmony's i9-13900K) - intel-media-driver (iHD) is Intel's
-        # recommended VAAPI driver for Broadwell and newer.
+        # recommended VAAPI driver for Broadwell and newer. intel-compute-runtime is its OpenCL
+        # runtime, which Jellyfin's HDR tone mapping on Intel VAAPI runs on: without it, transcoding
+        # HDR to SDR fails.
         hardware.graphics = {
           enable = true;
-          extraPackages = [ pkgs.intel-media-driver ];
+
+          extraPackages = with pkgs; [
+            intel-compute-runtime
+            intel-media-driver
+          ];
         };
 
         services = {
