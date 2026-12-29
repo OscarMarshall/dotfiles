@@ -172,6 +172,17 @@
       # https://nixos.org/manual/nixos/stable/options#opt-system.stateVersion .
       system.stateVersion = "25.05"; # Did you read the comment?
 
+      # A service stuck in a restart loop never becomes `failed`, so the failed-unit alerting never
+      # fires: on 2026-12-28 Authentik crash-looped for 16 hours on a port OpenCloud held (#1437).
+      # systemd's default limit (5 starts in 10s) misses any loop slower than that; this one gives
+      # up after 30 starts in 30 minutes. A fast-retrying service (5s, e.g. headscale, unpackerr)
+      # still gets about 3 minutes to wait out a slow dependency at boot. Units that set their own
+      # limit (postgresql, nginx, the Minecraft servers) keep it.
+      systemd.settings.Manager = {
+        DefaultStartLimitBurst = 30;
+        DefaultStartLimitIntervalSec = "30min";
+      };
+
       # Lets melaan/tensoon (my.remote-builder) and GitHub Actions (.github/workflows/
       # test.yml) offload builds here over SSH. `openssh.authorizedKeys.keys` is a listOf, so this
       # concatenates with oscar's personal login key from userAspect (oscar.nix) rather than
