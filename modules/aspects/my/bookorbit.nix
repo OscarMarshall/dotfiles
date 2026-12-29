@@ -31,6 +31,14 @@
           # App state: covers, the Book Dock import folder, caches. Its Postgres database (the
           # module's `createDatabaseLocally`, owned by a same-named role) lives in the shared
           # cluster, so `postgres` restores it with these files, from the same instant (backup.nix).
+          # The KEPUB copies of every book sent to a Kobo, and other converted downloads: BookOrbit
+          # regenerates both, so they live on the NVMe, out of snapshots and the offsite backup. Its
+          # path checks refuse a symlinked cache folder, but accept this bind mount.
+          cache = [
+            ".delivery-cache"
+            ".kepub-cache"
+          ];
+
           group = "bookorbit";
           name = "bookorbit";
           pool = "metalminds";
