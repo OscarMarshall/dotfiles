@@ -104,6 +104,8 @@ in
           # opt-in since den#694.
           den.batteries.mutual-provider
           my.fonts
+          # Fails evaluation when two services claim the same port (see my/listen-port.nix).
+          my.listen-port
           my.nix
           # pcscd for the YubiKey, so `agenix rekey` / `edit` (age-plugin-yubikey) work on any host.
           my.yubikey
