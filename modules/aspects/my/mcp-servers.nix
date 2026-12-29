@@ -1,4 +1,4 @@
-{
+{ inputs, ... }: {
   # context7 and mcp-nixos are genuinely shared: plain doc lookup with no secrets, and useful to
   # every MCP-integrated program (Claude Code, OpenCode, ...). Servers that are Claude-specific (or
   # need a secret) live in `my.claude` instead, under `programs.claude-code.mcpServers`.
@@ -25,5 +25,14 @@
         }/bin/mcp-nixos";
       };
     };
+  };
+
+  workarounds.mcp-nixos-fastmcp = {
+    body = ''
+      nixpkgs' own mcp-nixos builds again (Hydra has it), so fastmcp passes its tests. Use plain
+      `pkgs.mcp-nixos` in modules/aspects/my/mcp-servers.nix, and drop this entry.
+    '';
+
+    obsoleteIfCached = inputs.nixpkgs.legacyPackages.x86_64-linux.mcp-nixos;
   };
 }
