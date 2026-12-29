@@ -125,6 +125,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 
 - **Media**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Unpackerr, Autobrr, qui
 - **Documents**: Paperless-ngx, behind Authentik forward-auth
+- **Reading**: BookOrbit for ebooks, comics/manga and audiobooks, with Authentik SSO, Kobo sync, a KOReader plugin and
+  OPDS
 - **Downloads**: native qBittorrent confined with VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same
   VPN egress
 - **Gaming**: Minecraft servers
