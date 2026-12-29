@@ -85,7 +85,10 @@ in
           multimarkdown
 
           lix
-          nixd
+          # nixd 2.9.4 doesn't compile against LLVM 22+ (llvm::cl::ParseCommandLineOptions gained a
+          # `vfs::FileSystem*` argument where nixd passes its env-var name). Drop the override once
+          # nixpkgs' own nixd builds again.
+          (nixd.override { llvmPackages = llvmPackages_21; })
           nixfmt
 
           js-beautify
