@@ -1,3 +1,6 @@
+let
+  harmony-root = "harmony.silverlight.nexus";
+in
 {
   den = {
     hosts.x86_64-linux = {
@@ -9,13 +12,23 @@
 
         # DNS-as-code (modules/aspects/my/dns.nix) reads this for every DNS record this host
         # produces - its `*.harmony.silverlight.nexus` wildcard and every canonicalized service's
-        # global alias alike. Points at the router's dynamic-DNS hostname rather than a static IP,
-        # so there's no TF_VAR_harmony_ipv4 to keep up to date by hand.
+        # global alias alike. A CNAME to `dynamic-ipv4-record` below rather than a static IP, so
+        # there's no TF_VAR_harmony_ipv4 to keep up to date by hand.
         dns-record = {
-          content = "home-dcgmhnhtnd.dynamic-m.com";
+          content = harmony-root;
           type = "CNAME";
         };
 
+        # An A record (IPv4 only, no AAAA) that harmony keeps pointed at its own public IPv4 with
+        # the `dynamic-ipv4-record` service (modules/aspects/my/dns.nix); Terraform doesn't manage
+        # it. It replaces a
+        # CNAME to the Meraki's dynamic-DNS name (home-dcgmhnhtnd.dynamic-m.com), which also
+        # resolves to the Meraki's OWN IPv6 address - and port forwarding is IPv4-only, so HTTPS
+        # there timed out. Browsers fell back to IPv4; clients that don't (the Dawarich Android app)
+        # just failed. It's the host's own root name, so it also serves homepage.nix's landing page,
+        # and Terraform skips its usual root CNAME (dns.nix). The `*.harmony` wildcard never matches
+        # its own base name, so the record going missing can't make the wildcard a CNAME loop.
+        dynamic-ipv4-record = harmony-root;
         # Router-as-code (modules/aspects/my/meraki.nix) reads this to target every inbound
         # port-forwarding rule this host requests (via the `port-forward` attribute) at harmony itself
         # on the Meraki MX's LAN. A static/DHCP-reserved address on the Meraki network.

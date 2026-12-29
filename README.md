@@ -74,10 +74,15 @@ Each aspect can provide configuration for different targets using these classes:
 
 Data one aspect produces for others to consume (rather than NixOS or Home Manager config) is declared as a Den attribute
 (`den.attributes.<name>`, formerly "quirks"): e.g. `virtual-host` (nginx/Homepage/DNS/Authentik), `dataset` (ZFS, Samba,
-backups), `port-forward` (Meraki), `torrent-client`, `vpn-confinement` and `preserve`. Each is declared, with its record
-shape documented, in its own file under `modules/aspects/my/`. Most are typed (`den.attributes.<name>.type`), so a
-misspelt field or a wrong value fails in the aspect that emitted it; `dataset` and `virtual-host` use `attributeRecord`
-(`modules/attribute-record.nix`), which keeps unset optional fields absent for readers that test them with `?`.
+backups), `port-forward` (Meraki), `listen-port` (port collision check), `torrent-client`, `vpn-confinement` and
+`preserve`. Each is declared, with its record shape documented, in its own file under `modules/aspects/my/`. Most are
+typed (`den.attributes.<name>.type`), so a misspelt field or a wrong value fails in the aspect that emitted it;
+`dataset` and `virtual-host` use `attributeRecord` (`modules/attribute-record.nix`), which keeps unset optional fields
+absent for readers that test them with `?`.
+
+Evaluation fails when two services claim the same port (`my.listen-port`, on every host): it reads the ports in
+`virtual-host` and `port-forward` records, and `listen-port` entries for the ones a service picks by itself (an internal
+API, a metrics server). Declare those too when adding a service; the check only knows declared ports.
 
 ### Host Aspects
 
@@ -120,6 +125,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 
 - **Media**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Unpackerr, Autobrr, qui
 - **Documents**: Paperless-ngx, behind Authentik forward-auth
+- **Reading**: BookOrbit for ebooks, comics/manga and audiobooks, with Authentik SSO, Kobo sync, a KOReader plugin and
+  OPDS
 - **Downloads**: native qBittorrent confined with VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same
   VPN egress
 - **Gaming**: Minecraft servers
@@ -208,6 +215,12 @@ Some live services aren't configured through Nix directly, but through their own
 wiring, DNS records, the Meraki router. These are managed as Terraform/OpenTofu config instead, generated from Nix via
 [terranix](https://terranix.org) (see `modules/terranix.nix`). Any aspect can contribute resources by declaring a
 `terranix` field, the same way it would declare `nixos`/`homeManager`.
+
+Every public DNS record for a host is a CNAME to its `dynamic-ipv4-record` (`modules/den.nix`), an IPv4-only A record
+the host keeps pointed at its public IPv4 itself with its `dynamic-ipv4-record` service (`modules/aspects/my/dns.nix`);
+Terraform doesn't manage that one. Not a CNAME to the Meraki's dynamic-DNS name: that also resolves to the router's own
+IPv6 address, where nothing serves HTTPS (port forwarding is IPv4-only), and clients that don't fall back to IPv4 failed
+there.
 
 Each host that uses this gets its own `nix run .#<host>-tf*` commands (currently only `harmony-tf`):
 
@@ -334,8 +347,12 @@ GitHub automation:
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
 - qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
-  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
-  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one, its
+  `workarounds.qbittorrent-pin` entry opens a GitHub issue (one per version pair) on the next push to `main`.
+- Every workaround for something upstream (a pin, an override, a patch) declares a `workarounds.<name>` entry
+  (`modules/workarounds.nix`) saying how to tell it's no longer needed; the Test workflow opens one GitHub issue per
+  obsolete workaround after each push to `main`, so an update that makes one unnecessary still merges but doesn't go
+  unnoticed.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR; mod-only bumps
   auto-merge, Minecraft version upgrades are labelled `minecraft-game-version` and wait for review.
 - The Test workflow retries a `nix` command that failed on a transient network error (e.g. Codeberg returning 502/504

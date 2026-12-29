@@ -149,7 +149,12 @@
                             auth_request_set $authentik_email $upstream_http_x_authentik_email;
                             auth_request_set $authentik_name $upstream_http_x_authentik_name;
                             auth_request_set $authentik_uid $upstream_http_x_authentik_uid;
-
+                          ''
+                          # Only where there's a backend to pass them to: a `proxy_set_header` here
+                          # replaces every inherited one, which recommendedProxySettings re-adds only
+                          # for a location with proxyPass - so on a static `protected` site (docs.nix)
+                          # these would be dead config gixy rejects (proxy_set_header_redefinition).
+                          + lib.optionalString (vh.protected or false && vh ? port) ''
                             proxy_set_header X-authentik-username $authentik_username;
                             proxy_set_header X-authentik-groups $authentik_groups;
                             proxy_set_header X-authentik-email $authentik_email;

@@ -28,8 +28,11 @@
       stateDir = "/metalminds/opencloud";
       url = "opencloud.${host.name}.${host.domain}";
       # The collaboration service's WOPI server, which Collabora calls back server-side - so
-      # loopback, unlike the browser-facing URLs.
-      wopiPort = 9300;
+      # loopback, unlike the browser-facing URLs. Not OpenCloud's default 9300: Authentik's metrics
+      # server binds [::]:9300, and whichever started first left the other crash-looping (Authentik,
+      # for 16 hours after the 2026-12-28 reboot). OpenCloud's own collaboration ports are 9300,
+      # 9301 (gRPC) and 9304 (debug).
+      wopiPort = 9310;
     in
     {
       dataset = {
@@ -44,6 +47,23 @@
 
         user = "opencloud";
       };
+
+      # Its services' internal APIs, gRPC and debug servers, all on its built-in defaults: 9100-9299,
+      # plus the collaboration service's gRPC (9301), debug (9304) and WOPI (`wopiPort`) servers.
+      listen-port =
+        map
+          (port: {
+            inherit port;
+            name = "opencloud";
+          })
+          (
+            builtins.genList (i: 9100 + i) 200
+            ++ [
+              9301
+              9304
+              wopiPort
+            ]
+          );
 
       nixos =
         { config, pkgs, ... }:

@@ -102,16 +102,16 @@ jobs:
       - name: Build tensoon
         run: .github/scripts/retry-transient nix build .#nixosConfigurations.tensoon.config.system.build.toplevel
 
-  # A pinned package's "nixpkgs has moved on" warning (e.g. qbittorrent.nix's) is only a Nix
-  # evaluation warning: it never fails a build, so a Dependabot nixpkgs bump still auto-merges and
-  # harmony's auto-upgrade logs it where nobody looks. Turn it into a GitHub issue (which emails the
-  # owner) instead, once per open issue. Its own job so only this gets `issues: write`, not the
-  # build job that runs PR code.
-  pinned-package-warnings:
-    name: Report pinned-package warnings
+  # Opens a GitHub issue (which emails the owner) for each `workarounds.<name>` that's no longer
+  # needed - see modules/workarounds.nix for how to declare one. Obsolete workarounds never fail a
+  # build, so a Dependabot bump that makes one obsolete still auto-merges; this is how it gets
+  # noticed. Its own job so only this gets `issues: write`, not the build job that runs PR code.
+  workarounds:
+    name: Report obsolete workarounds
     if: github.event_name == 'push'
     needs: build-linux
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: write
@@ -124,24 +124,63 @@ jobs:
           extra_nix_config: |
             accept-flake-config = true
 
-      # One issue per (pinned, upstream) version pair, deduped across open AND closed issues:
-      # closing it acknowledges that version without being re-asked on every push, and the next
-      # upstream version still opens a new one.
-      - name: Open an issue for a newer qBittorrent in nixpkgs
+      # One issue per title, deduped across open AND closed issues: closing one acknowledges it
+      # without being re-asked on every push. A title already reported isn't checked again, so its
+      # `obsoleteIfBuilds` derivation isn't rebuilt either.
+      - name: Open an issue for each obsolete workaround
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          warning="$(.github/scripts/retry-transient nix eval --json .#nixosConfigurations.harmony.config.warnings \
-            | jq -r '.[] | select(test("qbittorrent-nox is pinned"))')"
-          if [ -z "$warning" ]; then
-            exit 0
-          fi
-          title="$(printf '%s\n' "$warning" | head -n 1 | sed 's/\. .*//')"
-          if gh issue list --state all --limit 1000 --json title --jq '.[].title' | grep -qxF "$title"; then
-            echo "Already reported: $title"
-            exit 0
-          fi
-          gh issue create --title "$title" --body "$warning
+          report="$(.github/scripts/retry-transient nix eval --json .#workarounds.report)"
+          reported="$(gh issue list --state all --limit 1000 --json title --jq '.[].title')"
+          field() { jq -r --arg name "$1" ".[\$name].$2" <<< "$report"; }
+          # `open`/`opened` or `closed` for a `github:<owner>/<repo>#<n>` or `gitlab:<host>/<path>#<n>`
+          # ref; empty if the API call fails, which counts as not closed.
+          issue_state() {
+            local repo="${1%#*}" number="${1##*#}" host path
+            case "$repo" in
+              github:*) gh api "repos/${repo#github:}/issues/$number" --jq .state 2> /dev/null ;;
+              gitlab:*)
+                host="${repo#gitlab:}" && host="${host%%/*}"
+                path="${repo#"gitlab:$host/"}"
+                curl -sf "https://$host/api/v4/projects/$(jq -rn --arg p "$path" '$p | @uri')/issues/$number" \
+                  | jq -r .state
+                ;;
+            esac
+          }
+          for name in $(jq -r 'keys[]' <<< "$report"); do
+            title="$(field "$name" title)"
+            if grep -qxF "$title" <<< "$reported"; then
+              echo "$name: already reported"
+              continue
+            fi
 
-          Found by the Test workflow on $GITHUB_SHA. harmony stays on the pinned version until the
-          nixpkgs-qbittorrent pin and \`pinnedVersion\` in modules/aspects/my/qbittorrent.nix are bumped."
+            obsolete="$(field "$name" obsolete)"
+            cached="$(field "$name" cached)"
+            if [ "$obsolete" != true ] && [ "$cached" != null ] \
+              && curl -sfI "https://cache.nixos.org/$(basename "$cached" | cut -c1-32).narinfo" > /dev/null; then
+              obsolete=true
+            fi
+            if [ "$obsolete" != true ] && [ "$(field "$name" builds)" = true ] \
+              && .github/scripts/retry-transient nix build --no-link ".#workarounds.builds.$name"; then
+              obsolete=true
+            fi
+
+            closed="$(jq -r --arg name "$name" '.[$name].closed[]?' <<< "$report")"
+            if [ "$obsolete" != true ] && [ -n "$closed" ]; then
+              obsolete=true
+              for ref in $closed; do
+                if [ "$(issue_state "$ref")" != closed ]; then
+                  obsolete=false
+                  break
+                fi
+              done
+            fi
+
+            if [ "$obsolete" != true ]; then
+              echo "$name: still needed"
+              continue
+            fi
+            gh issue create --title "$title" --body "$(field "$name" body)
+          Found by the Test workflow on $GITHUB_SHA: \`workarounds.$name\` (see modules/workarounds.nix)."
+          done

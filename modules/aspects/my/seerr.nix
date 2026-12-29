@@ -3,10 +3,6 @@ let
   port = 5055;
 in
 {
-  # Seerr has no released OIDC support yet (seerr-team/seerr#2715 is still open). Build from
-  # michaelhthomas's PR branch until it lands in a release, then drop this input and the override
-  # below. Tracks the branch (not a rev), so Dependabot's flake.lock bumps follow it - only
-  # `pnpmDeps`'s hash below still needs a hand refresh when a bump touches `pnpm-lock.yaml`.
   flake-file.inputs.seerr-oidc-src = {
     url = "github:michaelhthomas/seerr/feat/oidc-login-basic";
     flake = false;
@@ -315,4 +311,31 @@ in
         };
       };
     };
+
+  # Seerr has no released OIDC support yet (seerr-team/seerr#2715 is still open). Build from
+  # michaelhthomas's PR branch until it lands in a release, then drop this input and the override
+  # below. Tracks the branch (not a rev), so Dependabot's flake.lock bumps follow it - only
+  # `pnpmDeps`'s hash below still needs a hand refresh when a bump touches `pnpm-lock.yaml`.
+  # Builds once nixpkgs' own Seerr source has OIDC at all (none of its server code mentions it
+  # today), i.e. a release has shipped seerr-team/seerr#2715 or another take on it.
+  workarounds.seerr-oidc-branch = {
+    body = ''
+      nixpkgs' Seerr source now has OIDC code. Check the release supports what `configureOidc` in
+      modules/aspects/my/seerr.nix writes, then drop the `seerr-oidc-src` input and the `src`,
+      `version` and `pnpmDeps` overrides (keep seerr-oidc-admin-groups.patch if it still applies and
+      upstream still has no group-to-admin mapping).
+    '';
+
+    obsoleteIfBuilds =
+      let
+        pkgs = inputs.nixpkgs.legacyPackages.x86_64-linux;
+      in
+      pkgs.runCommand "seerr-upstream-oidc" { } ''
+        if ! grep -rqil oidc ${pkgs.seerr.src}/server; then
+          echo "nixpkgs' Seerr has no OIDC code yet." >&2
+          exit 1
+        fi
+        touch $out
+      '';
+  };
 }

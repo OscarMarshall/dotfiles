@@ -15,6 +15,10 @@
         bucket = "coppermind-harmony";
       })
       (beszel { administrators = [ "oscar" ]; })
+      (bookorbit {
+        administrators = [ "oscar" ];
+        global = true;
+      })
       (bookshelf-audiobooks { })
       (bookshelf-ebooks { })
       # Default latest-lto: the most-used variant, with both kernel and ZFS module in the upstream binary cache. Not

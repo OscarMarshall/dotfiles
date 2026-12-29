@@ -30,6 +30,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
   - **`git-hooks.nix`**: Pre-commit hooks configuration
   - **`treefmt-nix.nix`**: Code formatting configuration
   - **`vm.nix`**: VM-related flake outputs
+  - **`workarounds.nix`**: Declares `workarounds.<name>` (see "Working with Workarounds" below), which the Test workflow
+    turns into GitHub issues once a workaround is no longer needed
   - **`aspects/`**: Den aspects organized by category
     - **`defaults.nix`**: Default includes for all hosts/users (host-user routing, home-manager, user creation, etc.);
       forwards `secrets` → `age.secrets` on all platforms, and (via `den.batteries.host-aspects`) projects `homeManager`
@@ -45,7 +47,8 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - Core: boot.nix, locale.nix, nix.nix, fonts.nix
       - Services: nginx.nix, minecraft-servers.nix, paperless.nix, plex.nix, jellyfin.nix, prowlarr.nix,
         qbittorrent.nix, radarr.nix, sonarr.nix, unpackerr.nix, home-assistant.nix, mousehole.nix, opencloud.nix (trial
-        Nextcloud replacement; `virtual-host.oidc.public` gives it a public PKCE client)
+        Nextcloud replacement; `virtual-host.oidc.public` gives it a public PKCE client), bookorbit.nix
+        (ebook/comic/audiobook reader with Kobo/KOReader sync)
       - Containers: profilarr.nix
       - Desktop: gnome.nix, pipewire.nix, steam.nix, discord.nix, ghostty.nix, nextcloud-client.nix (sync client),
         office.nix (LibreOffice + file-type defaults), umbriel.nix (wlroots/SceneFX compositor), noctalia.nix (Wayland
@@ -55,8 +58,9 @@ This repository uses a Den-based architecture with flake-parts and import-tree f
       - AI coding agents: claude.nix (Claude Code), opencode.nix (OpenCode), mcp-servers.nix (MCP servers shared via
         `programs.mcp`)
       - Infrastructure: zfs.nix, samba.nix, lm-sensors.nix, networkmanager.nix, secrets.nix, vpn-confinement.nix,
-        backup.nix (offsite backups - see "Working with Offsite Backups" below), disko.nix, preservation.nix (ephemeral
-        root + `/persist` bind mounts), yubikey.nix (pcscd for the PIV/age-plugin-yubikey smartcard interface)
+        listen-port.nix (fails evaluation when two services claim the same port), backup.nix (offsite backups - see
+        "Working with Offsite Backups" below), disko.nix, preservation.nix (ephemeral root + `/persist` bind mounts),
+        yubikey.nix (pcscd for the PIV/age-plugin-yubikey smartcard interface)
       - Remote building: headscale.nix (self-hosted Tailscale coordination server with Authentik login, harmony only),
         headplane.nix (Headscale web UI behind Authentik forward-auth, harmony only), tailscale.nix (joins a host to
         that tailnet via a one-time Authentik login), remote-builder.nix (offloads builds to another tailnet host over
@@ -146,6 +150,9 @@ Use direct context flag checks in aspect code (hosted users or standalone homes)
 The **harmony** server (x86_64-linux) runs:
 
 - **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
+- **Reading**: BookOrbit (`my.bookorbit`) for ebooks, comics/manga and audiobooks, with Kobo sync, a KOReader plugin and
+  OPDS. Its own `comics` dataset (Samba) plus Bookshelf's `books` library read-only; its OIDC settings live in its
+  database, so the generated client secret is pasted into its admin UI once
 - **Downloads**: native qBittorrent under VPN-Confinement, Mousehole keeping MAM's seen-IP in sync with the same VPN
   egress
 - **Minecraft**: Multiple servers via nix-minecraft
@@ -198,8 +205,12 @@ the system type:
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
 - Renovate is kept only for Docker image updates referenced from Nix files.
 - qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
-  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one,
-  evaluation warns and the Test workflow opens a GitHub issue (one per version pair) on the next push to `main`.
+  `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one, its
+  `workarounds.qbittorrent-pin` entry opens a GitHub issue (one per version pair) on the next push to `main`.
+- Every workaround for something upstream (a pin, an override, a patch) declares a `workarounds.<name>` entry
+  (`modules/workarounds.nix`) saying how to tell it's no longer needed; the Test workflow opens one GitHub issue per
+  obsolete workaround after each push to `main`, so an update that makes one unnecessary still merges but doesn't go
+  unnoticed.
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR (mod-only bumps
   auto-merge; Minecraft upgrades are labelled `minecraft-game-version` and wait for review).
 - **Update Minecraft mods**: `nix run .#update-minecraft-mods` (see "Working with Minecraft Mods" below)
@@ -291,6 +302,11 @@ once.
 
 ### Configuration Patterns
 
+- **Ports**: `my.listen-port` (on every host) fails evaluation when two services claim the same port. It reads
+  `virtual-host` ports proxied on loopback (not ones with an `upstreamHost`, like a VPN namespace's), `port-forward`
+  ports and `listen-port` entries. A service that listens on ports no `virtual-host` names (an internal API, a metrics
+  server, a range of defaults) emits `listen-port` entries for them, as authentik.nix and opencloud.nix do: the check
+  only knows declared ports, and a clash otherwise shows up as one service crash-looping after a reboot
 - **Failed units**: on harmony, every service that ends up `failed` posts "<host>: <unit> failed (<result>)" to Discord
   (`notify-failure@`, in beszel.nix, through a host-wide `OnFailure=` drop-in), since Beszel has no alert for failed
   services. harmony also gives up on a unit after 30 starts in 30 minutes (harmony.nix), so a crash loop ends as
@@ -449,6 +465,12 @@ Some live services aren't configured through Nix directly, but through their own
 wiring, DNS records, the Meraki router. These are managed as Terraform/OpenTofu config generated from Nix via
 [terranix](https://terranix.org) (`modules/terranix.nix`). Any aspect can contribute resources by declaring a `terranix`
 field, merged per-host the same way `nixos`/`homeManager` are.
+
+Every public DNS record for a host is a CNAME to its `dynamic-ipv4-record` (`modules/den.nix`), an IPv4-only A record
+the host keeps pointed at its public IPv4 itself with its `dynamic-ipv4-record` service (`modules/aspects/my/dns.nix`);
+Terraform doesn't manage that one. Not a CNAME to the Meraki's dynamic-DNS name: that also resolves to the router's own
+IPv6 address, where nothing serves HTTPS (port forwarding is IPv4-only), and clients that don't fall back to IPv4 failed
+there.
 
 Each host that uses this gets its own `nix run .#<host>-tf*` commands (currently only `harmony-tf`) - `.plan`,
 `.destroy`, `nix develop .#<host>-tf` for a shell with `opentofu`, `nix build .#<host>-tf.config` to inspect the
@@ -613,6 +635,39 @@ nix-minecraft bump can't move a world onto a Minecraft version its mods don't su
 - AI agents can run the updater and verify with
   `nix build .#nixosConfigurations.harmony.config.services.minecraft-servers.servers.<world>.{symlinks.mods,package}`;
   whether the server actually starts is only visible on harmony (`logs/latest.log` in the world's directory).
+
+### Working with Workarounds
+
+Anything that exists only because something upstream is broken, missing or not yet allowed - a pinned package, a package
+override, a patch, a copy of a unit upstream doesn't ship yet - gets a `workarounds.<name>` entry next to it (any module
+file can set one; the option is declared in `modules/workarounds.nix`, which documents the shape). Its `body` says what
+to remove, and it sets at least one condition for "no longer needed" (evaluation fails otherwise):
+
+- `obsolete`: a boolean decided at evaluation (a version comparison, `options ? <name>` for an option that now exists).
+  Read upstream values from `inputs.nixpkgs.legacyPackages.x86_64-linux`, not a host's `pkgs`. To see what an upstream
+  NixOS module does on its own, take the `stockNixos` module argument: `stockNixos [ <modules> ]` is the `config` of a
+  bare NixOS system with just those modules (podman.nix and home-assistant.nix use it).
+- `obsoleteIfCached`: a package that becomes obsolete once cache.nixos.org has it, i.e. Hydra builds it again. Pass the
+  unpatched `inputs.nixpkgs.legacyPackages.x86_64-linux.<package>` so its store path is the one Hydra builds; costs one
+  HTTP request, never a build. Use this for "nixpkgs' own build of X is broken".
+- `obsoleteIfBuilds`: a derivation that builds only once the workaround isn't needed (e.g. emacs.nix runs
+  clojure-ts-mode against the stock tree-sitter-clojure grammar). CI builds it on every push to `main`, so keep it
+  cheap.
+- `obsoleteIfClosed`: upstream issues or PRs (`github:<owner>/<repo>#<n>`, `gitlab:<host>/<project path>#<n>`) for a
+  runtime bug no build can see; obsolete once all of them are closed. Closed isn't released, so the `body` should say to
+  check the fix reached the version in use. An API error counts as not closed.
+
+The Test workflow's `workarounds` job (`Report obsolete workarounds`, push to `main` only) reads
+`nix eval --json .#workarounds.report` and opens one issue per obsolete workaround, titled `title` (default
+`Workaround no longer needed: <name>`). It skips any title an open or closed issue already has, so closing an issue
+acknowledges it for good; put a version in the title (as `qbittorrent-pin` does) to be asked again when it changes.
+Obsolete workarounds never fail a check: a required check that fails once upstream catches up would block every
+Dependabot bump until someone removes the workaround.
+
+AI agents can verify an entry with `nix eval --json .#workarounds.report` and `nix build .#workarounds.builds.<name>`
+(which should fail while the workaround is still needed), and an `obsoleteIfClosed` ref's state with
+`claude-pass gh api repos/<owner>/<repo>/issues/<n> --jq .state`. Before adding one, check the workaround is still
+needed at all: several found in this repo turned out to be fixed upstream already, and were deleted instead.
 
 ### Working with the Remote Builder (my.headscale/my.tailscale/my.remote-builder)
 

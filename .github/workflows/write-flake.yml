@@ -19,8 +19,7 @@ jobs:
           ref: ${{ github.head_ref || github.ref }}
           token: ${{ secrets.PAT || github.token }}
 
-      # accept-flake-config: the flake's nixConfig enables Lix's `flake-self-attrs`, without which
-      # evaluating (and locking) the Umbriel input fails - see modules/aspects/my/nix.nix.
+      # accept-flake-config: picks up the flake's nixConfig substituters (modules/aspects/my/nix.nix).
       - name: Install Lix
         uses: samueldr/lix-gha-installer-action@a0fee77b2a98bb7c5c0ed7ae6d6ad4903dbdad0d # v2026-06-15
         with:
