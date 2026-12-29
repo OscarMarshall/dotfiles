@@ -7,6 +7,7 @@
     { host, ... }:
     let
       dataDir = "/metalminds/romm";
+      igirDir = "${dataDir}/igir";
 
       # Like storyteller.nix's own `url`, `global` SWITCHES the served hostname rather than adding an
       # alias next to it. RomM takes exactly one `OIDC_REDIRECT_URI` (below), and its OIDC state
@@ -27,9 +28,11 @@
         # and `cache/` are
         # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
         # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
+        # `igir/` too: its inbox is ROMs on their way into `library/`, its DATs are downloads.
         backup.exclude = [
           "${dataDir}/cache"
           "${dataDir}/library"
+          igirDir
         ];
 
         group = "romm";
@@ -41,6 +44,7 @@
 
         units = [
           "romm"
+          "romm-igir"
           "romm-scan-worker"
           "romm-scheduler"
           "romm-streaming-worker"
@@ -130,13 +134,71 @@
         };
 
         systemd = {
-          # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh dataset
-          # its subdirectories don't exist yet - and the watcher fails outright without `library/`.
-          # Recreate them as RomM itself, after zfs.nix has created and chowned the dataset (`units`
-          # above).
-          services.romm.preStart = lib.mkBefore ''
-            mkdir -p ${dataDir}/{assets,cache,config,library,resources}
-          '';
+          services = {
+            # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh dataset
+            # its subdirectories don't exist yet - and the watcher fails outright without `library/`.
+            # Recreate them as RomM itself, after zfs.nix has created and chowned the dataset (`units`
+            # above).
+            romm.preStart = lib.mkBefore ''
+              mkdir -p ${dataDir}/{assets,cache,config,library,resources} ${igirDir}/{dats,inbox}
+            '';
+
+            # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
+            # `igir/inbox/` and No-Intro/Redump DATs (the .dat files or their zips) into `igir/dats/`,
+            # both over the Samba share, then `sudo systemctl start romm-igir`. Every ROM whose
+            # checksum matches a retail DAT entry is renamed, extracted and moved into
+            # `library/roms/<RomM platform>/`, where RomM's watcher picks it up; the rest stay in the
+            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`. Started by
+            # hand, not on a path unit: a ROM still being copied in over Samba would fail its checksum
+            # and be left behind, with nothing to trigger a second look.
+            romm-igir = {
+              description = "Sort verified ROMs from the Igir inbox into RomM's library";
+              path = [ pkgs.igir ];
+
+              script = ''
+                mkdir -p ${igirDir}/{dats,inbox,reports,tmp}
+
+                if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
+                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first." >&2
+                  exit 1
+                fi
+
+                # igir fails outright on an empty input directory.
+                if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
+                  echo "Nothing in ${igirDir}/inbox to sort."
+                  exit 0
+                fi
+
+                igir move extract test report \
+                  --dat ${igirDir}/dats/ \
+                  --input ${igirDir}/inbox/ \
+                  --output '${dataDir}/library/roms/{romm}/' \
+                  --input-checksum-quick false \
+                  --input-checksum-min CRC32 \
+                  --input-checksum-max SHA256 \
+                  --only-retail \
+                  --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv' \
+                  --temp-dir ${igirDir}/tmp \
+                  --cache-path "$CACHE_DIRECTORY/igir.cache"
+              '';
+
+              serviceConfig = {
+                CacheDirectory = "romm-igir";
+                Group = "romm";
+                IOSchedulingClass = "idle";
+                Nice = 19;
+                PrivateTmp = true;
+                ProtectHome = true;
+                ProtectSystem = "strict";
+                ReadWritePaths = [ dataDir ];
+                Type = "oneshot";
+                # Group-writable, like the rest of the dataset, so Samba writers can still rename or
+                # delete what it sorts.
+                UMask = "0002";
+                User = "romm";
+              };
+            };
+          };
 
           # The module pins `library/` to 0750, which leaves Samba writers (administrators, via the
           # `romm` group below) read-only - zfs.nix's own `chmod g+rwX` would be undone by tmpfiles
