@@ -692,6 +692,12 @@ connecting, not the interactive user), can resolve.
   on it. Headscale names OIDC users separately from CLI-made ones (its unique index on `name` only covers users without
   a `provider_identifier`), so an Authentik login creates its own user even when a CLI user of the same name exists.
 
+**Direct connections and SSH aliases**: `my.tailscale` pins tailscaled to UDP 41641, opens it in each host's firewall
+and requests a `port-forward` for it (applied only on harmony's Meraki), so a peer behind hard NAT (`tailscale netcheck`
+reports `MappingVariesByDestIP: true`) can still reach harmony directly; without it every packet went through a DERP
+relay (`tailscale ping harmony` says which path it took). `my.ssh-client`'s per-host `ssh <host>` aliases point at
+`<host>.ts.<domain>` rather than a LAN IP, so they work off the LAN too.
+
 harmony is the exception: it hosts Headscale, so `headscale-self-join` (`headscale.nix`) creates the CLI `oscar` user if
 missing, mints a single-use 5-minute preauth key, and runs `tailscale up` with it whenever tailscaled reports
 `NeedsLogin` - no human step.

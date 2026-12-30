@@ -1,15 +1,17 @@
-# Hosts that declare a `lan-ip` (see modules/den.nix) get a same-named SSH alias for free, but only
-# for whoever has an account there under the same den aspect as whoever's applying this config -
-# i.e. the same person, matched by aspect identity rather than by username, since the username on
-# each side can differ. `ssh harmony` then
-# resolves to that host's LAN IP and logs in as whatever that matching account is actually named.
+# Every den host gets a same-named SSH alias for free, but only for whoever has an account there
+# under the same den aspect as whoever's applying this config - i.e. the same person, matched by
+# aspect identity rather than by username, since the username on each side can differ. `ssh harmony`
+# then connects to that host's tailnet (MagicDNS) name, `harmony.ts.<domain>` (my.headscale's
+# `base_domain`; every host joins it via my.tailscale), and logs in as whatever that matching
+# account is actually named. The tailnet name works on the LAN and away from it alike (Tailscale
+# goes direct over the LAN when both ends are there), unlike a LAN IP, which only works at home.
+# The full name, not the bare host name, so it doesn't depend on `--accept-dns`'s search domain.
 { config, lib, ... }:
 let
-  lanHosts = lib.pipe config.den.hosts [
+  hosts = lib.pipe config.den.hosts [
     builtins.attrValues
     (map builtins.attrValues)
     lib.flatten
-    (builtins.filter (host: host ? lan-ip))
   ];
 in
 {
@@ -29,11 +31,11 @@ in
           inherit (host) name;
 
           value = {
-            HostName = host.lan-ip;
+            HostName = "${host.name}.ts.${host.domain}";
             User = matchingUser.userName;
           };
         }
-      ) lanHosts;
+      ) hosts;
       aspect = user.aspect or home.aspect or null;
     in
     {
