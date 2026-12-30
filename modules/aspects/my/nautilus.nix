@@ -83,9 +83,19 @@ in
     # at are preserved above. createDirectories stays on as a fallback for the first boot
     # / a disabled-preservation config - mkdir -p over the existing bind mounts is a
     # no-op.
-    homeManager.xdg.userDirs = {
-      enable = true;
-      createDirectories = true;
+    homeManager.xdg = {
+      # No desktop environment picks a default archive handler on tensoon (see my.papers), so
+      # zips would otherwise open in whatever else claims them first (Prism Launcher, for
+      # modpack import).
+      mimeApps = {
+        enable = true;
+        defaultApplications."application/zip" = "org.gnome.FileRoller.desktop";
+      };
+
+      userDirs = {
+        enable = true;
+        createDirectories = true;
+      };
     };
 
     nixos = { pkgs, ... }: {
