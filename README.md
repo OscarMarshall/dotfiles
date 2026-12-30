@@ -139,7 +139,9 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
   tailnet (`my.tailscale`, joined by signing in through Authentik), so melaan/tensoon can offload CPU-heavy builds to
   harmony (`my.remote-builder`) from anywhere - no SSH (or anything else) exposed to the WAN. CI
   (`.github/workflows/test.yml`) joins the same tailnet per-run to offload its Linux builds too. Headplane
-  (`my.headplane`) is the tailnet's web admin UI, behind Authentik
+  (`my.headplane`) is the tailnet's web admin UI, behind Authentik. `ssh <host>` aliases (`my.ssh-client`) use each
+  host's tailnet name (`<host>.ts.silverlight.nexus`), so they work away from home too; tailscaled's UDP port 41641 is
+  open on every host and forwarded to harmony on the Meraki, so peers connect directly instead of through a DERP relay
 
 The VPN input and service confinement opt-in are provided by a reusable `my.vpn-confinement` aspect, while qBittorrent
 declares the `proton0` namespace directly in its own aspect.
