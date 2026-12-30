@@ -83,6 +83,12 @@ jobs:
 
       - run: .github/scripts/retry-transient nix flake metadata
 
+      # Fails when a `<host>-tf/.terraform.lock.hcl` doesn't fit the Terraform config this commit
+      # generates: deployed, harmony-tf-apply would stop at `tofu init` (2026-12-29). write-flake
+      # refreshes it on a PR; see .github/scripts/tf-lock.
+      - name: Check Terraform provider locks
+        run: .github/scripts/tf-lock check
+
       - run: |
           cat <<-EOF > modules/ci-runtime.nix
           {
