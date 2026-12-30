@@ -48,8 +48,11 @@
             igirDir
           ];
 
-          # The timer too, or it starts igir again mid-restore.
-          restoreUnits = units ++ [ "romm-igir.timer" ];
+          # Its triggers too, or they start igir again mid-restore.
+          restoreUnits = units ++ [
+            "romm-igir.path"
+            "romm-igir.timer"
+          ];
         };
 
         group = "romm";
@@ -140,6 +143,11 @@
         };
 
         systemd = {
+          paths.romm-igir = {
+            pathConfig.PathChanged = "${igirDir}/inbox";
+            wantedBy = [ "paths.target" ];
+          };
+
           services = {
             # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh dataset
             # its subdirectories don't exist yet - and the watcher fails outright without `library/`.
@@ -155,12 +163,16 @@
 
             # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
             # `igir/inbox/` and No-Intro/Redump DATs (the .dat files or their zips) into `igir/dats/`,
-            # both over the Samba share. Every 15 minutes (or `sudo systemctl start romm-igir`), every
-            # ROM whose checksum matches a retail DAT entry is renamed, extracted and moved into
-            # `library/roms/<RomM platform>/` (a BIOS file into `library/bios/<RomM platform>/`),
-            # where RomM's watcher picks it up; the rest stay in the inbox. A CSV of what matched and what's missing lands in `igir/reports/`. A timer, not a
-            # path unit: a ROM still being copied in over Samba fails its checksum and is left behind,
-            # and only a later run gives it a second look (igir's cache keeps the leftovers from being
+            # both over the Samba share. Every ROM whose checksum matches a retail DAT entry is
+            # renamed, extracted and moved into `library/roms/<RomM platform>/` (a BIOS file into
+            # `library/bios/<RomM platform>/`), where RomM's watcher picks it up; the rest stay in the
+            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`.
+            #
+            # Runs when something lands in the inbox (`romm-igir.path`), every 15 minutes, or on
+            # `sudo systemctl start romm-igir`. The path unit fires as soon as a file is created, while
+            # it's still being copied in, and only once per run: a copy that finishes while a run is
+            # going is never seen again by it. So each run first waits for the inbox to settle, and the
+            # timer catches whatever the path unit misses (igir's cache keeps leftovers from being
             # re-hashed each time).
             romm-igir = {
               description = "Sort verified ROMs from the Igir inbox into RomM's library";
@@ -185,6 +197,14 @@
                   echo "Nothing in ${igirDir}/inbox to sort."
                   exit 0
                 fi
+
+                # Wait out copies still in progress: until nothing in the inbox has changed for a
+                # minute. By ctime, which every write bumps and no client can set - unlike the mtime a
+                # copy may carry over from the source.
+                while [ -n "$(find ${igirDir}/inbox -type f -cmin -1 -print -quit)" ]; do
+                  echo "Waiting for copies into ${igirDir}/inbox to finish..."
+                  sleep 30
+                done
 
                 igir_sort() {
                   igir move extract test report \

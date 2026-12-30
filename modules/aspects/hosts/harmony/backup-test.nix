@@ -101,6 +101,9 @@
           };
 
           systemd = {
+            # `restore romm` stops these too (its `restoreUnits`). Neither fires during the test.
+            paths.romm-igir.pathConfig.PathChanged = "/run/romm-igir-test-trigger";
+
             services =
               lib.genAttrs
                 [
@@ -157,7 +160,6 @@
               };
 
             targets.postgresql.wantedBy = lib.mkForce [ ];
-            # `restore romm` stops this too (its `restoreUnits`). It never fires during the test.
             timers.romm-igir.timerConfig.OnActiveSec = "1d";
           };
 
