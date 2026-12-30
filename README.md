@@ -361,7 +361,8 @@ GitHub automation:
 - A daily workflow (`update-minecraft-mods.yml`) re-resolves harmony's Minecraft mods and opens a PR; mod-only bumps
   auto-merge, Minecraft version upgrades are labelled `minecraft-game-version` and wait for review.
 - The Test workflow retries a `nix` command that failed on a transient network error (e.g. Codeberg returning 502/504
-  while evaluation clones Doom's packages) with `.github/scripts/retry-transient`; any other failure fails at once.
+  while evaluation clones Doom's packages) with `.github/scripts/retry-transient`; any other failure fails at once. Its
+  tests run as `checks.x86_64-linux.retry-transient` in `nix flake check`.
 
 ### Update All Dependencies
 
