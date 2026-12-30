@@ -157,6 +157,8 @@
               };
 
             targets.postgresql.wantedBy = lib.mkForce [ ];
+            # `restore romm` stops this too (its `restoreUnits`). It never fires during the test.
+            timers.romm-igir.timerConfig.OnActiveSec = "1d";
           };
 
           # The owners of harmony's `home-assistant`, `paperless` and `plex` datasets, for their ensure

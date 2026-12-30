@@ -124,8 +124,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 ### Services
 
 - **Media**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Unpackerr, Autobrr, qui
-- **Retro games**: RomM, with Igir (`sudo systemctl start romm-igir`) verifying and sorting ROMs from the `romm` share's
-  `igir/inbox/` against No-Intro/Redump DATs in `igir/dats/`
+- **Retro games**: RomM, with Igir (every 15 minutes, or `sudo systemctl start romm-igir`) verifying and sorting ROMs
+  from the `romm` share's `igir/inbox/` against No-Intro/Redump DATs in `igir/dats/`
 - **Documents**: Paperless-ngx, behind Authentik forward-auth
 - **Reading**: BookOrbit for ebooks, comics/manga and audiobooks, with Authentik SSO, Kobo sync, a KOReader plugin and
   OPDS

@@ -9,6 +9,16 @@
       dataDir = "/metalminds/romm";
       igirDir = "${dataDir}/igir";
 
+      units = [
+        "romm"
+        "romm-igir"
+        "romm-scan-worker"
+        "romm-scheduler"
+        "romm-streaming-worker"
+        "romm-watcher"
+        "romm-worker"
+      ];
+
       # Like storyteller.nix's own `url`, `global` SWITCHES the served hostname rather than adding an
       # alias next to it. RomM takes exactly one `OIDC_REDIRECT_URI` (below), and its OIDC state
       # lives in a session cookie scoped to whichever host started the login - so a login begun on
@@ -23,17 +33,24 @@
       # generates on first start). Shared over Samba so ROMs can be dropped straight into `library/`
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
+        inherit units;
+
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
         # `postgres` restores it with these files, from the same instant (backup.nix). `library/`
         # and `cache/` are
         # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
         # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
         # `igir/` too: its inbox is ROMs on their way into `library/`, its DATs are downloads.
-        backup.exclude = [
-          "${dataDir}/cache"
-          "${dataDir}/library"
-          igirDir
-        ];
+        backup = {
+          exclude = [
+            "${dataDir}/cache"
+            "${dataDir}/library"
+            igirDir
+          ];
+
+          # The timer too, or it starts igir again mid-restore.
+          restoreUnits = units ++ [ "romm-igir.timer" ];
+        };
 
         group = "romm";
         groupWritable = true;
@@ -41,17 +58,6 @@
         pool = "metalminds";
         postgres = "romm";
         samba = true;
-
-        units = [
-          "romm"
-          "romm-igir"
-          "romm-scan-worker"
-          "romm-scheduler"
-          "romm-streaming-worker"
-          "romm-watcher"
-          "romm-worker"
-        ];
-
         user = "romm";
       };
 
@@ -149,12 +155,13 @@
 
             # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
             # `igir/inbox/` and No-Intro/Redump DATs (the .dat files or their zips) into `igir/dats/`,
-            # both over the Samba share, then `sudo systemctl start romm-igir`. Every ROM whose
-            # checksum matches a retail DAT entry is renamed, extracted and moved into
+            # both over the Samba share. Every 15 minutes (or `sudo systemctl start romm-igir`), every
+            # ROM whose checksum matches a retail DAT entry is renamed, extracted and moved into
             # `library/roms/<RomM platform>/`, where RomM's watcher picks it up; the rest stay in the
-            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`. Started by
-            # hand, not on a path unit: a ROM still being copied in over Samba would fail its checksum
-            # and be left behind, with nothing to trigger a second look.
+            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`. A timer, not a
+            # path unit: a ROM still being copied in over Samba fails its checksum and is left behind,
+            # and only a later run gives it a second look (igir's cache keeps the leftovers from being
+            # re-hashed each time).
             romm-igir = {
               description = "Sort verified ROMs from the Igir inbox into RomM's library";
               path = [ pkgs.igir ];
@@ -163,8 +170,9 @@
                 mkdir -p ${igirDir}/{dats,inbox,reports,tmp}
 
                 if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
-                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first." >&2
-                  exit 1
+                  # Not a failure: the timer would fail every 15 minutes until DATs are added.
+                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first."
+                  exit 0
                 fi
 
                 # igir fails outright on an empty input directory.
@@ -208,6 +216,15 @@
                 User = "romm";
               };
             };
+          };
+
+          timers.romm-igir = {
+            timerConfig = {
+              OnActiveSec = "15min";
+              OnUnitInactiveSec = "15min";
+            };
+
+            wantedBy = [ "timers.target" ];
           };
 
           # The module pins `library/` to 0750, which leaves Samba writers (administrators, via the
