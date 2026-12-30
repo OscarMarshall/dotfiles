@@ -110,6 +110,7 @@
                   "paperless-web"
                   # What `restore romm` stops: a dataset with `exclude`s, and a `postgres` one.
                   "romm"
+                  "romm-igir"
                   "romm-scan-worker"
                   "romm-scheduler"
                   "romm-streaming-worker"
