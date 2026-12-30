@@ -125,7 +125,8 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 
 - **Media**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Unpackerr, Autobrr, qui
 - **Retro games**: RomM, with Igir (`sudo systemctl start romm-igir`) verifying and sorting ROMs from the `romm` share's
-  `igir/inbox/` against No-Intro/Redump DATs in `igir/dats/`
+  `igir/inbox/` against No-Intro/Redump DATs in `igir/dats/`. Its games also show up in Moonfin, in Jellyfin's "Games"
+  library (Moonbase reads RomM with a generated token); each user can link their own RomM account from Moonfin
 - **Documents**: Paperless-ngx, behind Authentik forward-auth
 - **Reading**: BookOrbit for ebooks, comics/manga and audiobooks, with Authentik SSO, Kobo sync, a KOReader plugin and
   OPDS

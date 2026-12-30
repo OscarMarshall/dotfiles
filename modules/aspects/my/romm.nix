@@ -8,7 +8,9 @@
     let
       dataDir = "/metalminds/romm";
       igirDir = "${dataDir}/igir";
-
+      # An empty folder for the Jellyfin library Moonbase fills from RomM (`jellyfin_library.romm`
+      # below): Jellyfin needs a folder that exists, and Moonbase never reads it.
+      jellyfinLibraryDir = "/var/lib/romm-jellyfin-library";
       # Like storyteller.nix's own `url`, `global` SWITCHES the served hostname rather than adding an
       # alias next to it. RomM takes exactly one `OIDC_REDIRECT_URI` (below), and its OIDC state
       # lives in a session cookie scoped to whichever host started the login - so a login begun on
@@ -208,12 +210,87 @@
                 User = "romm";
               };
             };
+
+            # The RomM side of Moonbase's RomM library (`terranix` below): a `moonbase` RomM account
+            # holding a read-only client token whose value is the generated
+            # `romm-moonbase-client-token`, so nobody mints one in RomM's UI and pastes it into
+            # Jellyfin. RomM keeps only the token's SHA-256, so the token can be created from here.
+            # Done through RomM's own database handlers, not raw SQL, so the rows get the model's
+            # defaults whatever RomM's schema becomes. The account has no password (and RomM takes
+            # no password logins here anyway) and is a plain `user`, so it can't do more than RomM's
+            # default permission group allows. It's the account Jellyfin users browse RomM as until
+            # they link their own (a game library's "RomM account" option in Moonfin).
+            romm-moonbase-token =
+              let
+                inherit (config.services.romm) package;
+                backend = "${package}/share/romm/backend";
+
+                script = pkgs.writeText "romm-moonbase-token.py" ''
+                  import os
+
+                  from handler.auth.base_handler import auth_handler
+                  from handler.database import db_client_token_handler, db_user_handler
+                  from models.client_token import ClientToken
+                  from models.user import Role, User
+
+                  NAME = "Moonbase"
+                  SCOPES = "firmware.read platforms.read roms.read"
+
+                  with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "token")) as f:
+                      hashed = auth_handler.hash_client_token(f.read().strip())
+
+                  user = db_user_handler.get_user_by_username("moonbase") or db_user_handler.add_user(
+                      User(avatar_path="", enabled=True, role=Role.USER, username="moonbase")
+                  )
+
+                  current = False
+                  for token in db_client_token_handler.get_tokens_by_user(user.id):
+                      if token.name != NAME:
+                          continue
+                      if token.hashed_token == hashed and token.scopes == SCOPES and not current:
+                          current = True
+                      else:
+                          db_client_token_handler.delete_token(token.id)
+
+                  if not current:
+                      db_client_token_handler.add_token(
+                          ClientToken(hashed_token=hashed, name=NAME, scopes=SCOPES, user_id=user.id)
+                      )
+                      print("Created the Moonbase client token")
+                '';
+              in
+              {
+                description = "Create RomM's client token for Moonbase";
+                wantedBy = [ "multi-user.target" ];
+                # `romm` runs the database migrations before it starts.
+                after = [ "romm.service" ];
+
+                environment = removeAttrs config.systemd.services.romm-worker.environment [ "PATH" ] // {
+                  PYTHONPATH = backend;
+                };
+
+                requires = [ "romm.service" ];
+                # Re-run when the token is regenerated (its rekeyed file is a new store path).
+                restartTriggers = [ config.age.secrets.romm-moonbase-client-token.file ];
+
+                serviceConfig = config.systemd.services.romm-worker.serviceConfig // {
+                  ExecStart = "${package.pythonEnv}/bin/python ${script}";
+                  LoadCredential = "token:${config.age.secrets.romm-moonbase-client-token.path}";
+                  RemainAfterExit = true;
+                  Restart = "on-failure";
+                  Type = "oneshot";
+                  WorkingDirectory = backend;
+                };
+              };
           };
 
-          # The module pins `library/` to 0750, which leaves Samba writers (administrators, via the
-          # `romm` group below) read-only - zfs.nix's own `chmod g+rwX` would be undone by tmpfiles
-          # on the next activation.
-          tmpfiles.settings."10-romm"."${dataDir}/library".d.mode = lib.mkForce "0770";
+          tmpfiles.settings = {
+            # The module pins `library/` to 0750, which leaves Samba writers (administrators, via the
+            # `romm` group below) read-only - zfs.nix's own `chmod g+rwX` would be undone by tmpfiles
+            # on the next activation.
+            "10-romm"."${dataDir}/library".d.mode = lib.mkForce "0770";
+            "10-romm-jellyfin-library".${jellyfinLibraryDir}.d.mode = "0755";
+          };
         };
 
         users.users = lib.genAttrs administrators (user: {
@@ -222,6 +299,14 @@
       };
 
       secrets = { secrets, ... }: {
+        # Moonbase's RomM client token: RomM gets its hash (`romm-moonbase-token` above), Moonbase
+        # the token itself (through Terraform, `terranix` below). In RomM's own format, `rmm_` and
+        # 64 hex digits.
+        romm-moonbase-client-token = {
+          generator.script = { pkgs, ... }: "printf 'rmm_%s' \"$(${pkgs.openssl}/bin/openssl rand -hex 32)\"";
+          settings.terraform = "variable";
+        };
+
         # Read by RomM through `romm.env` below, and by Terraform for Authentik's side.
         romm-oidc-client-secret = {
           generator.script = { pkgs, ... }: "${pkgs.openssl}/bin/openssl rand -hex 32";
@@ -244,6 +329,47 @@
               )"
             '';
         };
+      };
+
+      # Moonfin's retro games from RomM, through the Moonbase Jellyfin plugin (jellyfin.nix installs
+      # it; like seerr.nix, this refers to jellyfin.nix's resources, which share the host's
+      # Terraform config). Moonbase fills one Jellyfin library with RomM's games, read with the
+      # `romm-moonbase-client-token` above. Each user can then link their own RomM account from
+      # Moonfin, approving a code in RomM, so their saves land in RomM too.
+      terranix = {
+        resource = {
+          # Created without `library_options` (jellyfin.nix's note on that crashing describes a
+          # provider bug fixed long before the version locked in harmony-tf/).
+          jellyfin_library.romm = {
+            collection_type = "mixed";
+            name = "Games";
+            paths = [ jellyfinLibraryDir ];
+          };
+
+          # `merge`: only these keys are written (and compared), on top of whatever Moonbase holds,
+          # so jellyfin.nix's `moonbase` configuration and changes made on the plugin's page stay.
+          # Moonbase adds the RomM library to its game libraries itself, so `GameLibraryIds` stays
+          # as it is. The token is write-only: never in plan or state. Bump
+          # `configuration_json_wo_version` after regenerating `romm-moonbase-client-token`.
+          jellyfin_plugin_configuration.moonbase-romm = {
+            configuration_json = builtins.toJSON {
+              GamesEnabled = true;
+              GamesRommLibraryId = "\${jellyfin_library.romm.item_id}";
+              # The public address, not loopback: Moonfin sends users there to approve the link code.
+              GamesRommUrl = "https://${url}";
+            };
+
+            configuration_json_wo = builtins.toJSON { GamesRommToken = "\${var.ROMM_MOONBASE_CLIENT_TOKEN}"; };
+            configuration_json_wo_version = 1;
+            # After jellyfin.nix's full `moonbase` configuration, which on a fresh install would
+            # replace these.
+            depends_on = [ "jellyfin_plugin_configuration.moonbase" ];
+            merge = true;
+            plugin_id = "\${jellyfin_plugin.moonbase.id}";
+          };
+        };
+
+        variable.ROMM_MOONBASE_CLIENT_TOKEN.sensitive = true;
       };
 
       virtual-host = {
