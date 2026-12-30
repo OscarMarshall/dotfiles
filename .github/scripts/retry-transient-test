@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Tests retry-transient against a fake command that fails a set number of times. Run by
+# `nix flake check` as checks.<system>.retry-transient (modules/retry-transient.nix), which uses
+# GNU grep like the CI runner does - or directly: `bash .github/scripts/retry-transient-test`.
+set -euo pipefail
+
+script="${1:-$(dirname "$0")/retry-transient}"
+export RETRY_DELAY=0 RETRY_ATTEMPTS=3
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Fails (exit 3, printing $ERR to stderr as a printf format, so \0 is a NUL byte) on its first
+# $FAIL_TIMES runs, then prints $OUT to stdout and succeeds. Counts its runs in $RUNS.
+cat > "$work/fake" <<'EOF'
+runs=$(($(cat "$RUNS" 2>/dev/null || echo 0) + 1))
+echo "$runs" > "$RUNS"
+if ((runs <= FAIL_TIMES)); then
+  # shellcheck disable=SC2059
+  printf "$ERR" >&2
+  exit 3
+fi
+printf '%s' "$OUT"
+EOF
+
+failed=0
+# check <name> <fail times> <stderr> <stdout> <want exit> <want runs>
+check() {
+  export RUNS="$work/runs-$RANDOM" FAIL_TIMES="$2" ERR="$3" OUT="$4"
+  local status=0 out runs want_out=""
+  out="$(bash "$script" bash "$work/fake" 2> /dev/null)" || status=$?
+  runs="$(cat "$RUNS")"
+  ((status == 0)) && want_out="$OUT"
+  if [[ "$status" != "$5" || "$runs" != "$6" || "$out" != "$want_out" ]]; then
+    echo "FAIL $1: exit $status (want $5), runs $runs (want $6), stdout '$out' (want '$want_out')"
+    failed=1
+  else
+    echo "ok   $1"
+  fi
+}
+
+check "a 504 is retried, and stdout stays clean" \
+  1 'fatal: unable to access x: The requested URL returned error: 504\n' '["json"]' 0 2
+check "a NUL byte in the output doesn't hide the 504" \
+  1 'copying \0 path\nfatal: unable to access x: The requested URL returned error: 504\n' 'ok' 0 2
+check "a persistent 502 gives up after RETRY_ATTEMPTS, keeping the exit code" \
+  9 'error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502\n' '' 3 3
+check "a real error isn't retried" \
+  9 '\0\nerror: attribute missing\n' '' 3 1
+check "a download Nix retried and recovered from doesn't count" \
+  9 'warning: error: unable to download x: HTTP error 503 (curl error code=56); retrying in 500 ms\nerror: builder failed\n' '' 3 1
+check "a failed build's own network error doesn't count" \
+  9 '       > Could not resolve host: example.org\nerror: builder failed\n' '' 3 1
+
+exit "$failed"
