@@ -42,7 +42,8 @@ for ((attempt = 1; ; attempt++)); do
 
   # Skip Nix's own "...; retrying" warnings (it recovered from those itself) and a failed build's
   # quoted log lines ("> ..."), so a build that fails on its own network use isn't retried.
-  match="$(grep -vE 'retrying|^\s*> ' "$log" | grep -m 1 -oE "$transient" | head -n 1)"
+  # -a: Nix's output can hold bytes grep calls binary, and grep then prints no lines at all.
+  match="$(grep -avE 'retrying|^\s*> ' "$log" | grep -m 1 -aoE "$transient" | head -n 1)"
   if [[ -z "$match" ]]; then
     exit "$status"
   fi
