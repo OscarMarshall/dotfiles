@@ -151,7 +151,10 @@ The **harmony** server (x86_64-linux) runs:
 
 - **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
 - **Retro games**: RomM (`my.romm`); `romm-igir.service` (started by hand) sorts ROMs dropped in `igir/inbox/` on its
-  Samba share into `library/roms/<platform>/` with Igir, verified against the DATs in `igir/dats/`
+  Samba share into `library/roms/<platform>/` with Igir, verified against the DATs in `igir/dats/`. Moonfin plays RomM's
+  games through the Moonbase plugin's "Games" Jellyfin library: `romm-moonbase-token.service` gives a `moonbase` RomM
+  account the generated `romm-moonbase-client-token` (RomM stores only its SHA-256), and romm.nix's `terranix` merges
+  the RomM settings into Moonbase's config, the token write-only
 - **Reading**: BookOrbit (`my.bookorbit`) for ebooks, comics/manga and audiobooks, with Kobo sync, a KOReader plugin and
   OPDS. Its own `comics` dataset (Samba) plus Bookshelf's `books` library read-only; its OIDC settings live in its
   database, so the generated client secret is pasted into its admin UI once
