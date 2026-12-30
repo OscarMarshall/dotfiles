@@ -140,7 +140,11 @@
             # Recreate them as RomM itself, after zfs.nix has created and chowned the dataset (`units`
             # above).
             romm.preStart = lib.mkBefore ''
-              mkdir -p ${dataDir}/{assets,cache,config,library,resources} ${igirDir}/{dats,inbox}
+              mkdir -p ${dataDir}/{assets,cache,config,library,resources}
+              # Group-writable (and setgid, so what's dropped in stays in the `romm` group) for Samba
+              # writers: RomM's own umask would leave them read-only until zfs.nix's `chmod g+rwX`
+              # next runs, at boot.
+              mkdir -p -m 2770 ${igirDir}/{dats,inbox}
             '';
 
             # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
@@ -183,7 +187,13 @@
               '';
 
               serviceConfig = {
+                # Samba makes the folders it creates 0755 and owned by whoever dropped them, so as
+                # plain `romm` igir could copy a ROM out of a dropped folder but never delete it -
+                # leaving every sorted ROM in the inbox too. Still confined to the dataset by
+                # `ProtectSystem`/`ReadWritePaths` below.
+                AmbientCapabilities = "CAP_DAC_OVERRIDE";
                 CacheDirectory = "romm-igir";
+                CapabilityBoundingSet = "CAP_DAC_OVERRIDE";
                 Group = "romm";
                 IOSchedulingClass = "idle";
                 Nice = 19;
