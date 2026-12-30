@@ -8,6 +8,7 @@
     let
       dataDir = "/metalminds/romm";
       igirDir = "${dataDir}/igir";
+      nkitDir = "${dataDir}/nkit";
 
       units = [
         "romm"
@@ -45,6 +46,7 @@
           exclude = [
             "${dataDir}/cache"
             "${dataDir}/library"
+            nkitDir
             igirDir
           ];
 
@@ -158,7 +160,7 @@
               # Group-writable (and setgid, so what's dropped in stays in the `romm` group) for Samba
               # writers: RomM's own umask would leave them read-only until zfs.nix's `chmod g+rwX`
               # next runs, at boot.
-              mkdir -p -m 2770 ${igirDir}/{dats,inbox}
+              mkdir -p -m 2770 ${igirDir}/{dats,inbox} ${nkitDir}/fix/{gamecube,wii}
             '';
 
             # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
@@ -174,92 +176,190 @@
             # going is never seen again by it. So each run first waits for the inbox to settle, and the
             # timer catches whatever the path unit misses (igir's cache keeps leftovers from being
             # re-hashed each time).
-            romm-igir = {
-              description = "Sort verified ROMs from the Igir inbox into RomM's library";
-              path = [ pkgs.igir ];
+            romm-igir =
+              let
+                # NKit (github.com/Nanook/NKit): restores the GameCube/Wii images igir can't verify -
+                # NKit-shrunk, WBFS, RVZ... - to the full disc they were made from, putting back the
+                # update partition and channels they dropped from its recovery files. A native (.NET
+                # AOT) binary linking only libc/libm, which loads ICU and OpenSSL at runtime.
+                nkit = pkgs.stdenv.mkDerivation {
+                  # An AOT binary carries data a strip would cut off.
+                  dontStrip = true;
 
-              script = ''
-                # igir deletes the inbox itself once a move empties it (`--move-delete-dirs auto`), so
-                # put it back however the run ends, as romm's preStart makes it.
-                shared_dirs() { mkdir -p -m 2770 ${igirDir}/{dats,inbox}; }
-                shared_dirs
-                trap shared_dirs EXIT
-                mkdir -p ${igirDir}/{reports,tmp}
+                  installPhase = ''
+                    install -Dm755 nkit $out/libexec/nkit/nkit
+                    mkdir -p $out/share/nkit
+                    cp -r defaults nkit.yaml $out/share/nkit/
+                    makeWrapper $out/libexec/nkit/nkit $out/bin/nkit \
+                      --prefix LD_LIBRARY_PATH : ${
+                        lib.makeLibraryPath [
+                          pkgs.icu
+                          pkgs.openssl
+                        ]
+                      }
+                  '';
 
-                if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
-                  # Not a failure: the timer would fail every 15 minutes until DATs are added.
-                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first."
-                  exit 0
-                fi
+                  nativeBuildInputs = [
+                    pkgs.autoPatchelfHook
+                    pkgs.makeWrapper
+                    pkgs.unzip
+                  ];
 
-                # igir fails outright on an empty input directory.
-                if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
-                  echo "Nothing in ${igirDir}/inbox to sort."
-                  exit 0
-                fi
+                  pname = "nkit";
+                  sourceRoot = ".";
 
-                # Wait out copies still in progress: until nothing in the inbox has changed for a
-                # minute. By ctime, which every write bumps and no client can set - unlike the mtime a
-                # copy may carry over from the source.
-                while [ -n "$(find ${igirDir}/inbox -type f -cmin -1 -print -quit)" ]; do
-                  echo "Waiting for copies into ${igirDir}/inbox to finish..."
-                  sleep 30
-                done
+                  src = pkgs.fetchurl {
+                    hash = "sha256-6fYqAG5tuL28Lz58AG/6svp0VrOYClqqehKBriNLc+o=";
+                    url = "https://github.com/Nanook/NKit/releases/download/v3.2.5/NKit_linux-x64_CLI_3.2.5.zip";
+                  };
 
-                igir_sort() {
-                  igir move extract test report \
-                    --dat ${igirDir}/dats/ \
-                    --input ${igirDir}/inbox/ \
-                    --input-checksum-quick false \
-                    --input-checksum-min CRC32 \
-                    --input-checksum-max SHA256 \
-                    --temp-dir ${igirDir}/tmp \
-                    --cache-path "$CACHE_DIRECTORY/igir.cache" \
-                    "$@"
-                }
+                  version = "3.2.5";
+                  meta.mainProgram = "nkit";
+                };
 
-                # BIOS files first, into the folder RomM hands its in-browser emulators them from
-                # (`--only-retail` alone would let them through as games). No-Intro marks them
-                # `[BIOS]` inside its system DATs; Redump has separate BIOS DATs.
-                igir_sort \
-                  --only-bios \
-                  --output '${dataDir}/library/bios/{romm}/' \
-                  --report-output '${igirDir}/reports/igir_bios_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+                # NKit's own default config with every path it reads or writes moved out of
+                # `$appPath$` (the read-only store) and `$configPath$` (`$HOME/.config/nkit`, whatever
+                # `--config` says) into `nkit/`, and igir's DATs for Redump verification. `scan-in` is
+                # a folder nothing writes to, so a run never "verifies" against an earlier run's scan of
+                # the same name instead of a DAT.
+                nkitConfig = pkgs.runCommand "nkit.yaml" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+                  yq '
+                    .dat-match = "y" |
+                    .log = "${nkitDir}/logs/$date$_log.txt" |
+                    .results-out = "${nkitDir}/logs/results/$system$_$task$_results.txt" |
+                    .scan-in = "${nkitDir}/scans-in" |
+                    .scan-out = "${nkitDir}/scans/$system$/$task$" |
+                    .temp = "${nkitDir}/tmp" |
+                    .sys.gamecube.dat = "${igirDir}/dats//Nintendo - GameCube - *.dat" |
+                    .sys.gamecube.fix-files = "${nkitDir}/fix/gamecube" |
+                    .sys.gamecube.fix-info = "${nkit}/share/nkit/defaults/fix/fix_gamecube.yaml" |
+                    .sys.wii.dat = "${igirDir}/dats//Nintendo - Wii - *.dat" |
+                    .sys.wii.fix-files = "${nkitDir}/fix/wii" |
+                    .sys.wii.fix-info = "${nkit}/share/nkit/defaults/fix/fix_wii.yaml"
+                  ' ${nkit}/share/nkit/nkit.yaml > $out
+                '';
+              in
+              {
+                description = "Sort verified ROMs from the Igir inbox into RomM's library";
 
-                # An empty inbox stops igir outright: the BIOS pass may have just emptied it.
-                if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
-                  exit 0
-                fi
+                path = [
+                  pkgs.igir
+                  nkit
+                ];
 
-                igir_sort \
-                  --no-bios \
-                  --only-retail \
-                  --output '${dataDir}/library/roms/{romm}/' \
-                  --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
-              '';
+                script = ''
+                  # igir deletes the inbox itself once a move empties it (`--move-delete-dirs auto`), so
+                  # put it back however the run ends, as romm's preStart makes it.
+                  shared_dirs() { mkdir -p -m 2770 ${igirDir}/{dats,inbox} ${nkitDir}/fix/{gamecube,wii}; }
+                  shared_dirs
+                  trap shared_dirs EXIT
+                  mkdir -p ${igirDir}/{reports,tmp}
 
-              serviceConfig = {
-                # Samba makes the folders it creates 0755 and owned by whoever dropped them, so as
-                # plain `romm` igir could copy a ROM out of a dropped folder but never delete it -
-                # leaving every sorted ROM in the inbox too. Still confined to the dataset by
-                # `ProtectSystem`/`ReadWritePaths` below.
-                AmbientCapabilities = "CAP_DAC_OVERRIDE";
-                CacheDirectory = "romm-igir";
-                CapabilityBoundingSet = "CAP_DAC_OVERRIDE";
-                Group = "romm";
-                IOSchedulingClass = "idle";
-                Nice = 19;
-                PrivateTmp = true;
-                ProtectHome = true;
-                ProtectSystem = "strict";
-                ReadWritePaths = [ dataDir ];
-                Type = "oneshot";
-                # Group-writable, like the rest of the dataset, so Samba writers can still rename or
-                # delete what it sorts.
-                UMask = "0002";
-                User = "romm";
+                  if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
+                    # Not a failure: the timer would fail every 15 minutes until DATs are added.
+                    echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first."
+                    exit 0
+                  fi
+
+                  # igir fails outright on an empty input directory.
+                  if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
+                    echo "Nothing in ${igirDir}/inbox to sort."
+                    exit 0
+                  fi
+
+                  # Wait out copies still in progress: until nothing in the inbox has changed for a
+                  # minute. By ctime, which every write bumps and no client can set - unlike the mtime a
+                  # copy may carry over from the source.
+                  while [ -n "$(find ${igirDir}/inbox -type f -cmin -1 -print -quit)" ]; do
+                    echo "Waiting for copies into ${igirDir}/inbox to finish..."
+                    sleep 30
+                  done
+
+                  # First, NKit: each image igir couldn't verify as it is gets restored to a full disc
+                  # in `nkit/staging/`, and only one that then matches its Redump DAT entry moves into
+                  # the inbox for igir (its source deleted); anything else is thrown away. A failure is
+                  # remembered against what the attempt had to work with - the image, DATs and recovery
+                  # files - so the same image isn't spent minutes on every run, but is tried again
+                  # once new DATs or recovery files arrive.
+                  mkdir -p ${nkitDir}/{logs,scans-in,staging,tmp}
+                  install -m 644 ${nkitConfig} ${nkitDir}/nkit.yaml
+                  touch ${nkitDir}/failed
+                  context=$(find ${igirDir}/dats ${nkitDir}/fix -type f -printf '%s %T@ %p\n' | sort | md5sum)
+
+                  find ${igirDir}/inbox -type f \( \
+                    -iname '*.ciso' -o -iname '*.gcz' -o -iname '*.nkit.iso' -o \
+                    -iname '*.rvz' -o -iname '*.wbfs' -o -iname '*.wia' \
+                  \) -print0 | while IFS= read -r -d "" image; do
+                    attempt="''${context%% *} $(stat -c '%s %Y' "$image") $image"
+                    grep -qxF -- "$attempt" ${nkitDir}/failed && continue
+
+                    rm -rf ${nkitDir}/staging/*
+                    # stdin from /dev/null: the loop's own stdin is find's list of images.
+                    if HOME=${nkitDir} nkit fix "$image" --config ${nkitDir}/nkit.yaml \
+                      --output ${nkitDir}/staging/ </dev/null | tee /dev/stderr | grep 'VerifySuccess' >/dev/null; then
+                      # --backup: never over a same-named file already waiting in the inbox.
+                      mv --backup=numbered ${nkitDir}/staging/* ${igirDir}/inbox/
+                      rm -- "$image"
+                    else
+                      printf '%s\n' "$attempt" >> ${nkitDir}/failed
+                      rm -rf ${nkitDir}/staging/*
+                    fi
+                  done
+
+                  igir_sort() {
+                    igir move extract test report \
+                      --dat ${igirDir}/dats/ \
+                      --input ${igirDir}/inbox/ \
+                      --input-checksum-quick false \
+                      --input-checksum-min CRC32 \
+                      --input-checksum-max SHA256 \
+                      --temp-dir ${igirDir}/tmp \
+                      --cache-path "$CACHE_DIRECTORY/igir.cache" \
+                      "$@"
+                  }
+
+                  # BIOS files first, into the folder RomM hands its in-browser emulators them from
+                  # (`--only-retail` alone would let them through as games). No-Intro marks them
+                  # `[BIOS]` inside its system DATs; Redump has separate BIOS DATs.
+                  igir_sort \
+                    --only-bios \
+                    --output '${dataDir}/library/bios/{romm}/' \
+                    --report-output '${igirDir}/reports/igir_bios_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+
+                  # An empty inbox stops igir outright: the BIOS pass may have just emptied it.
+                  if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
+                    exit 0
+                  fi
+
+                  igir_sort \
+                    --no-bios \
+                    --only-retail \
+                    --output '${dataDir}/library/roms/{romm}/' \
+                    --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+                '';
+
+                serviceConfig = {
+                  # Samba makes the folders it creates 0755 and owned by whoever dropped them, so as
+                  # plain `romm` igir could copy a ROM out of a dropped folder but never delete it -
+                  # leaving every sorted ROM in the inbox too. Still confined to the dataset by
+                  # `ProtectSystem`/`ReadWritePaths` below.
+                  AmbientCapabilities = "CAP_DAC_OVERRIDE";
+                  CacheDirectory = "romm-igir";
+                  CapabilityBoundingSet = "CAP_DAC_OVERRIDE";
+                  Group = "romm";
+                  IOSchedulingClass = "idle";
+                  Nice = 19;
+                  PrivateTmp = true;
+                  ProtectHome = true;
+                  ProtectSystem = "strict";
+                  ReadWritePaths = [ dataDir ];
+                  Type = "oneshot";
+                  # Group-writable, like the rest of the dataset, so Samba writers can still rename or
+                  # delete what it sorts.
+                  UMask = "0002";
+                  User = "romm";
+                };
               };
-            };
           };
 
           timers.romm-igir = {
