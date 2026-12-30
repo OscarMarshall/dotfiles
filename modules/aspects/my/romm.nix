@@ -28,10 +28,12 @@
         # and `cache/` are
         # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
         # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
-        # `igir/` too: its inbox is ROMs on their way into `library/`, its DATs are downloads.
+        # `igir/` too: its inbox is ROMs on their way into `library/`, its DATs are downloads. And
+        # `tmp/`: half-finished uploads, staged there by `ROMM_TMP_PATH` below.
         backup.exclude = [
           "${dataDir}/cache"
           "${dataDir}/library"
+          "${dataDir}/tmp"
           igirDir
         ];
 
@@ -56,6 +58,25 @@
       };
 
       nixos = { config, pkgs, ... }: {
+        # rom-converto, which RomM runs from PATH (the module's includes /run/current-system/sw/bin):
+        # the same static musl build of the same release that upstream's image fetches (the
+        # `rom-converto-fetch` stage of RomM 5.4.1's docker/Dockerfile). Not in nixpkgs.
+        environment.systemPackages = [
+          (pkgs.runCommand "rom-converto-0.23.2"
+            {
+              src = pkgs.fetchurl {
+                hash = "sha256-c07Mz6d9QlwB3DumISYTicHCPSPw5da44zRv2hh51oc=";
+                url = "https://github.com/DevYukine/rom-converto/releases/download/v0.23.2/rom-converto-cli-linux-x64-musl";
+              };
+
+              meta.mainProgram = "rom-converto";
+            }
+            ''
+              install -Dm755 $src $out/bin/rom-converto
+            ''
+          )
+        ];
+
         services = {
           # The module's `/` location sets its own `add_header`s (cache control, the emulator's
           # cross-origin isolation), and nginx then drops every inherited one there - nginx.nix's
@@ -119,6 +140,19 @@
               OIDC_ROLE_VIEWER = "user";
               OIDC_SERVER_APPLICATION_URL = "https://${config.services.authentik.nginx.host}/application/o/romm/";
               PLAYMATCH_API_ENABLED = "true";
+              # RomM keeps its download caches (converted files, multi-file zips) under
+              # `$ROMM_TMP_PATH/cache` (default `/tmp/romm/cache`) and hands nginx `/cache/...` to
+              # serve - which the module aliases to `''${dataDir}/cache/`. Left at the default, that
+              # cache sat in the services' PrivateTmp, where nginx never finds it. Also moves upload
+              # staging from `resources/tmp/` to `tmp/`.
+              ROMM_TMP_PATH = dataDir;
+              # Lets clients ask for a download in another format (`?format=`), converted on the fly
+              # by rom-converto (below). Also turns on reading title IDs/serials with it during
+              # scans. Download conversion itself is the `download_conversion_enabled` toggle on
+              # RomM's admin "Conversion settings" page (config.yml, which that page writes - so not
+              # set from here). Converting the library in place stays off as long as no platform
+              # there has a library format.
+              ROM_CONVERTO_ENABLED = "true";
             };
 
             # Served under nginx.nix's own vhost for `url`: the module fills in its root/locations
