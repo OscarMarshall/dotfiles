@@ -48,13 +48,21 @@ jobs:
             done
           fi
 
+      # A flake input can move a Terraform provider constraint (authentik.nix derives Authentik's from
+      # authentik-nix), so refresh any `<host>-tf/.terraform.lock.hcl` that no longer fits, and the
+      # commit below carries it with the change that needs it - see .github/scripts/tf-lock. On a
+      # Dependabot PR this push only re-runs the checks with the `PAT` stored as a Dependabot secret
+      # too: Dependabot's runs don't get Actions secrets, and a push with github.token runs nothing.
+      - name: Refresh Terraform provider locks
+        if: github.event_name == 'pull_request'
+        run: .github/scripts/tf-lock refresh
       - name: Commit and push changes
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           git add -A
           if ! git diff --staged --quiet; then
-            git commit -m "Write Flake: Auto-update flake.nix"
+            git commit -m "Write Flake: Auto-update flake.nix and Terraform provider locks"
             git push
           else
             echo "No changes to commit"

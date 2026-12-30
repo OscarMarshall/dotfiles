@@ -1,8 +1,12 @@
 name: Refresh Terraform provider lock
 
-# Any change to which Terraform providers a `*-tf` config needs (a new `required_providers` entry,
-# or a version bump) can leave a `<host>-tf/.terraform.lock.hcl` out of sync with the source that
-# describes it - most commonly Renovate's terraform-provider customManager (see renovate.json),
+# Picks up new upstream provider releases. A PR that changes which providers a config needs, or
+# their constraints, gets its lock refreshed in the PR itself by write-flake.yml (only the providers
+# that no longer fit - .github/scripts/tf-lock), and `Build Linux hosts` fails while it doesn't fit.
+#
+# History: any change to which Terraform providers a `*-tf` config needs (a new `required_providers`
+# entry, or a version bump) can leave a `<host>-tf/.terraform.lock.hcl` out of sync with the source
+# that describes it - most commonly Renovate's terraform-provider customManager (see renovate.json),
 # which only rewrites the exact `version` pin and can't run `tofu init -upgrade` itself, but equally
 # a hand-written change that adds a provider outright (see #640, which is what prompted this job's
 # existence - harmony-tf-apply failed on deploy because nothing had refreshed the lock file for the
