@@ -157,8 +157,8 @@
             # `igir/inbox/` and No-Intro/Redump DATs (the .dat files or their zips) into `igir/dats/`,
             # both over the Samba share. Every 15 minutes (or `sudo systemctl start romm-igir`), every
             # ROM whose checksum matches a retail DAT entry is renamed, extracted and moved into
-            # `library/roms/<RomM platform>/`, where RomM's watcher picks it up; the rest stay in the
-            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`. A timer, not a
+            # `library/roms/<RomM platform>/` (a BIOS file into `library/bios/<RomM platform>/`),
+            # where RomM's watcher picks it up; the rest stay in the inbox. A CSV of what matched and what's missing lands in `igir/reports/`. A timer, not a
             # path unit: a ROM still being copied in over Samba fails its checksum and is left behind,
             # and only a later run gives it a second look (igir's cache keeps the leftovers from being
             # re-hashed each time).
@@ -167,7 +167,12 @@
               path = [ pkgs.igir ];
 
               script = ''
-                mkdir -p ${igirDir}/{dats,inbox,reports,tmp}
+                # igir deletes the inbox itself once a move empties it (`--move-delete-dirs auto`), so
+                # put it back however the run ends, as romm's preStart makes it.
+                shared_dirs() { mkdir -p -m 2770 ${igirDir}/{dats,inbox}; }
+                shared_dirs
+                trap shared_dirs EXIT
+                mkdir -p ${igirDir}/{reports,tmp}
 
                 if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
                   # Not a failure: the timer would fail every 15 minutes until DATs are added.
@@ -181,17 +186,36 @@
                   exit 0
                 fi
 
-                igir move extract test report \
-                  --dat ${igirDir}/dats/ \
-                  --input ${igirDir}/inbox/ \
-                  --output '${dataDir}/library/roms/{romm}/' \
-                  --input-checksum-quick false \
-                  --input-checksum-min CRC32 \
-                  --input-checksum-max SHA256 \
+                igir_sort() {
+                  igir move extract test report \
+                    --dat ${igirDir}/dats/ \
+                    --input ${igirDir}/inbox/ \
+                    --input-checksum-quick false \
+                    --input-checksum-min CRC32 \
+                    --input-checksum-max SHA256 \
+                    --temp-dir ${igirDir}/tmp \
+                    --cache-path "$CACHE_DIRECTORY/igir.cache" \
+                    "$@"
+                }
+
+                # BIOS files first, into the folder RomM hands its in-browser emulators them from
+                # (`--only-retail` alone would let them through as games). No-Intro marks them
+                # `[BIOS]` inside its system DATs; Redump has separate BIOS DATs.
+                igir_sort \
+                  --only-bios \
+                  --output '${dataDir}/library/bios/{romm}/' \
+                  --report-output '${igirDir}/reports/igir_bios_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+
+                # An empty inbox stops igir outright: the BIOS pass may have just emptied it.
+                if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
+                  exit 0
+                fi
+
+                igir_sort \
+                  --no-bios \
                   --only-retail \
-                  --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv' \
-                  --temp-dir ${igirDir}/tmp \
-                  --cache-path "$CACHE_DIRECTORY/igir.cache"
+                  --output '${dataDir}/library/roms/{romm}/' \
+                  --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
               '';
 
               serviceConfig = {
