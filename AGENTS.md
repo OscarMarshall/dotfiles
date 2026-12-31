@@ -207,6 +207,13 @@ the system type:
 
 - Dependabot handles GitHub Actions and Nix (`flake.lock`) updates.
 - Dependabot PRs are automatically set to auto-merge once required checks pass.
+- A PR that moves a Terraform provider's constraint (an `authentik-nix` bump moves Authentik's) gets its
+  `<host>-tf/.terraform.lock.hcl` refreshed in the PR by `write-flake`, re-selecting only the providers that no longer
+  fit (`.github/scripts/tf-lock`), and `Build Linux hosts` fails while a lock doesn't fit, so the bump and its lock
+  merge and deploy together. On Dependabot PRs that push needs the `PAT` secret stored as a Dependabot secret as well;
+  `write-flake` runs the flake's code in a job with no secrets and pushes from another that holds the `PAT`, applying
+  only changes to `flake.nix`, `flake.lock` and the lock files. `terraform-provider-lock.yml`'s daily PR still picks up
+  new provider releases.
 - Renovate is kept only for Docker image updates referenced from Nix files.
 - qBittorrent is pinned to a MyAnonamouse-approved version (`pinnedVersion` and the `nixpkgs-qbittorrent` input in
   `modules/aspects/my/qbittorrent.nix`), so Dependabot never moves it. When the main nixpkgs ships a newer one, its
