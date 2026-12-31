@@ -101,6 +101,9 @@
           };
 
           systemd = {
+            # `restore romm` stops it too (its `restoreUnits`). Never fires during the test.
+            paths.romm-igir.pathConfig.PathChanged = "/run/romm-igir-test-trigger";
+
             services =
               lib.genAttrs
                 [

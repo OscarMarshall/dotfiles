@@ -9,6 +9,16 @@
       dataDir = "/metalminds/romm";
       igirDir = "${dataDir}/igir";
 
+      units = [
+        "romm"
+        "romm-igir"
+        "romm-scan-worker"
+        "romm-scheduler"
+        "romm-streaming-worker"
+        "romm-watcher"
+        "romm-worker"
+      ];
+
       # Like storyteller.nix's own `url`, `global` SWITCHES the served hostname rather than adding an
       # alias next to it. RomM takes exactly one `OIDC_REDIRECT_URI` (below), and its OIDC state
       # lives in a session cookie scoped to whichever host started the login - so a login begun on
@@ -23,17 +33,24 @@
       # generates on first start). Shared over Samba so ROMs can be dropped straight into `library/`
       # - see the tmpfiles override below for why that needs group write.
       dataset = {
+        inherit units;
+
         # RomM's Postgres DB (database.createLocally, default "romm") lives outside the dataset, so
         # `postgres` restores it with these files, from the same instant (backup.nix). `library/`
         # and `cache/` are
         # excluded: ROMs are bulky and re-obtainable, and `cache/` is just regenerated download
         # archives - everything irreplaceable (saves, states, the DB) still goes offsite.
         # `igir/` too: its inbox is ROMs on their way into `library/`, its DATs are downloads.
-        backup.exclude = [
-          "${dataDir}/cache"
-          "${dataDir}/library"
-          igirDir
-        ];
+        backup = {
+          exclude = [
+            "${dataDir}/cache"
+            "${dataDir}/library"
+            igirDir
+          ];
+
+          # Its trigger too, or it starts igir again mid-restore.
+          restoreUnits = units ++ [ "romm-igir.path" ];
+        };
 
         group = "romm";
         groupWritable = true;
@@ -41,17 +58,6 @@
         pool = "metalminds";
         postgres = "romm";
         samba = true;
-
-        units = [
-          "romm"
-          "romm-igir"
-          "romm-scan-worker"
-          "romm-scheduler"
-          "romm-streaming-worker"
-          "romm-watcher"
-          "romm-worker"
-        ];
-
         user = "romm";
       };
 
@@ -134,6 +140,15 @@
         };
 
         systemd = {
+          paths.romm-igir = {
+            pathConfig.PathChanged = [
+              "${igirDir}/dats"
+              "${igirDir}/inbox"
+            ];
+
+            wantedBy = [ "paths.target" ];
+          };
+
           services = {
             # The module's tmpfiles rules run at boot before the pool is imported, so on a fresh dataset
             # its subdirectories don't exist yet - and the watcher fails outright without `library/`.
@@ -149,41 +164,91 @@
 
             # RomM's Igir recipe (docs.romm.app, Tools/Igir-Collection-Manager): drop ROMs into
             # `igir/inbox/` and No-Intro/Redump DATs (the .dat files or their zips) into `igir/dats/`,
-            # both over the Samba share, then `sudo systemctl start romm-igir`. Every ROM whose
-            # checksum matches a retail DAT entry is renamed, extracted and moved into
-            # `library/roms/<RomM platform>/`, where RomM's watcher picks it up; the rest stay in the
-            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`. Started by
-            # hand, not on a path unit: a ROM still being copied in over Samba would fail its checksum
-            # and be left behind, with nothing to trigger a second look.
+            # both over the Samba share. Every ROM whose checksum matches a retail DAT entry is
+            # renamed, extracted and moved into `library/roms/<RomM platform>/` (a BIOS file into
+            # `library/bios/<RomM platform>/`), where RomM's watcher picks it up; the rest stay in the
+            # inbox. A CSV of what matched and what's missing lands in `igir/reports/`.
+            #
+            # Runs at boot (for whatever was left in the inbox), when something lands in the inbox or
+            # its DATs (`romm-igir.path`), or on `sudo systemctl start romm-igir`. The path unit fires
+            # as soon as a file is created, while it's still being copied in, and isn't watching while
+            # a run is going. So each pass first waits for the inbox to settle, and a run goes round
+            # again while files landed during its last pass.
             romm-igir = {
               description = "Sort verified ROMs from the Igir inbox into RomM's library";
+              wantedBy = [ "multi-user.target" ];
               path = [ pkgs.igir ];
 
               script = ''
-                mkdir -p ${igirDir}/{dats,inbox,reports,tmp}
+                # igir deletes the inbox itself once a move empties it (`--move-delete-dirs auto`), so
+                # put it back however the run ends, as romm's preStart makes it.
+                shared_dirs() { mkdir -p -m 2770 ${igirDir}/{dats,inbox}; }
+                shared_dirs
+                trap shared_dirs EXIT
+                mkdir -p ${igirDir}/{reports,tmp}
 
                 if [ -z "$(find ${igirDir}/dats -type f -print -quit)" ]; then
-                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first." >&2
-                  exit 1
-                fi
-
-                # igir fails outright on an empty input directory.
-                if [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; then
-                  echo "Nothing in ${igirDir}/inbox to sort."
+                  # Not a failure: every boot would report one until DATs are added.
+                  echo "No DAT files in ${igirDir}/dats - add No-Intro/Redump DATs there first."
                   exit 0
                 fi
 
-                igir move extract test report \
-                  --dat ${igirDir}/dats/ \
-                  --input ${igirDir}/inbox/ \
-                  --output '${dataDir}/library/roms/{romm}/' \
-                  --input-checksum-quick false \
-                  --input-checksum-min CRC32 \
-                  --input-checksum-max SHA256 \
-                  --only-retail \
-                  --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv' \
-                  --temp-dir ${igirDir}/tmp \
-                  --cache-path "$CACHE_DIRECTORY/igir.cache"
+                igir_sort() {
+                  igir move extract test report \
+                    --dat ${igirDir}/dats/ \
+                    --input ${igirDir}/inbox/ \
+                    --input-checksum-quick false \
+                    --input-checksum-min CRC32 \
+                    --input-checksum-max SHA256 \
+                    --temp-dir ${igirDir}/tmp \
+                    --cache-path "$CACHE_DIRECTORY/igir.cache" \
+                    "$@"
+                  # Straight back, not just at exit: files keep landing while a run goes on.
+                  shared_dirs
+                }
+
+                # Whether anything is left to sort: igir fails outright on an empty input directory.
+                inbox_empty() { [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; }
+
+                # What a run reads that can still be arriving over Samba: the path unit fires on each.
+                watched="${igirDir}/dats ${igirDir}/inbox"
+
+                started=$(mktemp)
+                while true; do
+                  touch "$started"
+
+                  if inbox_empty; then
+                    echo "Nothing in ${igirDir}/inbox to sort."
+                    break
+                  fi
+
+                  # Wait out copies still in progress: until nothing in them has changed for a minute -
+                  # a half-copied DAT fails igir as surely as a half-copied ROM. By ctime, which every
+                  # write bumps and no client can set - unlike the mtime a copy may carry over from the
+                  # source.
+                  while [ -n "$(find $watched -type f -cmin -1 -print -quit)" ]; do
+                    echo "Waiting for copies into $watched to finish..."
+                    sleep 30
+                  done
+
+                  # BIOS files first, into the folder RomM hands its in-browser emulators them from
+                  # (`--only-retail` alone would let them through as games). No-Intro marks them
+                  # `[BIOS]` inside its system DATs; Redump has separate BIOS DATs.
+                  igir_sort \
+                    --only-bios \
+                    --output '${dataDir}/library/bios/{romm}/' \
+                    --report-output '${igirDir}/reports/igir_bios_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+
+                  inbox_empty && break
+                  igir_sort \
+                    --no-bios \
+                    --only-retail \
+                    --output '${dataDir}/library/roms/{romm}/' \
+                    --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
+
+                  # Again if anything landed during this pass: the path unit wasn't watching.
+                  [ -n "$(find $watched -type f -cnewer "$started" -print -quit)" ] || break
+                done
               '';
 
               serviceConfig = {
@@ -201,7 +266,10 @@
                 ProtectHome = true;
                 ProtectSystem = "strict";
                 ReadWritePaths = [ dataDir ];
-                Type = "oneshot";
+                # Not `oneshot`: that would hold up boot (and `nixos-rebuild switch`) until a run
+                # finished. `systemctl start romm-igir` returns at once too; follow it with
+                # `journalctl -fu romm-igir`.
+                Type = "exec";
                 # Group-writable, like the rest of the dataset, so Samba writers can still rename or
                 # delete what it sorts.
                 UMask = "0002";
