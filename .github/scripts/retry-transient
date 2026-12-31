@@ -5,10 +5,10 @@
 #
 # Some flake inputs fetch at evaluation time rather than through derivations Cachix can
 # substitute - nix-doom-emacs-unstraightened's `experimentalFetchTree` clones every Doom package
-# with `builtins.fetchTree`, several of them from Codeberg - so one 502/504 from a forge fails the
-# whole run. Git has no retry of its own (Nix's `download-attempts` only covers its own HTTP
-# downloads), so this retries the command instead. Anything already fetched or built stays in the
-# store, so a retry only redoes what failed.
+# with `builtins.fetchTree` - so one 502/504 from a forge fails the whole run (consult-dash's
+# Codeberg repo did, often, until packages.el pointed it at GitHub). Git has no retry of its own
+# (Nix's `download-attempts` only covers its own HTTP downloads), so this retries the command
+# instead. Anything already fetched or built stays in the store, so a retry only redoes what failed.
 #
 # A failure retries only if its output matches a known transient error below; anything else (an
 # evaluation error, a failed build, a failed test) fails at once, so a real breakage costs no

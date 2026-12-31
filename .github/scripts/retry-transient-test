@@ -51,4 +51,22 @@ check "a download Nix retried and recovered from doesn't count" \
 check "a failed build's own network error doesn't count" \
   9 '       > Could not resolve host: example.org\nerror: builder failed\n' '' 3 1
 
+# The real defaults: 6 attempts, the wait doubling from 30s up to a 5-minute cap. A fake `sleep`
+# first on PATH only records each wait, so this takes no time.
+mkdir "$work/bin"
+# shellcheck disable=SC2016 # $1 is for the fake sleep, not this shell
+printf '#!%s\necho "$1" >> %q\n' "$(command -v bash)" "$work/sleeps" > "$work/bin/sleep"
+chmod +x "$work/bin/sleep"
+export PATH="$work/bin:$PATH"
+unset RETRY_DELAY RETRY_ATTEMPTS
+check "the defaults give up after 6 attempts" \
+  9 'fatal: unable to access x: The requested URL returned error: 504\n' '' 3 6
+mapfile -t waits < "$work/sleeps"
+if [[ "${waits[*]}" != "30 60 120 240 300" ]]; then
+  echo "FAIL the defaults' waits: ${waits[*]} (want 30 60 120 240 300)"
+  failed=1
+else
+  echo "ok   the defaults' waits double up to 5 minutes"
+fi
+
 exit "$failed"

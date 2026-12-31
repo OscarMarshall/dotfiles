@@ -248,8 +248,9 @@ CI builds the Linux hosts (harmony, melaan, tensoon) on Ubuntu.
 
 The Test workflow runs its `nix` commands through `.github/scripts/retry-transient`, which re-runs one only when it
 failed on a transient network error (a forge's 5xx/429, DNS, dropped connections) - Doom's packages are fetched at
-evaluation time (`experimentalFetchTree`), several from Codeberg, so Cachix can't cover them. Any other failure fails at
-once. `nix build .#checks.x86_64-linux.retry-transient` (`.github/scripts/retry-transient-test`, also part of
+evaluation time (`experimentalFetchTree`), so Cachix can't cover them (consult-dash's Codeberg repo failed CI often
+until `packages.el` pointed it at its GitHub mirror). Any other failure fails at once.
+`nix build .#checks.x86_64-linux.retry-transient` (`.github/scripts/retry-transient-test`, also part of
 `nix flake check`) tests it with GNU grep, as CI runs it - run it after changing the script.
 
 ## Best Practices
