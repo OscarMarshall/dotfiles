@@ -291,6 +291,9 @@
                   install -m 644 ${nkitConfig} ${nkitDir}/nkit.yaml
                   touch ${nkitDir}/failed
 
+                  # What a run reads that can still be arriving over Samba: the path unit fires on each.
+                  watched="${igirDir}/dats ${igirDir}/inbox ${nkitDir}/fix"
+
                   started=$(mktemp)
                   while true; do
                     touch "$started"
@@ -300,11 +303,12 @@
                       break
                     fi
 
-                    # Wait out copies still in progress: until nothing in the inbox has changed for a
-                    # minute. By ctime, which every write bumps and no client can set - unlike the mtime a
-                    # copy may carry over from the source.
-                    while [ -n "$(find ${igirDir}/inbox -type f -cmin -1 -print -quit)" ]; do
-                      echo "Waiting for copies into ${igirDir}/inbox to finish..."
+                    # Wait out copies still in progress: until nothing in them has changed for a minute -
+                    # a half-copied DAT or recovery file fails as surely as a half-copied ROM. By ctime,
+                    # which every write bumps and no client can set - unlike the mtime a copy may carry
+                    # over from the source.
+                    while [ -n "$(find $watched -type f -cmin -1 -print -quit)" ]; do
+                      echo "Waiting for copies into $watched to finish..."
                       sleep 30
                     done
 
@@ -319,9 +323,15 @@
                       grep -qxF -- "$attempt" ${nkitDir}/failed && continue
 
                       rm -rf ${nkitDir}/staging/*
-                      # stdin from /dev/null: the loop's own stdin is find's list of images.
-                      if HOME=${nkitDir} nkit fix "$image" --config ${nkitDir}/nkit.yaml \
-                        --output ${nkitDir}/staging/ </dev/null | tee /dev/stderr | grep 'VerifySuccess' >/dev/null; then
+                      # stdin from /dev/null: the loop's own stdin is find's list of images. Its output
+                      # through a file, not `tee /dev/stderr`: a service's stderr is the journal's socket,
+                      # which can't be opened again by path.
+                      if
+                        HOME=${nkitDir} nkit fix "$image" --config ${nkitDir}/nkit.yaml \
+                          --output ${nkitDir}/staging/ </dev/null >${nkitDir}/logs/last-fix.txt
+                        cat ${nkitDir}/logs/last-fix.txt
+                        grep -q 'VerifySuccess' ${nkitDir}/logs/last-fix.txt
+                      then
                         # --backup: never over a same-named file already waiting in the inbox.
                         mv --backup=numbered ${nkitDir}/staging/* ${igirDir}/inbox/
                         rm -- "$image"
@@ -347,7 +357,7 @@
                       --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
 
                     # Again if anything landed during this pass: the path unit wasn't watching.
-                    [ -n "$(find ${igirDir}/inbox -type f -cnewer "$started" -print -quit)" ] || break
+                    [ -n "$(find $watched -type f -cnewer "$started" -print -quit)" ] || break
                   done
                 '';
 
