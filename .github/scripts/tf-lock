@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Checks, or refreshes, every committed `<host>-tf/.terraform.lock.hcl` against the Terraform config
+# the current checkout generates.
+#
+#   tf-lock check     fails when a lock file doesn't satisfy its config's provider constraints
+#   tf-lock refresh   updates a lock that doesn't: adds new providers, and re-selects only the ones
+#                     whose locked version no longer fits (all of them only if that can't be told)
+#
+# A flake input can move a provider constraint: authentik.nix derives goauthentik/authentik's
+# `~> <server release>.0` from authentik-nix's locked version, so a Dependabot bump of authentik-nix
+# needs a new provider lock too. harmony-tf-apply runs `init -lockfile=readonly`, so deploying the
+# bump without it stopped every Terraform apply (2026-12-29). `write-flake` runs `refresh` on every
+# PR, committing the lock with the change that needs it; `Build Linux hosts` runs `check`, so a PR
+# whose lock doesn't fit can't merge. `refresh` keeps every provider that still fits at its locked
+# version, so a PR doesn't pick up unrelated provider bumps (which would auto-merge on a Dependabot
+# PR unreviewed) - those stay with terraform-provider-lock.yml's daily PR.
+#
+# Builds the generated config.tf.json and drives a plain `opentofu`, never `nix run .#<host>-tf.*`,
+# whose wrapper reads the host's decrypted secrets (see terraform-provider-lock.yml).
+set -euo pipefail
+
+mode=${1:?usage: tf-lock check|refresh}
+here=$(cd "$(dirname "$0")" && pwd)
+# terraform.encryption (modules/terranix.nix) needs a passphrase just to evaluate; `init` with
+# `-backend=false` never reads or writes state, so its value doesn't matter.
+export TF_VAR_OPEN_TOFU_STATE_PASSPHRASE=unused-init-never-touches-state
+tofu="$("$here/retry-transient" nix build nixpkgs#opentofu --no-link --print-out-paths)/bin/tofu"
+
+status=0
+for lock in */.terraform.lock.hcl; do
+  dir=$(dirname "$lock")
+  config=$("$here/retry-transient" nix build ".#$dir.config" --no-link --print-out-paths)
+  ln -sf "$config" "$dir/config.tf.json"
+
+  if (cd "$dir" && "$here/retry-transient" "$tofu" init -input=false -backend=false -lockfile=readonly); then
+    continue
+  fi
+
+  case $mode in
+    refresh)
+      # A plain `init` adds providers the lock lacks, but stops on one whose locked version breaks a
+      # constraint ("locked provider <address> <version> does not match configured version
+      # constraint", wrapped over box-drawn lines). Drop just those from the lock and init again.
+      out=$(cd "$dir" && "$here/retry-transient" "$tofu" init -input=false -backend=false -no-color 2>&1) && continue
+      stale=$(printf '%s' "$out" | tr '\n' ' ' | sed 's/│//g' | tr -s ' ' |
+        grep -oE 'locked provider [^ ]+ [^ ]+ does not match' | cut -d' ' -f3 | sort -u)
+      if [ -z "$stale" ]; then
+        printf '%s\n' "$out" >&2
+        echo "::warning file=$lock::couldn't tell which provider no longer fits; upgrading all of $dir's"
+        (cd "$dir" && "$here/retry-transient" "$tofu" init -input=false -backend=false -upgrade)
+        continue
+      fi
+      for provider in $stale; do
+        echo "Re-selecting $provider in $lock"
+        awk -v start="provider \"$provider\" {" '$0 == start { skip = 1 } !skip { print } skip && $0 == "}" { skip = 0 }' \
+          "$lock" > "$lock.new"
+        mv "$lock.new" "$lock"
+      done
+      (cd "$dir" && "$here/retry-transient" "$tofu" init -input=false -backend=false)
+      ;;
+    *)
+      echo "::error file=$lock::$lock doesn't match $dir's provider requirements; write-flake refreshes it on a PR, or run .github/scripts/tf-lock refresh"
+      status=1
+      ;;
+  esac
+done
+exit "$status"
