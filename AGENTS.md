@@ -151,7 +151,9 @@ The **harmony** server (x86_64-linux) runs:
 
 - **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
 - **Retro games**: RomM (`my.romm`); `romm-igir.service` (started by hand) sorts ROMs dropped in `igir/inbox/` on its
-  Samba share into `library/roms/<platform>/` with Igir, verified against the DATs in `igir/dats/`
+  Samba share into `library/roms/<platform>/` with Igir, verified against the DATs in `igir/dats/`. rom-converto
+  (`ROM_CONVERTO_ENABLED`) converts downloads to a client's requested format, once `download_conversion_enabled` is on
+  in RomM's admin "Conversion settings" (its `config.yml`, so not set from Nix)
 - **Reading**: BookOrbit (`my.bookorbit`) for ebooks, comics/manga and audiobooks, with Kobo sync, a KOReader plugin and
   OPDS. Its own `comics` dataset (Samba) plus Bookshelf's `books` library read-only; its OIDC settings live in its
   database, so the generated client secret is pasted into its admin UI once
