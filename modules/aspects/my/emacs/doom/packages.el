@@ -46,6 +46,10 @@
 ;; our package manager can't deal with; see raxod502/straight.el#279)
 ;(package! builtin-package :recipe (:branch "develop"))
 
+;; Doom fetches consult-dash (for `lookup +docsets') from Codeberg, whose 502/504s kept failing
+;; CI: emacsmirror's GitHub mirror has the same commits, so Doom's pin still applies.
+(package! consult-dash :recipe (:host github :repo "emacsmirror/consult-dash"))
+
 (package! catppuccin-theme)
 (package! gerrit)
 (package! protobuf-mode)
