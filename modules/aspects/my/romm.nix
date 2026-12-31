@@ -210,6 +210,9 @@
                 # Whether anything is left to sort: igir fails outright on an empty input directory.
                 inbox_empty() { [ -z "$(find ${igirDir}/inbox -type f -print -quit)" ]; }
 
+                # What a run reads that can still be arriving over Samba: the path unit fires on each.
+                watched="${igirDir}/dats ${igirDir}/inbox"
+
                 started=$(mktemp)
                 while true; do
                   touch "$started"
@@ -219,11 +222,12 @@
                     break
                   fi
 
-                  # Wait out copies still in progress: until nothing in the inbox has changed for a
-                  # minute. By ctime, which every write bumps and no client can set - unlike the mtime a
-                  # copy may carry over from the source.
-                  while [ -n "$(find ${igirDir}/inbox -type f -cmin -1 -print -quit)" ]; do
-                    echo "Waiting for copies into ${igirDir}/inbox to finish..."
+                  # Wait out copies still in progress: until nothing in them has changed for a minute -
+                  # a half-copied DAT fails igir as surely as a half-copied ROM. By ctime, which every
+                  # write bumps and no client can set - unlike the mtime a copy may carry over from the
+                  # source.
+                  while [ -n "$(find $watched -type f -cmin -1 -print -quit)" ]; do
+                    echo "Waiting for copies into $watched to finish..."
                     sleep 30
                   done
 
@@ -243,7 +247,7 @@
                     --report-output '${igirDir}/reports/igir_%YYYY-%MM-%DDT%HH:%mm:%ss.csv'
 
                   # Again if anything landed during this pass: the path unit wasn't watching.
-                  [ -n "$(find ${igirDir}/inbox -type f -cnewer "$started" -print -quit)" ] || break
+                  [ -n "$(find $watched -type f -cnewer "$started" -print -quit)" ] || break
                 done
               '';
 
