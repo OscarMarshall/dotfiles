@@ -101,7 +101,7 @@
           };
 
           systemd = {
-            # `restore romm` stops these too (its `restoreUnits`). Neither fires during the test.
+            # `restore romm` stops it too (its `restoreUnits`). Never fires during the test.
             paths.romm-igir.pathConfig.PathChanged = "/run/romm-igir-test-trigger";
 
             services =
@@ -160,7 +160,6 @@
               };
 
             targets.postgresql.wantedBy = lib.mkForce [ ];
-            timers.romm-igir.timerConfig.OnActiveSec = "1d";
           };
 
           # The owners of harmony's `home-assistant`, `paperless` and `plex` datasets, for their ensure

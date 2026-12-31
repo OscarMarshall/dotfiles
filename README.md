@@ -124,7 +124,7 @@ Use an aspect function signature (`{ host, lib, ... }:`) when you need context-a
 ### Services
 
 - **Media**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Unpackerr, Autobrr, qui
-- **Retro games**: RomM, with Igir (as files land, every 15 minutes, or `sudo systemctl start romm-igir`) verifying and
+- **Retro games**: RomM, with Igir (at boot, as files or DATs land, or `sudo systemctl start romm-igir`) verifying and
   sorting ROMs (and BIOS files) from the `romm` share's `igir/inbox/` against No-Intro/Redump DATs in `igir/dats/`.
   GameCube/Wii images it can't verify as they are (WBFS, NKit, RVZ...) are first restored to full discs with NKit, from
   the recovery files in `nkit/fix/{gamecube,wii}` on the same share
