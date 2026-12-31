@@ -150,8 +150,8 @@ Use direct context flag checks in aspect code (hosted users or standalone homes)
 The **harmony** server (x86_64-linux) runs:
 
 - **Media Stack**: Plex, Jellyfin, Radarr, Sonarr, Prowlarr, Autobrr, qui
-- **Retro games**: RomM (`my.romm`); `romm-igir.service` (on `romm-igir.path` as files land, and a 15-minute timer)
-  sorts ROMs dropped in `igir/inbox/` on its Samba share into `library/roms/<platform>/` (BIOS files into
+- **Retro games**: RomM (`my.romm`); `romm-igir.service` (at boot, and on `romm-igir.path` as files land in its inbox or
+  DATs) sorts ROMs dropped in `igir/inbox/` on its Samba share into `library/roms/<platform>/` (BIOS files into
   `library/bios/<platform>/`) with Igir, verified against the DATs in `igir/dats/`
 - **Reading**: BookOrbit (`my.bookorbit`) for ebooks, comics/manga and audiobooks, with Kobo sync, a KOReader plugin and
   OPDS. Its own `comics` dataset (Samba) plus Bookshelf's `books` library read-only; its OIDC settings live in its
