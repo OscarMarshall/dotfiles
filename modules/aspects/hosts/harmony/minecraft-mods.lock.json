@@ -160,6 +160,7 @@
           "lambdynamiclights",
           "libipn",
           "mezzconfig",
+          "modmenu",
           "mouse-tweaks",
           "xaeros-minimap",
           "xaeros-world-map",
@@ -288,6 +289,15 @@
         "url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/KqcEYBc0/mezz_config-26.4.1-fabric-0.7.6.jar",
         "version": "0.7.6"
       },
+      "modmenu": {
+        "channel": "release",
+        "ifAvailable": true,
+        "sha512": "986189ccd6d813e316777e2ace5f6a0209bae394b02bc2368c5c5bc436a1177ab652138f5c899bb8c3638a5ed8ec90cdccc5efd10641f242806609751b2dd5d9",
+        "side": "client",
+        "title": "Mod Menu",
+        "url": "https://cdn.modrinth.com/data/mOgUt4GM/versions/Rs4sM3lN/modmenu-22.0.0.jar",
+        "version": "22.0.0"
+      },
       "mouse-tweaks": {
         "channel": "release",
         "sha512": "477d3fe9589d2fee884d52fb074ec4371792f96fbf0441a044afe1dbfe1379f8504f48bcd85bc5add62042819b5a7fe63c8a7b86ab786abdadbdee6b13dac3d9",
@@ -304,13 +314,22 @@
         "url": "https://cdn.modrinth.com/data/c7m1mi73/versions/a5bcUIut/PacketFixer-fabric-3.3.7.jar",
         "version": "3.3.7"
       },
+      "placeholder-api": {
+        "channel": "release",
+        "requiredBy": ["modmenu"],
+        "sha512": "092b762b504baa51fa16a570571614574a496f689a6b7843b8081a41f558218d33b2ac9b0b46a8d281caa7040643b1d1899c796e6cb058055c50db00cfb83400",
+        "side": "client",
+        "title": "Text Placeholder API",
+        "url": "https://cdn.modrinth.com/data/eXts2L7r/versions/JQNA7QrS/placeholder-api-3.3.0%2B26.4.jar",
+        "version": "3.3.0+26.4"
+      },
       "reeses-sodium-options": {
         "channel": "release",
-        "sha512": "498a89b4135723721b315533414d7bf2518b11466752e95a4889af06212a80ffeda4d2eca2ccd5105221d5592ae2892d300b4d13f8ea1dfdc7bc9569a58294df",
+        "sha512": "a9b7519a8f694f1268a0e5674c65d68c6e8505f81a2ee73d05d3b2d18edfa27cb77d0480fcba6622110bf6aac3ccd418ddf16e7f779e64e72b0bdf74f434bb4c",
         "side": "client",
         "title": "Reese's Sodium Options",
-        "url": "https://cdn.modrinth.com/data/Bh37bMuy/versions/Yswi3f0r/reeses-sodium-options-fabric-2.2.9%2Bmc26.4.jar",
-        "version": "mc26.4-2.2.9+fabric"
+        "url": "https://cdn.modrinth.com/data/Bh37bMuy/versions/aPJBUHZj/reeses-sodium-options-fabric-2.3.0%2Bmc26.4.1.jar",
+        "version": "mc26.4.1-2.3.0+fabric"
       },
       "sodium": {
         "channel": "release",
@@ -338,19 +357,19 @@
       },
       "xaeros-minimap": {
         "channel": "release",
-        "sha512": "b1e70dd1cc21a1e23e593f7ba32eb6ee11c596b8b501f9341fad7c774c0e1590f51c429c599fb7c9cc3b051a88552a40e2a86cf81fac3eb7a8d8c6832cceaa65",
+        "sha512": "d61f846575868bae883afd2b16d12843b18e6c345381558a3263448c48c7a8897b3195db582728cbee011e28400d6a2811dd80a588fa689e2d617e9fe777290a",
         "side": "both",
         "title": "Xaero's Minimap",
-        "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/RtnsXSIr/xaerominimap-fabric-26.4-26.6.4.jar",
-        "version": "fabric-26.4-26.6.4"
+        "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/FIBAGeKL/xaerominimap-fabric-26.4.1-26.6.8.jar",
+        "version": "fabric-26.4.1-26.6.8"
       },
       "xaeros-world-map": {
         "channel": "release",
-        "sha512": "b1962ad227bedc3249bd0cf536f5b22f020a80eb8af15a7e2ed81a98842484723d93a78aab115a9d3933a01e683bcf7896e30f8a4e9b0a898228e08b2de32378",
+        "sha512": "f04744f5460e329eca4597fb1f5a6f17bba540c1309a9310c18a6212fdf99208a014d3f1dc84430a91fcaca1d5ff93ccc7cb9570e100acb6e1306ea3652404f9",
         "side": "both",
         "title": "Xaero's World Map",
-        "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/b2k8JmOb/xaeroworldmap-fabric-26.4-1.47.5.jar",
-        "version": "fabric-26.4-1.47.5"
+        "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/rIENEbvR/xaeroworldmap-fabric-26.4.1-1.47.10.jar",
+        "version": "fabric-26.4.1-1.47.10"
       },
       "yacl": {
         "channel": "release",
@@ -371,10 +390,6 @@
       }
     },
     "skipped": {
-      "modmenu": {
-        "channel": "release",
-        "side": "client"
-      },
       "moreculling": {
         "channel": "release",
         "side": "client"
